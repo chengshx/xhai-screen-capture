@@ -24,6 +24,17 @@ public static class CaptureNaming
         return Path.Combine(pictures, "Screenshots");
     }
 
+    /// <summary>解析设置中的保存目录：自定义目录非空时优先，否则使用默认「图片\Screenshots」。</summary>
+    public static string ResolveSaveDirectory(string? customDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(customDirectory))
+        {
+            return customDirectory.Trim();
+        }
+
+        return GetDefaultDirectory();
+    }
+
     /// <summary>确保保存路径带 .png 扩展名。</summary>
     public static string EnsurePngExtension(string path)
     {

@@ -53,4 +53,11 @@ public static class ClipboardWriter
         // copy: true 立即落盘到剪贴板；内置重试应对剪贴板被其他程序短暂占用。
         WinForms.Clipboard.SetDataObject(dataObject, copy: true, retryTimes: 10, retryDelay: 50);
     }
+
+    /// <summary>写入纯文本（取色按 C 时复制 "#RRGGBB"）。使用 UnicodeText，立即落盘并带重试。</summary>
+    public static void CopyText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        WinForms.Clipboard.SetDataObject(text, copy: true, retryTimes: 10, retryDelay: 30);
+    }
 }

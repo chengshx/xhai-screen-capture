@@ -63,6 +63,16 @@ public sealed class MonitorLayout
     public static PixelPoint ToGlobal(MonitorInfo monitor, PixelPoint localPoint) =>
         new(localPoint.X + monitor.Bounds.X, localPoint.Y + monitor.Bounds.Y);
 
+    /// <summary>全局物理像素点 → 覆盖窗口内的 DIP 坐标（按所在显示器 DPI 换算）。</summary>
+    public static DipPoint ToDip(MonitorInfo monitor, PixelPoint globalPoint) =>
+        new(
+            (globalPoint.X - monitor.Bounds.X) / monitor.ScaleX,
+            (globalPoint.Y - monitor.Bounds.Y) / monitor.ScaleY);
+
+    /// <summary>物理像素尺寸 → 所在显示器上的 DIP 尺寸。</summary>
+    public static DipPoint ToDipSize(MonitorInfo monitor, int widthPixels, int heightPixels) =>
+        new(widthPixels / monitor.ScaleX, heightPixels / monitor.ScaleY);
+
     /// <summary>把矩形裁剪到显示器范围内（用于窗口高亮、选区限制等）。</summary>
     public static PixelRect ClampToMonitor(MonitorInfo monitor, PixelRect globalRect) =>
         globalRect.Intersect(monitor.Bounds);

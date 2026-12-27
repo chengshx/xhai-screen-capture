@@ -1,0 +1,272 @@
+using System.IO;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using XhaiScreenCapture.Core.Input;
+
+namespace XhaiScreenCapture.Core.Settings;
+
+/// <summary>settings.json 解析结果：Settings 始终可用；Warnings 记录被忽略/回退的字段。</summary>
+public sealed record SettingsParseResult(AppSettings Settings, IReadOnlyList<string> Warnings)
+{
+    public string? WarningText => Warnings.Count == 0 ? null : string.Join("；", Warnings);
+}
+
+/// <summary>SettingsStore.Load 的结果。</summary>
+public sealed record SettingsLoadResult(AppSettings Settings, bool FileExisted, bool UsedDefaults, IReadOnlyList<string> Warnings)
+{
+    public string? WarningText => Warnings.Count == 0 ? null : string.Join("；", Warnings);
+}
+
+/// <summary>
+/// settings.json 的纯逻辑编解码：
+/// - 兼容 v0.1 的 {"hotkey":"Alt+A"}；
+/// - 字段缺失用默认值，未知字段忽略，字段名大小写不敏感；
+/// - JSON 损坏/根节点不是对象 → 全部回退默认并给出警告；
+/// - 单个字段无效 → 仅该字段回退默认并给出警告，其余有效字段保留；
+/// - 热键统一规范化（如 "alt+a" → "Alt+A"）。
+/// </summary>
+public static class SettingsCodec
+{
+    public const string DefaultHotkey = AppSettings.DefaultHotkey;
+
+    public static SettingsParseResult Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return new SettingsParseResult(AppSettings.Default, Array.Empty<string>());
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException ex)
+        {
+            return new SettingsParseResult(
+                AppSettings.Default,
+                new[] { $"settings.json 格式损坏，已回退默认设置（{ex.Message}）" });
+        }
+
+        using (document)
+        {
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return new SettingsParseResult(
+                    AppSettings.Default,
+                    new[] { "settings.json 根节点不是对象，已回退默认设置" });
+            }
+
+            AppSettings settings = AppSettings.Default;
+            var warnings = new List<string>();
+
+            // hotkey
+            if (TryGetProperty(root, "hotkey", out JsonElement hotkeyElement))
+            {
+                if (hotkeyElement.ValueKind == JsonValueKind.String &&
+                    HotkeyGesture.TryParse(hotkeyElement.GetString(), out HotkeyGesture gesture, out string error))
+                {
+                    settings = settings with { Hotkey = gesture.ToDisplayString() };
+                }
+                else
+                {
+                    string detail = hotkeyElement.ValueKind == JsonValueKind.String
+                        ? (HotkeyGesture.TryParse(hotkeyElement.GetString(), out _, out string parseError) ? string.Empty : parseError)
+                        : "hotkey 字段类型无效";
+                    warnings.Add($"hotkey 配置无效（{detail}），已使用默认热键 {DefaultHotkey}");
+                    settings = settings with { Hotkey = DefaultHotkey };
+                }
+            }
+
+            // saveDirectory
+            if (TryGetProperty(root, "saveDirectory", out JsonElement directoryElement))
+            {
+                if (directoryElement.ValueKind == JsonValueKind.Null)
+                {
+                    settings = settings with { SaveDirectory = null };
+                }
+                else if (directoryElement.ValueKind == JsonValueKind.String)
+                {
+                    string trimmed = (directoryElement.GetString() ?? string.Empty).Trim();
+                    settings = settings with { SaveDirectory = trimmed.Length == 0 ? null : trimmed };
+                }
+                else
+                {
+                    warnings.Add("saveDirectory 字段类型无效，已使用默认保存目录");
+                    settings = settings with { SaveDirectory = null };
+                }
+            }
+
+            // autostart / magnifier / snap
+            settings = ParseBoolean(root, "autostart", defaultValue: false, warnings, settings, static (s, v) => s with { Autostart = v });
+            settings = ParseBoolean(root, "magnifier", defaultValue: true, warnings, settings, static (s, v) => s with { Magnifier = v });
+            settings = ParseBoolean(root, "snap", defaultValue: true, warnings, settings, static (s, v) => s with { Snap = v });
+
+            // snapThresholdPx
+            if (TryGetProperty(root, "snapThresholdPx", out JsonElement thresholdElement))
+            {
+                bool valid = false;
+                int threshold = AppSettings.DefaultSnapThresholdPx;
+                if (thresholdElement.ValueKind == JsonValueKind.Number && thresholdElement.TryGetInt32(out int parsed))
+                {
+                    if (parsed >= AppSettings.MinSnapThresholdPx && parsed <= AppSettings.MaxSnapThresholdPx)
+                    {
+                        valid = true;
+                        threshold = parsed;
+                    }
+                }
+
+                if (valid)
+                {
+                    settings = settings with { SnapThresholdPx = threshold };
+                }
+                else
+                {
+                    warnings.Add($"snapThresholdPx 无效或超出范围（{AppSettings.MinSnapThresholdPx}–{AppSettings.MaxSnapThresholdPx}），已使用默认值 {AppSettings.DefaultSnapThresholdPx}");
+                    settings = settings with { SnapThresholdPx = AppSettings.DefaultSnapThresholdPx };
+                }
+            }
+
+            return new SettingsParseResult(settings, warnings);
+        }
+    }
+
+    public static string Serialize(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        string hotkey = HotkeyGesture.TryParse(settings.Hotkey, out HotkeyGesture parsed, out _)
+            ? parsed.ToDisplayString()
+            : DefaultHotkey;
+        string? directory = string.IsNullOrWhiteSpace(settings.SaveDirectory) ? null : settings.SaveDirectory.Trim();
+        int threshold = Math.Clamp(settings.SnapThresholdPx, AppSettings.MinSnapThresholdPx, AppSettings.MaxSnapThresholdPx);
+
+        var options = new JsonWriterOptions
+        {
+            Indented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, options))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("hotkey", hotkey);
+            if (directory is null)
+            {
+                writer.WriteNull("saveDirectory");
+            }
+            else
+            {
+                writer.WriteString("saveDirectory", directory);
+            }
+
+            writer.WriteBoolean("autostart", settings.Autostart);
+            writer.WriteBoolean("magnifier", settings.Magnifier);
+            writer.WriteBoolean("snap", settings.Snap);
+            writer.WriteNumber("snapThresholdPx", threshold);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray()) + "\n";
+    }
+
+    private static AppSettings ParseBoolean(
+        JsonElement root,
+        string name,
+        bool defaultValue,
+        List<string> warnings,
+        AppSettings settings,
+        Func<AppSettings, bool, AppSettings> apply)
+    {
+        if (!TryGetProperty(root, name, out JsonElement element))
+        {
+            return settings;
+        }
+
+        if (element.ValueKind == JsonValueKind.True)
+        {
+            return apply(settings, true);
+        }
+
+        if (element.ValueKind == JsonValueKind.False)
+        {
+            return apply(settings, false);
+        }
+
+        warnings.Add($"{name} 字段类型无效，已使用默认值 {(defaultValue ? "true" : "false")}");
+        return apply(settings, defaultValue);
+    }
+
+    private static bool TryGetProperty(JsonElement root, string name, out JsonElement value)
+    {
+        foreach (JsonProperty property in root.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+}
+
+/// <summary>
+/// 设置文件读写：读取失败/缺失/损坏时回退默认（由 SettingsCodec 给出警告），保存采用同目录临时文件 + 覆盖移动。
+/// </summary>
+public sealed class SettingsStore
+{
+    public SettingsStore(string filePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        FilePath = Path.GetFullPath(filePath);
+    }
+
+    public string FilePath { get; }
+
+    public SettingsLoadResult Load()
+    {
+        if (!File.Exists(FilePath))
+        {
+            return new SettingsLoadResult(AppSettings.Default, FileExisted: false, UsedDefaults: true, Array.Empty<string>());
+        }
+
+        string text;
+        try
+        {
+            text = File.ReadAllText(FilePath, Encoding.UTF8);
+        }
+        catch (Exception ex)
+        {
+            return new SettingsLoadResult(
+                AppSettings.Default,
+                FileExisted: true,
+                UsedDefaults: true,
+                new[] { $"无法读取 settings.json，已回退默认设置（{ex.Message}）" });
+        }
+
+        SettingsParseResult parsed = SettingsCodec.Parse(text);
+        return new SettingsLoadResult(parsed.Settings, FileExisted: true, UsedDefaults: parsed.Warnings.Count > 0, parsed.Warnings);
+    }
+
+    public void Save(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        string json = SettingsCodec.Serialize(settings);
+        string? directory = Path.GetDirectoryName(FilePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        string tempPath = FilePath + ".tmp";
+        File.WriteAllText(tempPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.Move(tempPath, FilePath, overwrite: true);
+    }
+}

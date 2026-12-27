@@ -2,6 +2,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Geometry;
+using XhaiScreenCapture.Core.Magnifier;
 
 namespace XhaiScreenCapture.App.Capture;
 
@@ -46,6 +47,22 @@ public sealed class FrozenFrame
     public bool Captured { get; }
 
     public BitmapSource Original { get; }
+
+    /// <summary>读取冻结帧原始物理像素（全局坐标；越界夹到本显示器边缘）。不重新截屏。</summary>
+    public RgbColor GetSampledColor(PixelPoint globalPoint)
+    {
+        int x = Math.Clamp(globalPoint.X - Bounds.X, 0, Width - 1);
+        int y = Math.Clamp(globalPoint.Y - Bounds.Y, 0, Height - 1);
+        return PixelSampler.GetPixel(_bgra, Width, Height, Width * 4, x, y);
+    }
+
+    /// <summary>读取冻结帧以 globalPoint 为中心的 (2*radius+1)² 物理像素邻域（行优先，越界夹到边缘）。</summary>
+    public RgbColor[] GetNeighborhood(PixelPoint globalPoint, int radius = MagnifierMetrics.SampleRadius)
+    {
+        int x = globalPoint.X - Bounds.X;
+        int y = globalPoint.Y - Bounds.Y;
+        return PixelSampler.GetNeighborhood(_bgra, Width, Height, Width * 4, x, y, radius);
+    }
 
     /// <summary>按块大小惰性生成像素化位图，供预览与导出共用；仅允许在 UI 线程调用。</summary>
     public BitmapSource GetPixelated(int blockSize)

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
@@ -17,6 +18,7 @@ using XhaiScreenCapture.App.Windows;
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Display;
 using XhaiScreenCapture.Core.Geometry;
+using XhaiScreenCapture.Core.Magnifier;
 using XhaiScreenCapture.Core.Selection;
 
 namespace XhaiScreenCapture.App.Overlay;
@@ -38,6 +40,13 @@ internal sealed class OverlayWindow : Window
     private static readonly Brush BorderShadowBrush = FrozenBrush(0x66, 0x00, 0x00, 0x00);
     private static readonly Brush BadgeBackgroundBrush = FrozenBrush(0xF2, 0x17, 0x19, 0x1F);
     private static readonly Brush BadgeTextBrush = FrozenBrush(0xFF, 0xF5, 0xF5, 0xF7);
+    private static readonly Brush MagnifierBackgroundBrush = FrozenBrush(0xF5, 0x14, 0x16, 0x1B);
+    private static readonly Brush MagnifierHintBrush = FrozenBrush(0xFF, 0x9A, 0xA3, 0xB2);
+    private static readonly Brush MagnifierFeedbackBrush = FrozenBrush(0xFF, 0x30, 0xD1, 0x58);
+    private static readonly Brush MagnifierErrorBrush = FrozenBrush(0xFF, 0xFF, 0x45, 0x3A);
+    private static readonly Brush GuideMonitorBrush = FrozenBrush(0xFF, 0xFF, 0xD6, 0x0A);
+    private static readonly Brush GuideWindowBrush = FrozenBrush(0xFF, 0x00, 0xE5, 0xFF);
+    private static readonly ConcurrentDictionary<RgbColor, SolidColorBrush> MagnifierBrushCache = new();
     private static readonly Typeface BadgeTypeface = new(new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
     private static readonly Typeface InputTypeface = new(new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private static readonly CultureInfo UiCulture = CultureInfo.GetCultureInfo("zh-CN");
@@ -55,6 +64,7 @@ internal sealed class OverlayWindow : Window
 
     private readonly CaptureSession _session;
     private readonly FrozenFrame _frame;
+    private readonly CaptureOptions _options;
     private readonly OverlayView _view;
     private readonly Canvas _chrome;
     private readonly ToolbarControl _toolbar;
@@ -66,6 +76,9 @@ internal sealed class OverlayWindow : Window
 
     private bool _closing;
     private bool _contentRenderedReported;
+    private HwndSource? _hwndSource;
+    private IntPtr _savedImeContext;
+    private bool _imeSuppressed;
 
     private PixelRect? _hoverRect;
     private bool _isSelecting;
@@ -93,11 +106,26 @@ internal sealed class OverlayWindow : Window
     private PixelPoint _textAnchor;
     private TextBox? _textBox;
 
-    public OverlayWindow(CaptureSession session, MonitorInfo monitor, FrozenFrame frame)
+    // 放大镜 / 取色
+    private bool _hasCursorSample;
+    private Point _lastCursorDip;
+    private PixelPoint _lastCursorGlobal;
+    private bool _cursorOverToolbar;
+    private string? _pickFeedbackText;
+    private DateTime _pickFeedbackUntilUtc;
+    private DispatcherTimer? _feedbackTimer;
+
+    // 边缘/窗口吸附
+    private SnapTargetSet? _snapTargets;
+    private SnapGuide? _activeSnapX;
+    private SnapGuide? _activeSnapY;
+
+    public OverlayWindow(CaptureSession session, MonitorInfo monitor, FrozenFrame frame, CaptureOptions options)
     {
         _session = session;
         Monitor = monitor;
         _frame = frame;
+        _options = options;
 
         Title = "xhai-screen-capture-overlay";
         WindowStyle = WindowStyle.None;
@@ -115,9 +143,23 @@ internal sealed class OverlayWindow : Window
         UseLayoutRounding = true;
         Focusable = true;
 
+        // 覆盖层非文字输入状态不需要输入法：禁用窗口级 IME，避免微软拼音等把快捷键报告为 ImeProcessed
+        // 或弹出组字候选窗；文字标注的 TextBox 会显式重新启用 IME（InputMethod.SetIsInputMethodEnabled(textBox, true)）。
+        InputMethod.SetIsInputMethodEnabled(this, false);
+
         _view = new OverlayView(this);
         _toolbar = new ToolbarControl { Visibility = Visibility.Collapsed };
         WireToolbar();
+        _toolbar.MouseEnter += (_, _) =>
+        {
+            _cursorOverToolbar = true;
+            _view.InvalidateVisual();
+        };
+        _toolbar.MouseLeave += (_, _) =>
+        {
+            _cursorOverToolbar = false;
+            _view.InvalidateVisual();
+        };
 
         _chrome = new Canvas { Background = null };
         _chrome.Children.Add(_toolbar);
@@ -131,6 +173,23 @@ internal sealed class OverlayWindow : Window
         Loaded += OnLoaded;
         DpiChanged += OnDpiChanged;
         PreviewKeyDown += OnPreviewKeyDown;
+        KeyDown += OnPreviewKeyDown;
+        Activated += (_, _) =>
+        {
+            if (_closing)
+            {
+                return;
+            }
+
+            if (_isEditingText)
+            {
+                RestoreImeForTextInput();
+            }
+            else
+            {
+                FocusView();
+            }
+        };
         ContentRendered += OnContentRendered;
         Closing += OnClosing;
         Closed += OnClosed;
@@ -160,12 +219,52 @@ internal sealed class OverlayWindow : Window
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         Handle = new WindowInteropHelper(this).Handle;
+        _hwndSource = HwndSource.FromHwnd(Handle);
+        _hwndSource?.AddHook(OverlayWndProc);
 
         // 不出现在 Alt+Tab / 任务栏；不使用 WS_EX_LAYERED（AllowsTransparency=false）。
         long exStyle = NativeMethods.GetWindowLongPtr(Handle, NativeMethods.GWL_EXSTYLE).ToInt64();
         NativeMethods.SetWindowLongPtr(Handle, NativeMethods.GWL_EXSTYLE, new IntPtr(exStyle | NativeMethods.WS_EX_TOOLWINDOW));
 
         EnforcePhysicalBounds();
+    }
+
+    /// <summary>
+    /// 空闲/快捷键状态关闭本窗口的 IME 上下文：中文输入法（如微软拼音）不会再吞掉 C/Esc/Enter 等按键，
+    /// 也不会因按 C 弹出组字候选窗；进入文字标注编辑前再恢复上下文，保证 TextBox 中文输入法正常。
+    /// </summary>
+    private void SuppressIme()
+    {
+        if (Handle == IntPtr.Zero || _imeSuppressed || _isEditingText)
+        {
+            return;
+        }
+
+        _savedImeContext = NativeMethods.ImmAssociateContext(Handle, IntPtr.Zero);
+        _imeSuppressed = true;
+    }
+
+    private void RestoreImeForTextInput()
+    {
+        if (Handle == IntPtr.Zero || !_imeSuppressed)
+        {
+            return;
+        }
+
+        NativeMethods.ImmAssociateContext(Handle, _savedImeContext);
+        _imeSuppressed = false;
+        _savedImeContext = IntPtr.Zero;
+    }
+
+    private IntPtr OverlayWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == NativeMethods.WM_DISPLAYCHANGE && !_closing)
+        {
+            AppLog.Info($"event=display-change window=overlay monitor={Monitor.DeviceName}");
+            _session.NotifyDisplayChanged("overlay");
+        }
+
+        return IntPtr.Zero;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -195,6 +294,7 @@ internal sealed class OverlayWindow : Window
 
             EnforcePhysicalBounds();
             RefreshScale();
+            UpdateCursorSampleFromSystemCursor();
             RepositionToolbar();
             _view.InvalidateVisual();
         }));
@@ -214,6 +314,13 @@ internal sealed class OverlayWindow : Window
 
         _contentRenderedReported = true;
         _session.NotifyContentRendered(this);
+
+        // 首帧渲染完成、窗口激活稳定后再确保一次键盘焦点（并关闭空闲态 IME），
+        // 避免中文输入法/激活时序导致第一次按键落在窗口而没有进入快捷键处理。
+        if (!_isEditingText)
+        {
+            EnsureViewFocusAndSuppressIme();
+        }
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
@@ -230,7 +337,8 @@ internal sealed class OverlayWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
-        // 会话结束时所有状态随窗口一并释放；这里不需要额外操作。
+        _hwndSource?.RemoveHook(OverlayWndProc);
+        _hwndSource = null;
     }
 
     public void EnforcePhysicalBounds()
@@ -301,6 +409,30 @@ internal sealed class OverlayWindow : Window
     {
         _view.Focus();
         Keyboard.Focus(_view);
+        if (!_isEditingText)
+        {
+            SuppressIme();
+        }
+
+        // 窗口刚显示/激活（WM_ACTIVATE 尚未处理完）时立即 Focus 可能未生效；在输入与空闲优先级各兜底重试一次。
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(EnsureViewFocusAndSuppressIme));
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(EnsureViewFocusAndSuppressIme));
+    }
+
+    private void EnsureViewFocusAndSuppressIme()
+    {
+        if (_closing || _isEditingText)
+        {
+            return;
+        }
+
+        if (!_view.IsKeyboardFocused)
+        {
+            _view.Focus();
+            Keyboard.Focus(_view);
+        }
+
+        SuppressIme();
     }
 
     public void ActivateInitialHover()
@@ -313,7 +445,9 @@ internal sealed class OverlayWindow : Window
         RefreshScale();
         _session.ActivateHover(this);
         UpdateHoverFromCursor();
+        UpdateCursorSampleFromSystemCursor();
         FocusView();
+        _view.InvalidateVisual();
     }
 
     public void CloseForSession()
@@ -338,6 +472,11 @@ internal sealed class OverlayWindow : Window
 
         _textBox = null;
         _isEditingText = false;
+        if (_feedbackTimer is not null)
+        {
+            _feedbackTimer.Stop();
+            _feedbackTimer = null;
+        }
 
         try
         {
@@ -593,6 +732,146 @@ internal sealed class OverlayWindow : Window
     private static PixelPoint GetCursorGlobal() =>
         NativeMethods.GetCursorPos(out NativeMethods.POINT pt) ? new PixelPoint(pt.X, pt.Y) : new PixelPoint(0, 0);
 
+    // ------------------------------------------------------------------ 放大镜 / 取色 / 吸附 辅助
+
+    private bool IsPickFeedbackActive => _pickFeedbackText is not null && DateTime.UtcNow < _pickFeedbackUntilUtc;
+
+    private bool IsMagnifierVisible => _options.MagnifierEnabled && _hasCursorSample && !_isEditingText && !_cursorOverToolbar;
+
+    private void UpdateCursorSample(Point positionDip, PixelPoint globalExclusive)
+    {
+        double maxX = Math.Max(0, _view.ActualWidth);
+        double maxY = Math.Max(0, _view.ActualHeight);
+        _lastCursorDip = new Point(Math.Clamp(positionDip.X, 0, maxX), Math.Clamp(positionDip.Y, 0, maxY));
+        _lastCursorGlobal = globalExclusive;
+        _hasCursorSample = true;
+        _cursorOverToolbar = false;
+    }
+
+    private void UpdateCursorSampleFromSystemCursor()
+    {
+        PixelPoint cursor = GetCursorGlobal();
+        PixelPoint sample = MonitorLayout.ClampPointExclusive(Monitor, cursor);
+        double viewWidth = _view.ActualWidth > 0 ? _view.ActualWidth : Monitor.Bounds.Width / ScaleX;
+        double viewHeight = _view.ActualHeight > 0 ? _view.ActualHeight : Monitor.Bounds.Height / ScaleY;
+        var dip = new Point((cursor.X - Monitor.Bounds.X) / ScaleX, (cursor.Y - Monitor.Bounds.Y) / ScaleY);
+        _lastCursorDip = new Point(Math.Clamp(dip.X, 0, viewWidth), Math.Clamp(dip.Y, 0, viewHeight));
+        _lastCursorGlobal = sample;
+        _hasCursorSample = true;
+    }
+
+    private static bool IsAltDown() => (NativeMethods.GetAsyncKeyState(0x12) & 0x8000) != 0;
+
+    private SnapTargetSet GetSnapTargets()
+    {
+        if (_snapTargets is null)
+        {
+            List<PixelRect> windowRects = WindowProbe.GetVisibleWindowRects((uint)Environment.ProcessId);
+            _snapTargets = SnapTargetSet.Build(Monitor.Bounds, windowRects);
+            AppLog.Info($"snap-targets monitor={Monitor.DeviceName} windows={windowRects.Count} x={_snapTargets.XTargets.Count} y={_snapTargets.YTargets.Count}");
+        }
+
+        return _snapTargets;
+    }
+
+    private PixelPoint ApplyDragSnap(PixelPoint rawInclusive)
+    {
+        SnapOutcome outcome = SnapEngine.SnapDragCorner(
+            _dragAnchor,
+            rawInclusive,
+            Monitor.Bounds,
+            GetSnapTargets(),
+            _options.SnapThresholdPx,
+            _options.SnapEnabled,
+            bypass: IsAltDown());
+        _activeSnapX = outcome.X;
+        _activeSnapY = outcome.Y;
+        return outcome.Point;
+    }
+
+    private PixelRect ApplyResizeSnap(PixelRect proposed)
+    {
+        ResizeSnapOutcome outcome = SnapEngine.SnapResize(
+            proposed,
+            _resizeHandle,
+            Monitor.Bounds,
+            GetSnapTargets(),
+            _options.SnapThresholdPx,
+            _options.SnapEnabled,
+            bypass: IsAltDown());
+        _activeSnapX = outcome.X;
+        _activeSnapY = outcome.Y;
+        return outcome.Rect;
+    }
+
+    private static string DescribeSnap(SnapGuide? x, SnapGuide? y)
+    {
+        var parts = new List<string>(2);
+        if (x is SnapGuide gx) parts.Add($"x={gx.Coordinate} kind={gx.Kind} dist={gx.Distance}");
+        if (y is SnapGuide gy) parts.Add($"y={gy.Coordinate} kind={gy.Kind} dist={gy.Distance}");
+        return string.Join(" ", parts);
+    }
+
+    /// <summary>
+    /// 取色按 C：从本屏冻结帧读取 cursorGlobal 处的物理像素，复制 #RRGGBB 文本到剪贴板；
+    /// 在放大镜信息区（或放大镜关闭时的顶部 Toast）给出短暂反馈，不退出截图、不产生图片。
+    /// </summary>
+    public void PickColorAtCursor(PixelPoint cursorGlobal)
+    {
+        if (_closing || _session.IsClosing)
+        {
+            return;
+        }
+
+        PixelPoint pixel = MonitorLayout.ClampPointExclusive(Monitor, cursorGlobal);
+        RgbColor color = _frame.GetSampledColor(pixel);
+        string hex = color.ToHex();
+
+        bool clipboardOk;
+        try
+        {
+            ClipboardWriter.CopyText(hex);
+            clipboardOk = true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("复制颜色文本失败", ex);
+            clipboardOk = false;
+        }
+
+        _pickFeedbackText = clipboardOk ? $"已复制 {hex}" : "复制颜色失败";
+        _pickFeedbackUntilUtc = DateTime.UtcNow.AddMilliseconds(1500);
+        EnsureFeedbackTimer();
+
+        AppLog.Info($"action=pick-color hex={hex} rgb=({color.R},{color.G},{color.B}) global=({pixel.X},{pixel.Y}) monitor={Monitor.DeviceName} monitorScale={RenderScale:0.###} clipboardOk={clipboardOk}");
+        _view.InvalidateVisual();
+    }
+
+    private void EnsureFeedbackTimer()
+    {
+        if (_feedbackTimer is null)
+        {
+            _feedbackTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(120),
+            };
+            _feedbackTimer.Tick += (_, _) =>
+            {
+                if (DateTime.UtcNow >= _pickFeedbackUntilUtc)
+                {
+                    _feedbackTimer?.Stop();
+                    _pickFeedbackText = null;
+                    _view.InvalidateVisual();
+                }
+            };
+        }
+
+        if (!_feedbackTimer.IsEnabled)
+        {
+            _feedbackTimer.Start();
+        }
+    }
+
     // ------------------------------------------------------------------ 鼠标事件
 
     public void HandleMouseMove(MouseEventArgs e)
@@ -602,26 +881,29 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
-        if (ReferenceEquals(_session.SelectionOwner, this) == false && _session.SelectionOwner is not null)
-        {
-            _view.Cursor = Cursors.Arrow;
-            return;
-        }
-
         Point position = e.GetPosition(_view);
         PixelPoint pInclusive = DipToGlobal(position, inclusive: true);
         PixelPoint p = MonitorLayout.ClampPointExclusive(Monitor, pInclusive);
+        UpdateCursorSample(position, p);
+
+        if (_session.SelectionOwner is not null && !ReferenceEquals(_session.SelectionOwner, this))
+        {
+            _view.Cursor = Cursors.Arrow;
+            _view.InvalidateVisual(); // 非选区归属屏也显示跟随光标的放大镜
+            return;
+        }
 
         if (_isSelecting)
         {
-            _dragCurrent = pInclusive;
+            _dragCurrent = ApplyDragSnap(pInclusive);
             _view.InvalidateVisual();
             return;
         }
 
         if (_isResizing)
         {
-            _selection = SelectionInteraction.Resize(_resizeOriginal, _resizeHandle, pInclusive, Monitor.Bounds);
+            PixelRect proposed = SelectionInteraction.Resize(_resizeOriginal, _resizeHandle, pInclusive, Monitor.Bounds);
+            _selection = ApplyResizeSnap(proposed);
             RepositionToolbar();
             _view.InvalidateVisual();
             UpdateCursor(pInclusive);
@@ -640,10 +922,12 @@ internal sealed class OverlayWindow : Window
             _session.ActivateHover(this);
             UpdateHoverFromCursor();
             UpdateCursor(pInclusive);
+            _view.InvalidateVisual();
             return;
         }
 
         UpdateCursor(pInclusive);
+        _view.InvalidateVisual();
     }
 
     public void HandleMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -656,6 +940,7 @@ internal sealed class OverlayWindow : Window
         Point position = e.GetPosition(_view);
         PixelPoint pInclusive = DipToGlobal(position, inclusive: true);
         PixelPoint p = MonitorLayout.ClampPointExclusive(Monitor, pInclusive);
+        UpdateCursorSample(position, p);
 
         if (_session.SelectionOwner is not null && !ReferenceEquals(_session.SelectionOwner, this))
         {
@@ -672,6 +957,9 @@ internal sealed class OverlayWindow : Window
             _isSelecting = true;
             _dragAnchor = pInclusive;
             _dragCurrent = pInclusive;
+            _snapTargets = null; // 每次拖拽前重新枚举当前可见窗口边框作为吸附候选
+            _activeSnapX = null;
+            _activeSnapY = null;
             _dragStartHover = _hoverRect ?? Monitor.Bounds;
             _dragStartHover = _dragStartHover.Intersect(Monitor.Bounds);
             if (_dragStartHover.IsEmpty)
@@ -702,6 +990,9 @@ internal sealed class OverlayWindow : Window
                 _isResizing = true;
                 _resizeHandle = handle;
                 _resizeOriginal = _selection;
+                _snapTargets = null;
+                _activeSnapX = null;
+                _activeSnapY = null;
                 _view.CaptureMouse();
                 UpdateCursor(pInclusive);
                 e.Handled = true;
@@ -758,13 +1049,18 @@ internal sealed class OverlayWindow : Window
             }
 
             PixelRect rect;
-            if (SelectionInteraction.IsClick(_dragAnchor, _dragCurrent, ClickThresholdPx))
+            SnapGuide? snapX = null;
+            SnapGuide? snapY = null;
+            if (SelectionInteraction.IsClick(_dragAnchor, pInclusive, ClickThresholdPx))
             {
-                // 单击（未拖拽）：选中悬停高亮的窗口；桌面/Shell 回退为整屏。
+                // 单击（未拖拽）：选中悬停高亮的窗口；桌面/Shell 回退为整屏；不参与吸附。
                 rect = _dragStartHover;
             }
             else
             {
+                _dragCurrent = ApplyDragSnap(pInclusive);
+                snapX = _activeSnapX;
+                snapY = _activeSnapY;
                 rect = SelectionInteraction.NormalizeSelection(_dragAnchor, _dragCurrent, Monitor.Bounds);
             }
 
@@ -774,12 +1070,20 @@ internal sealed class OverlayWindow : Window
                 rect = SelectionInteraction.NormalizeSelection(_dragAnchor, _dragCurrent, Monitor.Bounds);
             }
 
+            _activeSnapX = null;
+            _activeSnapY = null;
+
             if (rect.IsEmpty || rect.Width < 1 || rect.Height < 1)
             {
                 _hoverRect = _dragStartHover;
                 _view.InvalidateVisual();
                 e.Handled = true;
                 return;
+            }
+
+            if (snapX is not null || snapY is not null)
+            {
+                AppLog.Info($"snap applied gesture=drag {DescribeSnap(snapX, snapY)}");
             }
 
             _hasSelection = true;
@@ -798,8 +1102,20 @@ internal sealed class OverlayWindow : Window
                 _view.ReleaseMouseCapture();
             }
 
+            PixelRect finalProposed = SelectionInteraction.Resize(_resizeOriginal, _resizeHandle, pInclusive, Monitor.Bounds);
+            _selection = ApplyResizeSnap(finalProposed);
+            SnapGuide? snapX = _activeSnapX;
+            SnapGuide? snapY = _activeSnapY;
+            _activeSnapX = null;
+            _activeSnapY = null;
+
             PixelRect localResized = MonitorLayout.ToLocal(Monitor, _selection);
             AppLog.Info($"selection-resized local=({localResized.X},{localResized.Y},{_selection.Width},{_selection.Height}) handle={_resizeHandle}");
+            if (snapX is not null || snapY is not null)
+            {
+                AppLog.Info($"snap applied gesture=resize {DescribeSnap(snapX, snapY)}");
+            }
+
             RepositionToolbar();
             UpdateCursor(pInclusive);
             _view.InvalidateVisual();
@@ -862,6 +1178,9 @@ internal sealed class OverlayWindow : Window
             _isDrawing = false;
             _draft = null;
             _draftPoints = null;
+            _activeSnapX = null;
+            _activeSnapY = null;
+            _cursorOverToolbar = false;
             UpdateHoverFromCursor();
             _view.InvalidateVisual();
         }
@@ -1090,6 +1409,7 @@ internal sealed class OverlayWindow : Window
 
         _isEditingText = true;
         _textAnchor = anchor;
+        RestoreImeForTextInput();
 
         Color color = Color.FromRgb(_activeColor.R, _activeColor.G, _activeColor.B);
         var colorBrush = new SolidColorBrush(color);
@@ -1179,6 +1499,7 @@ internal sealed class OverlayWindow : Window
         _isEditingText = false;
         _chrome.Children.Remove(textBox);
         textBox.PreviewKeyDown -= TextBox_PreviewKeyDown;
+        SuppressIme();
 
         string text = textBox.Text.Trim();
         if (text.Length > 0)
@@ -1209,6 +1530,7 @@ internal sealed class OverlayWindow : Window
         _isEditingText = false;
         _chrome.Children.Remove(textBox);
         textBox.PreviewKeyDown -= TextBox_PreviewKeyDown;
+        SuppressIme();
 
         FocusView();
         _view.InvalidateVisual();
@@ -1335,6 +1657,9 @@ internal sealed class OverlayWindow : Window
             DrawHandles(dc, _selection, renderScale);
         }
 
+        // 吸附参考线（仅拖拽/调整时显示，不进入最终输出）。
+        DrawSnapGuides(dc, mon, renderScale);
+
         dc.Pop(); // 结束物理坐标系变换
 
         // 6) DIP 坐标系：尺寸/位置提示标签。
@@ -1356,6 +1681,16 @@ internal sealed class OverlayWindow : Window
         if (badgeRect is PixelRect rect)
         {
             DrawBadge(dc, rect, selectionBadge: _hasSelection || _isSelecting);
+        }
+
+        // 7) DIP 坐标系：放大镜（含取色提示）；放大镜不可见时若有取色反馈则显示顶部 Toast。
+        if (IsMagnifierVisible)
+        {
+            DrawMagnifier(dc, width, height);
+        }
+        else if (IsPickFeedbackActive)
+        {
+            DrawToast(dc, width, _pickFeedbackText!);
         }
     }
 
@@ -1399,21 +1734,194 @@ internal sealed class OverlayWindow : Window
         }
     }
 
-    private void DrawBadge(DrawingContext dc, PixelRect globalRect, bool selectionBadge)
+    private double GetPixelsPerDip()
     {
-        PixelRect local = MonitorLayout.ToLocal(Monitor, globalRect);
-        string text = $"{globalRect.Width} × {globalRect.Height}   ({local.X}, {local.Y})";
-
-        double pixelsPerDip = 1.0;
         try
         {
-            DpiScale dpi = VisualTreeHelper.GetDpi(_view);
-            pixelsPerDip = dpi.PixelsPerDip;
+            return VisualTreeHelper.GetDpi(_view).PixelsPerDip;
         }
         catch
         {
-            // 使用默认 1.0。
+            return 1.0;
         }
+    }
+
+    private void DrawSnapGuides(DrawingContext dc, PixelRect mon, double renderScale)
+    {
+        if (_activeSnapX is SnapGuide gx)
+        {
+            DrawGuideLine(dc, mon, vertical: true, gx.Coordinate, gx.Kind, renderScale);
+        }
+
+        if (_activeSnapY is SnapGuide gy)
+        {
+            DrawGuideLine(dc, mon, vertical: false, gy.Coordinate, gy.Kind, renderScale);
+        }
+    }
+
+    private static void DrawGuideLine(DrawingContext dc, PixelRect mon, bool vertical, int coordinate, SnapTargetKind kind, double scale)
+    {
+        Brush brush = kind == SnapTargetKind.MonitorEdge ? GuideMonitorBrush : GuideWindowBrush;
+        var shadowPen = new Pen(BorderShadowBrush, Math.Max(3.0, 4.0 * scale));
+        shadowPen.Freeze();
+        var pen = new Pen(brush, Math.Max(1.5, 2.0 * scale));
+        pen.Freeze();
+
+        Point p1 = vertical ? new Point(coordinate, mon.Top) : new Point(mon.Left, coordinate);
+        Point p2 = vertical ? new Point(coordinate, mon.Bottom) : new Point(mon.Right, coordinate);
+        dc.DrawLine(shadowPen, p1, p2);
+        dc.DrawLine(pen, p1, p2);
+    }
+
+    /// <summary>
+    /// 放大镜：在 DIP 坐标系绘制 15×15 物理像素邻域（每格 11 DIP）、像素网格、中心像素高亮框、
+    /// 全局物理坐标与 #RRGGBB / RGB 文本，以及取色反馈或“按 C 复制颜色”提示。
+    /// 像素数据来自冻结帧缓冲区（FrozenFrame.GetNeighborhood），不重新截屏。
+    /// </summary>
+    private void DrawMagnifier(DrawingContext dc, double viewWidth, double viewHeight)
+    {
+        if (!_hasCursorSample)
+        {
+            return;
+        }
+
+        MagnifierPlacement placement = MagnifierLayout.Compute(_lastCursorDip.X, _lastCursorDip.Y, viewWidth, viewHeight);
+        const int size = MagnifierMetrics.SampleSize;
+        const int radius = MagnifierMetrics.SampleRadius;
+        RgbColor[] neighborhood = _frame.GetNeighborhood(_lastCursorGlobal, radius);
+        RgbColor center = neighborhood[radius * size + radius];
+        double pixelsPerDip = GetPixelsPerDip();
+
+        var panelRect = new Rect(placement.LeftDip, placement.TopDip, MagnifierMetrics.PanelWidthDip, MagnifierMetrics.PanelHeightDip);
+        var panelPen = new Pen(FrozenBrush(0x66, 0xFF, 0xFF, 0xFF), 1.0);
+        panelPen.Freeze();
+        dc.DrawRoundedRectangle(MagnifierBackgroundBrush, panelPen, panelRect, 10, 10);
+
+        double gridLeft = placement.GridLeftDip;
+        double gridTop = placement.GridTopDip;
+        double cell = MagnifierMetrics.CellDip;
+        double gridSize = MagnifierMetrics.GridSizeDip;
+
+        dc.PushClip(new RectangleGeometry(new Rect(gridLeft, gridTop, gridSize, gridSize)));
+        for (int row = 0; row < size; row++)
+        {
+            for (int col = 0; col < size; col++)
+            {
+                RgbColor color = neighborhood[row * size + col];
+                // 每格多画 0.3 DIP 防止相邻格之间露出细缝；交界处随后由网格线覆盖。
+                dc.DrawRectangle(
+                    GetMagnifierBrush(color),
+                    null,
+                    new Rect(gridLeft + col * cell, gridTop + row * cell, cell + 0.3, cell + 0.3));
+            }
+        }
+
+        var gridPen = new Pen(FrozenBrush(0x66, 0x00, 0x00, 0x00), MagnifierMetrics.GridLineDip);
+        gridPen.Freeze();
+        var gridLightPen = new Pen(FrozenBrush(0x3A, 0xFF, 0xFF, 0xFF), 0.5);
+        gridLightPen.Freeze();
+        for (int i = 1; i < size; i++)
+        {
+            double offset = i * cell;
+            dc.DrawLine(gridPen, new Point(gridLeft + offset, gridTop), new Point(gridLeft + offset, gridTop + gridSize));
+            dc.DrawLine(gridPen, new Point(gridLeft, gridTop + offset), new Point(gridLeft + gridSize, gridTop + offset));
+            dc.DrawLine(gridLightPen, new Point(gridLeft + offset + 0.5, gridTop), new Point(gridLeft + offset + 0.5, gridTop + gridSize));
+            dc.DrawLine(gridLightPen, new Point(gridLeft, gridTop + offset + 0.5), new Point(gridLeft + gridSize, gridTop + offset + 0.5));
+        }
+
+        dc.Pop();
+
+        var gridBorderPen = new Pen(FrozenBrush(0x99, 0xFF, 0xFF, 0xFF), 1.0);
+        gridBorderPen.Freeze();
+        dc.DrawRectangle(null, gridBorderPen, new Rect(gridLeft, gridTop, gridSize, gridSize));
+
+        // 中心高亮框：光标所在物理像素对应的格子。
+        var centerRect = new Rect(gridLeft + radius * cell, gridTop + radius * cell, cell, cell);
+        var centerOuterPen = new Pen(FrozenBrush(0xE6, 0x00, 0x00, 0x00), 3.5);
+        centerOuterPen.Freeze();
+        var centerInnerPen = new Pen(FrozenBrush(0xFF, 0xFF, 0xFF, 0xFF), 1.8);
+        centerInnerPen.Freeze();
+        dc.DrawRectangle(null, centerOuterPen, centerRect);
+        dc.DrawRectangle(null, centerInnerPen, centerRect);
+
+        double infoLeft = placement.LeftDip + MagnifierMetrics.PanelPaddingDip;
+        double infoTop = gridTop + gridSize + MagnifierMetrics.GridInfoGapDip;
+        double lineHeight = MagnifierMetrics.InfoLineHeightDip;
+
+        var coordinates = new FormattedText(
+            $"X {_lastCursorGlobal.X}  Y {_lastCursorGlobal.Y}",
+            UiCulture,
+            FlowDirection.LeftToRight,
+            BadgeTypeface,
+            MagnifierMetrics.InfoFontSizeDip,
+            BadgeTextBrush,
+            pixelsPerDip);
+        dc.DrawText(coordinates, new Point(infoLeft, infoTop));
+
+        var colorLine = new FormattedText(
+            $"{center.ToHex()}  {center.ToRgbString()}",
+            UiCulture,
+            FlowDirection.LeftToRight,
+            BadgeTypeface,
+            MagnifierMetrics.InfoFontSizeDip,
+            BadgeTextBrush,
+            pixelsPerDip);
+        dc.DrawText(colorLine, new Point(infoLeft, infoTop + lineHeight));
+
+        bool feedbackActive = IsPickFeedbackActive;
+        string thirdText = feedbackActive ? _pickFeedbackText! : "按 C 复制颜色";
+        Brush thirdBrush = feedbackActive
+            ? (_pickFeedbackText!.StartsWith("已复制", StringComparison.Ordinal) ? MagnifierFeedbackBrush : MagnifierErrorBrush)
+            : MagnifierHintBrush;
+        var thirdLine = new FormattedText(
+            thirdText,
+            UiCulture,
+            FlowDirection.LeftToRight,
+            BadgeTypeface,
+            11.0,
+            thirdBrush,
+            pixelsPerDip);
+        dc.DrawText(thirdLine, new Point(infoLeft, infoTop + lineHeight * 2));
+    }
+
+    private void DrawToast(DrawingContext dc, double viewWidth, string text)
+    {
+        bool success = text.StartsWith("已复制", StringComparison.Ordinal);
+        double pixelsPerDip = GetPixelsPerDip();
+        var formatted = new FormattedText(
+            text,
+            UiCulture,
+            FlowDirection.LeftToRight,
+            BadgeTypeface,
+            13.0,
+            success ? MagnifierFeedbackBrush : MagnifierErrorBrush,
+            pixelsPerDip);
+
+        double width = formatted.Width + 28;
+        double height = formatted.Height + 14;
+        double x = Math.Max(8, (viewWidth - width) / 2);
+        const double y = 24;
+        var borderPen = new Pen(success ? MagnifierFeedbackBrush : MagnifierErrorBrush, 1.0);
+        borderPen.Freeze();
+        dc.DrawRoundedRectangle(MagnifierBackgroundBrush, borderPen, new Rect(x, y, width, height), 8, 8);
+        dc.DrawText(formatted, new Point(x + 14, y + 7));
+    }
+
+    private static SolidColorBrush GetMagnifierBrush(RgbColor color) =>
+        MagnifierBrushCache.GetOrAdd(color, static c =>
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B));
+            brush.Freeze();
+            return brush;
+        });
+
+    private void DrawBadge(DrawingContext dc, PixelRect globalRect, bool selectionBadge)
+    {
+        PixelRect local = MonitorLayout.ToLocal(Monitor, globalRect);
+        bool snapActive = (_isSelecting || _isResizing) && (_activeSnapX is not null || _activeSnapY is not null);
+        string text = $"{globalRect.Width} × {globalRect.Height}   ({local.X}, {local.Y})" + (snapActive ? "  · 吸附" : string.Empty);
+
+        double pixelsPerDip = GetPixelsPerDip();
 
         var formatted = new FormattedText(
             text,
@@ -1448,27 +1956,41 @@ internal sealed class OverlayWindow : Window
             : new[]
             {
                 (topLeft.X, topLeft.Y - boxH - 6),
+                (topLeft.X, bottomLeft.Y + 6),
                 (topLeft.X, topLeft.Y + 6),
             };
 
-        Rect toolbarRect = default;
+        var obstacles = new List<Rect>(2);
+        Rect? toolbarObstacle = null;
         bool hasToolbar = _toolbar.Visibility == Visibility.Visible &&
                           !double.IsNaN(_toolbar.Width) && !double.IsNaN(_toolbar.Height) &&
                           _toolbar.Width > 0 && _toolbar.Height > 0;
         if (hasToolbar)
         {
-            toolbarRect = new Rect(Canvas.GetLeft(_toolbar), Canvas.GetTop(_toolbar), _toolbar.Width, _toolbar.Height);
+            Rect toolbarRect = new Rect(Canvas.GetLeft(_toolbar), Canvas.GetTop(_toolbar), _toolbar.Width, _toolbar.Height);
             toolbarRect.Inflate(2, 2);
+            toolbarObstacle = toolbarRect;
+            obstacles.Add(toolbarRect);
+        }
+
+        if (IsMagnifierVisible)
+        {
+            // 尺寸标签避让放大镜面板，避免悬停窗口左上角时标签被放大镜遮住。
+            MagnifierPlacement magnifier = MagnifierLayout.Compute(_lastCursorDip.X, _lastCursorDip.Y, _view.ActualWidth, _view.ActualHeight);
+            var magnifierRect = new Rect(magnifier.LeftDip, magnifier.TopDip, MagnifierMetrics.PanelWidthDip, MagnifierMetrics.PanelHeightDip);
+            magnifierRect.Inflate(4, 4);
+            obstacles.Add(magnifierRect);
         }
 
         double x = Math.Clamp(candidates[0].X, margin, maxX);
         double y = Math.Clamp(candidates[0].Y, margin, maxY);
-        bool placed = !hasToolbar;
+        bool placed = obstacles.Count == 0;
         foreach ((double candidateX, double candidateY) in candidates)
         {
             double cx = Math.Clamp(candidateX, margin, maxX);
             double cy = Math.Clamp(candidateY, margin, maxY);
-            if (hasToolbar && new Rect(cx, cy, boxW, boxH).IntersectsWith(toolbarRect))
+            var box = new Rect(cx, cy, boxW, boxH);
+            if (obstacles.Any(obstacle => obstacle.IntersectsWith(box)))
             {
                 continue;
             }
@@ -1477,6 +1999,25 @@ internal sealed class OverlayWindow : Window
             y = cy;
             placed = true;
             break;
+        }
+
+        if (!placed)
+        {
+            // 次优兜底：至少避开工具栏（放大镜绘制在标签之上，实在避不开时由放大镜覆盖标签边角）。
+            foreach ((double candidateX, double candidateY) in candidates)
+            {
+                double cx = Math.Clamp(candidateX, margin, maxX);
+                double cy = Math.Clamp(candidateY, margin, maxY);
+                if (toolbarObstacle is Rect toolbar && new Rect(cx, cy, boxW, boxH).IntersectsWith(toolbar))
+                {
+                    continue;
+                }
+
+                x = cx;
+                y = cy;
+                placed = true;
+                break;
+            }
         }
 
         if (!placed)

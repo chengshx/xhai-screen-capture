@@ -8,6 +8,7 @@ internal static class NativeMethods
 {
     // ---- 消息 ----
     public const int WM_NULL = 0x0000;
+    public const int WM_DISPLAYCHANGE = 0x007E;
     public const int WM_HOTKEY = 0x0312;
     public const int WM_APP = 0x8000;
     public const int WM_TRAYICON = WM_APP + 1;
@@ -262,6 +263,13 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
+
+    // ---- 输入法上下文（覆盖层空闲时关闭 IME，文字输入时恢复） ----
+    [DllImport("imm32.dll")]
+    public static extern IntPtr ImmAssociateContext(IntPtr hWnd, IntPtr hIMC);
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetShellWindow();

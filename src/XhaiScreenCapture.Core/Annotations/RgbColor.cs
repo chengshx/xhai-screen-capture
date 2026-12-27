@@ -16,6 +16,9 @@ public readonly record struct RgbColor(byte R, byte G, byte B)
 
     public string ToHex() => $"#{R:X2}{G:X2}{B:X2}";
 
+    /// <summary>放大镜/取色提示使用的 RGB 文本，例如 "RGB(255, 59, 48)"。</summary>
+    public string ToRgbString() => $"RGB({R}, {G}, {B})";
+
     public static RgbColor FromHex(string hex)
     {
         if (string.IsNullOrWhiteSpace(hex))

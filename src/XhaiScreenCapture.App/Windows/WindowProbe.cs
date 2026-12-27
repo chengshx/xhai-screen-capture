@@ -96,6 +96,35 @@ internal static class WindowProbe
         return shellHit ? null : found;
     }
 
+    /// <summary>
+    /// 枚举当前所有可见顶层窗口的 DWM 扩展边框（全局物理像素，未裁剪），用于选区吸附候选。
+    /// 排除：本进程窗口、不可见/最小化/cloaked 窗口、桌面/Shell 窗口、WS_EX_TOOLWINDOW、WS_EX_TRANSPARENT。
+    /// 裁剪到当前显示器与去重由 Core 的 SnapTargetSet.Build 完成。
+    /// </summary>
+    public static List<PixelRect> GetVisibleWindowRects(uint ownProcessId)
+    {
+        var result = new List<PixelRect>();
+        NativeMethods.EnumWindowsProc callback = (IntPtr hwnd, IntPtr lParam) =>
+        {
+            if (GetProcessId(hwnd) == ownProcessId) return true;
+            if (!NativeMethods.IsWindowVisible(hwnd) || NativeMethods.IsIconic(hwnd)) return true;
+            if (IsCloaked(hwnd)) return true;
+            if (IsShellOrDesktop(hwnd, out _)) return true;
+
+            long exStyle = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GWL_EXSTYLE).ToInt64();
+            if ((exStyle & NativeMethods.WS_EX_TOOLWINDOW) != 0) return true;
+            if ((exStyle & NativeMethods.WS_EX_TRANSPARENT) != 0) return true;
+
+            if (!TryGetFrameBounds(hwnd, out PixelRect bounds)) return true;
+            result.Add(bounds);
+            return true;
+        };
+
+        NativeMethods.EnumWindows(callback, IntPtr.Zero);
+        GC.KeepAlive(callback);
+        return result;
+    }
+
     private static bool TryGetCandidate(IntPtr hwnd, uint ownProcessId, out WindowTarget target)
     {
         target = default;

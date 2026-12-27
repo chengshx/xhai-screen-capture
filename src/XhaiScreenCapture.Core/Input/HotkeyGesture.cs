@@ -90,15 +90,39 @@ public readonly record struct HotkeyGesture(HotkeyModifiers Modifiers, int Virtu
             return false;
         }
 
-        // 仅按字母/数字等普通键时必须搭配修饰键，避免劫持正常输入；F1–F24 与 PrintScreen 可单独使用。
-        bool standaloneAllowed = vk == 0x2C || (vk >= 0x70 && vk <= 0x87);
+        return TryFromVirtualKey(modifiers, vk, out gesture, out error);
+    }
+
+    /// <summary>
+    /// 由修饰键与 Win32 虚拟键码构造热键（供设置页“录制热键”使用），校验规则与 TryParse 完全一致：
+    /// 仅允许支持的键；字母/数字等普通键必须搭配至少一个修饰键；F1–F24 与 PrintScreen 可单独使用。
+    /// </summary>
+    public static bool TryFromVirtualKey(HotkeyModifiers modifiers, int virtualKey, out HotkeyGesture gesture, out string error)
+    {
+        gesture = Default;
+        error = string.Empty;
+
+        const HotkeyModifiers allModifiers = HotkeyModifiers.Alt | HotkeyModifiers.Control | HotkeyModifiers.Shift | HotkeyModifiers.Windows;
+        if ((modifiers & ~allModifiers) != 0)
+        {
+            error = "包含未知的修饰键。";
+            return false;
+        }
+
+        if (!IsSupportedVirtualKey(virtualKey))
+        {
+            error = $"不支持的主键：{VirtualKeyToDisplayName(virtualKey)}。";
+            return false;
+        }
+
+        bool standaloneAllowed = virtualKey == 0x2C || (virtualKey >= 0x70 && virtualKey <= 0x87);
         if (modifiers == HotkeyModifiers.None && !standaloneAllowed)
         {
             error = "全局热键至少需要一个修饰键（Ctrl/Alt/Shift/Win）。";
             return false;
         }
 
-        gesture = new HotkeyGesture(modifiers, vk);
+        gesture = new HotkeyGesture(modifiers, virtualKey);
         return true;
     }
 
@@ -126,6 +150,12 @@ public readonly record struct HotkeyGesture(HotkeyModifiers Modifiers, int Virtu
                 return false;
         }
     }
+
+    private static bool IsSupportedVirtualKey(int vk) =>
+        (vk is >= 0x41 and <= 0x5A) ||
+        (vk is >= 0x30 and <= 0x39) ||
+        (vk is >= 0x70 and <= 0x87) ||
+        vk is 0x2C or 0x2D or 0x2E or 0x24 or 0x23 or 0x21 or 0x22 or 0x20 or 0x13 or 0x26 or 0x28 or 0x25 or 0x27;
 
     private static bool TryParseVirtualKey(string token, out int vk)
     {

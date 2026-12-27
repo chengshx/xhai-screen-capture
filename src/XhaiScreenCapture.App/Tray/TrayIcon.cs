@@ -12,10 +12,12 @@ internal sealed class TrayIcon : IDisposable
     private const uint IconId = 1;
     private const uint MenuCommandCapture = 1;
     private const uint MenuCommandExit = 2;
+    private const uint MenuCommandSettings = 3;
     private const int DefaultIconResourceId = 32512; // IDI_APPLICATION
 
     private readonly IntPtr _hwnd;
     private readonly Action _onCapture;
+    private readonly Action _onSettings;
     private readonly Action _onExit;
 
     private IntPtr _hIcon;
@@ -24,10 +26,11 @@ internal sealed class TrayIcon : IDisposable
     private string _tooltip = "xhai 截图";
     private string? _hotkeyLabel;
 
-    public TrayIcon(IntPtr hwnd, Action onCapture, Action onExit)
+    public TrayIcon(IntPtr hwnd, Action onCapture, Action onSettings, Action onExit)
     {
         _hwnd = hwnd;
         _onCapture = onCapture;
+        _onSettings = onSettings;
         _onExit = onExit;
     }
 
@@ -133,6 +136,7 @@ internal sealed class TrayIcon : IDisposable
             string captureLabel = string.IsNullOrEmpty(_hotkeyLabel) ? "截图" : $"截图 ({_hotkeyLabel})";
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandCapture), captureLabel);
             NativeMethods.AppendMenu(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandSettings), "设置…");
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandExit), "退出");
 
             NativeMethods.GetCursorPos(out NativeMethods.POINT pt);
@@ -153,6 +157,11 @@ internal sealed class TrayIcon : IDisposable
             {
                 AppLog.Info("tray-menu capture");
                 _onCapture();
+            }
+            else if (command == (int)MenuCommandSettings)
+            {
+                AppLog.Info("tray-menu settings");
+                _onSettings();
             }
             else if (command == (int)MenuCommandExit)
             {
