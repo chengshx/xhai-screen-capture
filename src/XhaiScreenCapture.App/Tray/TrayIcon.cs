@@ -1,0 +1,243 @@
+using System.Runtime.InteropServices;
+using XhaiScreenCapture.App.Diagnostics;
+using XhaiScreenCapture.App.Interop;
+
+namespace XhaiScreenCapture.App.Tray;
+
+/// <summary>
+/// 基于 Shell_NotifyIcon 的托盘图标：左键双击截图，右键菜单“截图 / 退出”，并支持气泡提示。
+/// </summary>
+internal sealed class TrayIcon : IDisposable
+{
+    private const uint IconId = 1;
+    private const uint MenuCommandCapture = 1;
+    private const uint MenuCommandExit = 2;
+    private const int DefaultIconResourceId = 32512; // IDI_APPLICATION
+
+    private readonly IntPtr _hwnd;
+    private readonly Action _onCapture;
+    private readonly Action _onExit;
+
+    private IntPtr _hIcon;
+    private bool _ownsIcon;
+    private bool _installed;
+    private string _tooltip = "xhai 截图";
+    private string? _hotkeyLabel;
+
+    public TrayIcon(IntPtr hwnd, Action onCapture, Action onExit)
+    {
+        _hwnd = hwnd;
+        _onCapture = onCapture;
+        _onExit = onExit;
+    }
+
+    public bool Install(string tooltip, string? hotkeyLabel)
+    {
+        _tooltip = tooltip;
+        _hotkeyLabel = hotkeyLabel;
+        LoadTrayIcon();
+
+        var data = NewData(NativeMethods.NIF_MESSAGE | NativeMethods.NIF_ICON | NativeMethods.NIF_TIP);
+        data.uCallbackMessage = NativeMethods.WM_TRAYICON;
+        data.hIcon = _hIcon;
+        data.szTip = Truncate(_tooltip, 127);
+
+        _installed = NativeMethods.Shell_NotifyIcon(NativeMethods.NIM_ADD, ref data);
+        if (!_installed)
+        {
+            int error = Marshal.GetLastWin32Error();
+            AppLog.Error($"Shell_NotifyIcon(NIM_ADD) 失败 err={error}");
+        }
+        else
+        {
+            AppLog.Info("tray-installed");
+        }
+
+        return _installed;
+    }
+
+    public void SetTooltip(string tooltip)
+    {
+        _tooltip = tooltip;
+        if (!_installed)
+        {
+            return;
+        }
+
+        var data = NewData(NativeMethods.NIF_TIP | NativeMethods.NIF_SHOWTIP);
+        data.szTip = Truncate(tooltip, 127);
+        NativeMethods.Shell_NotifyIcon(NativeMethods.NIM_MODIFY, ref data);
+    }
+
+    public void SetHotkeyLabel(string? hotkeyLabel)
+    {
+        _hotkeyLabel = hotkeyLabel;
+    }
+
+    public void ShowBalloon(string title, string text, bool warning)
+    {
+        AppLog.Info($"tray-balloon warning={warning} title={title} text={text.Replace('\n', ' ')}");
+        if (!_installed)
+        {
+            return;
+        }
+
+        var data = NewData(NativeMethods.NIF_INFO);
+        data.szInfoTitle = Truncate(title, 63);
+        data.szInfo = Truncate(text, 255);
+        data.dwInfoFlags = warning ? NativeMethods.NIIF_WARNING : NativeMethods.NIIF_INFO;
+        data.uTimeoutOrVersion = 10000;
+
+        bool ok = NativeMethods.Shell_NotifyIcon(NativeMethods.NIM_MODIFY, ref data);
+        if (!ok)
+        {
+            int error = Marshal.GetLastWin32Error();
+            AppLog.Error($"Shell_NotifyIcon(NIM_MODIFY balloon) 失败 err={error}");
+        }
+    }
+
+    /// <summary>由消息窗口的 WndProc 调用。</summary>
+    public void HandleMessage(int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != NativeMethods.WM_TRAYICON)
+        {
+            return;
+        }
+
+        handled = true;
+        int mouseMessage = (int)(lParam.ToInt64() & 0xFFFF);
+
+        switch (mouseMessage)
+        {
+            case NativeMethods.WM_RBUTTONUP:
+            case NativeMethods.WM_CONTEXTMENU:
+                ShowContextMenu();
+                break;
+            case NativeMethods.WM_LBUTTONDBLCLK:
+                AppLog.Info("tray-double-click");
+                _onCapture();
+                break;
+        }
+    }
+
+    private void ShowContextMenu()
+    {
+        IntPtr menu = NativeMethods.CreatePopupMenu();
+        if (menu == IntPtr.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            string captureLabel = string.IsNullOrEmpty(_hotkeyLabel) ? "截图" : $"截图 ({_hotkeyLabel})";
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandCapture), captureLabel);
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandExit), "退出");
+
+            NativeMethods.GetCursorPos(out NativeMethods.POINT pt);
+            NativeMethods.SetForegroundWindow(_hwnd);
+
+            int command = NativeMethods.TrackPopupMenuEx(
+                menu,
+                NativeMethods.TPM_RETURNCMD | NativeMethods.TPM_NONOTIFY | NativeMethods.TPM_RIGHTBUTTON,
+                pt.X,
+                pt.Y,
+                _hwnd,
+                IntPtr.Zero);
+
+            // 托盘菜单规范：TrackPopupMenu 返回后向窗口投递 WM_NULL，避免菜单残留。
+            NativeMethods.PostMessage(_hwnd, NativeMethods.WM_NULL, IntPtr.Zero, IntPtr.Zero);
+
+            if (command == (int)MenuCommandCapture)
+            {
+                AppLog.Info("tray-menu capture");
+                _onCapture();
+            }
+            else if (command == (int)MenuCommandExit)
+            {
+                AppLog.Info("tray-menu exit");
+                _onExit();
+            }
+        }
+        finally
+        {
+            NativeMethods.DestroyMenu(menu);
+        }
+    }
+
+    private void LoadTrayIcon()
+    {
+        _hIcon = IntPtr.Zero;
+        _ownsIcon = false;
+
+        try
+        {
+            string? exePath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exePath))
+            {
+                uint extracted = NativeMethods.ExtractIconEx(exePath, 0, out IntPtr large, out IntPtr small, 1);
+                if (large != IntPtr.Zero)
+                {
+                    NativeMethods.DestroyIcon(large);
+                }
+
+                if (extracted > 0 && small != IntPtr.Zero)
+                {
+                    _hIcon = small;
+                    _ownsIcon = true;
+                    return;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("提取程序图标失败，使用系统默认图标", ex);
+        }
+
+        _hIcon = NativeMethods.LoadIcon(IntPtr.Zero, new IntPtr(DefaultIconResourceId));
+    }
+
+    public void Dispose()
+    {
+        if (_installed)
+        {
+            var data = NewData(0);
+            NativeMethods.Shell_NotifyIcon(NativeMethods.NIM_DELETE, ref data);
+            _installed = false;
+        }
+
+        if (_ownsIcon && _hIcon != IntPtr.Zero)
+        {
+            NativeMethods.DestroyIcon(_hIcon);
+        }
+
+        _hIcon = IntPtr.Zero;
+        _ownsIcon = false;
+    }
+
+    private NativeMethods.NOTIFYICONDATAW NewData(uint flags) => new()
+    {
+        cbSize = Marshal.SizeOf<NativeMethods.NOTIFYICONDATAW>(),
+        hWnd = _hwnd,
+        uID = IconId,
+        uFlags = flags,
+        uCallbackMessage = 0,
+        hIcon = IntPtr.Zero,
+        szTip = string.Empty,
+        szInfo = string.Empty,
+        szInfoTitle = string.Empty,
+        guidItem = Guid.Empty,
+        hBalloonIcon = IntPtr.Zero,
+    };
+
+    private static string Truncate(string? value, int maxLength)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        return value.Length <= maxLength ? value : value[..maxLength];
+    }
+}

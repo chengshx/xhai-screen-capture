@@ -1,0 +1,142 @@
+using System.Runtime.InteropServices;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using XhaiScreenCapture.App.Diagnostics;
+using XhaiScreenCapture.App.Interop;
+using XhaiScreenCapture.Core.Display;
+
+namespace XhaiScreenCapture.App.Capture;
+
+/// <summary>
+/// 用 GDI BitBlt 从屏幕 DC 复制每个显示器的物理像素到 32bpp 顶朝下 DIB。
+/// 进程已声明 PerMonitorV2，因此 BitBlt 坐标与缓冲区都是真实物理像素。
+/// </summary>
+internal static class ScreenCapturer
+{
+    public static List<FrozenFrame> CaptureAll(IReadOnlyList<MonitorInfo> monitors)
+    {
+        var frames = new List<FrozenFrame>(monitors.Count);
+        IntPtr screenDc = NativeMethods.GetDC(IntPtr.Zero);
+        if (screenDc == IntPtr.Zero)
+        {
+            AppLog.Error("GetDC(NULL) 返回空，使用黑色占位帧。");
+            foreach (var monitor in monitors)
+            {
+                frames.Add(CreateEmptyFrame(monitor));
+            }
+
+            return frames;
+        }
+
+        try
+        {
+            foreach (var monitor in monitors)
+            {
+                frames.Add(CaptureMonitor(screenDc, monitor));
+            }
+        }
+        finally
+        {
+            NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+        }
+
+        return frames;
+    }
+
+    private static FrozenFrame CaptureMonitor(IntPtr screenDc, MonitorInfo monitor)
+    {
+        int width = monitor.Bounds.Width;
+        int height = monitor.Bounds.Height;
+        byte[] buffer = new byte[width * height * 4];
+
+        var bmi = new NativeMethods.BITMAPINFO
+        {
+            bmiHeader = new NativeMethods.BITMAPINFOHEADER
+            {
+                biSize = (uint)Marshal.SizeOf<NativeMethods.BITMAPINFOHEADER>(),
+                biWidth = width,
+                biHeight = -height, // 顶朝下，与 WPF 位图行序一致
+                biPlanes = 1,
+                biBitCount = 32,
+                biCompression = 0, // BI_RGB
+                biSizeImage = (uint)(width * height * 4),
+            },
+        };
+
+        IntPtr memDc = NativeMethods.CreateCompatibleDC(screenDc);
+        IntPtr dib = IntPtr.Zero;
+        IntPtr oldObject = IntPtr.Zero;
+        bool captured = false;
+
+        try
+        {
+            if (memDc == IntPtr.Zero)
+            {
+                AppLog.Error($"CreateCompatibleDC 失败 err={Marshal.GetLastWin32Error()}");
+                return CreateEmptyFrame(monitor);
+            }
+
+            dib = NativeMethods.CreateDIBSection(screenDc, ref bmi, NativeMethods.DIB_RGB_COLORS, out IntPtr bits, IntPtr.Zero, 0);
+            if (dib == IntPtr.Zero || bits == IntPtr.Zero)
+            {
+                AppLog.Error($"CreateDIBSection 失败 err={Marshal.GetLastWin32Error()}");
+                return CreateEmptyFrame(monitor);
+            }
+
+            oldObject = NativeMethods.SelectObject(memDc, dib);
+
+            captured = NativeMethods.BitBlt(
+                memDc, 0, 0, width, height,
+                screenDc, monitor.Bounds.X, monitor.Bounds.Y,
+                NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT);
+
+            if (!captured)
+            {
+                // 某些远程桌面/虚拟显示环境不支持 CAPTUREBLT，退回普通 SRCCOPY 再试一次。
+                captured = NativeMethods.BitBlt(
+                    memDc, 0, 0, width, height,
+                    screenDc, monitor.Bounds.X, monitor.Bounds.Y,
+                    NativeMethods.SRCCOPY);
+            }
+
+            if (!captured)
+            {
+                AppLog.Error($"BitBlt 失败 monitor={monitor.DeviceName} err={Marshal.GetLastWin32Error()}");
+                return CreateEmptyFrame(monitor);
+            }
+
+            Marshal.Copy(bits, buffer, 0, buffer.Length);
+        }
+        finally
+        {
+            if (oldObject != IntPtr.Zero)
+            {
+                NativeMethods.SelectObject(memDc, oldObject);
+            }
+
+            if (dib != IntPtr.Zero)
+            {
+                NativeMethods.DeleteObject(dib);
+            }
+
+            if (memDc != IntPtr.Zero)
+            {
+                NativeMethods.DeleteDC(memDc);
+            }
+        }
+
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, buffer, width * 4);
+        bitmap.Freeze();
+        return new FrozenFrame(monitor.Bounds, buffer, bitmap, captured: true);
+    }
+
+    private static FrozenFrame CreateEmptyFrame(MonitorInfo monitor)
+    {
+        int width = monitor.Bounds.Width;
+        int height = monitor.Bounds.Height;
+        byte[] buffer = new byte[width * height * 4];
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, buffer, width * 4);
+        bitmap.Freeze();
+        return new FrozenFrame(monitor.Bounds, buffer, bitmap, captured: false);
+    }
+}
