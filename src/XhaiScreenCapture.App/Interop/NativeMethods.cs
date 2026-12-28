@@ -10,6 +10,7 @@ internal static class NativeMethods
     public const int WM_NULL = 0x0000;
     public const int WM_DISPLAYCHANGE = 0x007E;
     public const int WM_HOTKEY = 0x0312;
+    public const int WM_MOUSEWHEEL = 0x020A;
     public const int WM_APP = 0x8000;
     public const int WM_TRAYICON = WM_APP + 1;
 
@@ -25,6 +26,7 @@ internal static class NativeMethods
     public const int GWL_EXSTYLE = -20;
     public const long WS_EX_TOOLWINDOW = 0x00000080L;
     public const long WS_EX_TRANSPARENT = 0x00000020L;
+    public const long WS_EX_NOACTIVATE = 0x08000000L;
 
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
@@ -270,6 +272,13 @@ internal static class NativeMethods
     // ---- 输入法上下文（覆盖层空闲时关闭 IME，文字输入时恢复） ----
     [DllImport("imm32.dll")]
     public static extern IntPtr ImmAssociateContext(IntPtr hWnd, IntPtr hIMC);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmFlush();
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetShellWindow();

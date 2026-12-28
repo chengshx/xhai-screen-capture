@@ -31,7 +31,7 @@ internal static class AppLog
             // 日志失败不能影响主流程。
         }
 
-        Info($"app-start version=0.2.0 pid={Environment.ProcessId}");
+        Info($"app-start version=0.3.0 pid={Environment.ProcessId}");
     }
 
     public static void Info(string message) => Write("INFO ", message, null);

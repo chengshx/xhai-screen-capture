@@ -10,6 +10,7 @@ using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.App.Output;
 using XhaiScreenCapture.App.Overlay;
+using XhaiScreenCapture.App.Pinning;
 using XhaiScreenCapture.App.Settings;
 using XhaiScreenCapture.App.Tray;
 using XhaiScreenCapture.Core.Autostart;
@@ -35,6 +36,7 @@ public partial class XhaiApp : System.Windows.Application
     private HwndSource? _messageSource;
     private TrayIcon? _tray;
     private CaptureSession? _session;
+    private PinManager? _pinManager;
     private SettingsWindow? _settingsWindow;
     private SettingsStore? _settingsStore;
     private SettingsApplyResult? _lastSettingsApplyResult;
@@ -126,7 +128,8 @@ public partial class XhaiApp : System.Windows.Application
             AppLog.Info($"startup-warning: {warning.Replace('\n', ' ')}");
         }
 
-        AppLog.Info($"autostart registry-enabled={AutostartManager.IsEnabled()} settings-autostart={_settings.Autostart}");
+        AppLog.Info($"autostart registry-enabled={AutostartManager.IsEnabled()} settings-autostart={_settings.Autostart} host-framework-dependent={AutostartManager.IsFrameworkDependentHost()}");
+        _pinManager = new PinManager(() => _settings.SaveDirectory);
 
         (HotkeyGesture gesture, string? cliWarning, string hotkeySource) = ResolveHotkey(args, _settings.Hotkey);
         warning = CombineWarnings(warning, cliWarning);
@@ -616,15 +619,22 @@ public partial class XhaiApp : System.Windows.Application
 
         try
         {
-            if (result.SavePath is null)
+            if (result.Kind == SessionOutputKind.Pin)
+            {
+                _pinManager ??= new PinManager(() => _settings.SaveDirectory);
+                PixelRect origin = result.OriginRect;
+                _pinManager.ShowPin(result.Image, origin);
+                AppLog.Info($"event=pinned width={result.Image.PixelWidth} height={result.Image.PixelHeight} bounds=({origin.X},{origin.Y},{origin.Width},{origin.Height}) px");
+            }
+            else if (result.SavePath is null)
             {
                 ClipboardWriter.Copy(result.Image);
-                AppLog.Info($"event=copied width={result.Image.PixelWidth} height={result.Image.PixelHeight} px");
+                AppLog.Info($"event=copied kind={result.Kind} width={result.Image.PixelWidth} height={result.Image.PixelHeight} px");
             }
             else
             {
                 PngWriter.Save(result.Image, result.SavePath);
-                AppLog.Info($"event=saved path=\"{result.SavePath}\" width={result.Image.PixelWidth} height={result.Image.PixelHeight} px");
+                AppLog.Info($"event=saved kind={result.Kind} path=\"{result.SavePath}\" width={result.Image.PixelWidth} height={result.Image.PixelHeight} px");
             }
         }
         catch (Exception ex)
@@ -709,6 +719,9 @@ public partial class XhaiApp : System.Windows.Application
             NativeMethods.UnregisterHotKey(_messageSource.Handle, HotkeyId);
             _hotkeyRegistered = false;
         }
+
+        _pinManager?.CloseAll();
+        _pinManager = null;
 
         _tray?.Dispose();
         _tray = null;

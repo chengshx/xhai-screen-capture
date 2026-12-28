@@ -99,6 +99,20 @@ internal sealed class ToolbarControl : Border
         doneButton.Click += (_, _) => DoneClicked?.Invoke();
         panel.Children.Add(doneButton);
 
+        panel.Children.Add(CreateSeparator());
+
+        Button longCaptureButton = CreateTextButton("长截图", "长截图 (L)");
+        longCaptureButton.Click += (_, _) => LongCaptureClicked?.Invoke();
+        panel.Children.Add(longCaptureButton);
+
+        Button pinButton = CreateTextButton("贴图", "贴图 (P)");
+        pinButton.Click += (_, _) => PinClicked?.Invoke();
+        panel.Children.Add(pinButton);
+
+        Button ocrButton = CreateTextButton("提取文字", "提取文字 (O)");
+        ocrButton.Click += (_, _) => OcrClicked?.Invoke();
+        panel.Children.Add(ocrButton);
+
         UpdateState(ToolKind.Rectangle, RgbColor.Red, StrokeWidthTier.Medium, canUndo: false, canRedo: false);
     }
 
@@ -115,6 +129,12 @@ internal sealed class ToolbarControl : Border
     public event Action? SaveClicked;
 
     public event Action? DoneClicked;
+
+    public event Action? LongCaptureClicked;
+
+    public event Action? PinClicked;
+
+    public event Action? OcrClicked;
 
     public void UpdateState(ToolKind activeTool, RgbColor activeColor, StrokeWidthTier activeWidth, bool canUndo, bool canRedo)
     {

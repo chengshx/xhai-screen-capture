@@ -197,6 +197,8 @@ internal sealed class OverlayWindow : Window
 
     public MonitorInfo Monitor { get; }
 
+    public FrozenFrame Frame => _frame;
+
     public IntPtr Handle { get; private set; }
 
     public bool HasSelection => _hasSelection;
@@ -604,6 +606,70 @@ internal sealed class OverlayWindow : Window
             _frame.GetPixelated);
     }
 
+    /// <summary>选区冻结原图裁剪（不含任何标注），用于 OCR 提取文字。</summary>
+    public BitmapSource CropSelectionOriginalBitmap()
+    {
+        PixelRect local = MonitorLayout.ToLocal(Monitor, _selection);
+        var cropped = new CroppedBitmap(_frame.Original, new Int32Rect(local.X, local.Y, _selection.Width, _selection.Height));
+        cropped.Freeze();
+        return cropped;
+    }
+
+    /// <summary>长截图模式：隐藏冻结覆盖窗口，让用户看到并滚动真实页面。</summary>
+    public void SuspendForLongCapture()
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        if (_isEditingText)
+        {
+            CommitTextEdit();
+        }
+
+        if (_feedbackTimer is not null)
+        {
+            _feedbackTimer.Stop();
+            _feedbackTimer = null;
+        }
+
+        _pickFeedbackText = null;
+        _cursorOverToolbar = false;
+        try
+        {
+            if (_view.IsMouseCaptured)
+            {
+                _view.ReleaseMouseCapture();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("长截图挂起时释放鼠标捕获失败", ex);
+        }
+
+        Hide();
+    }
+
+    /// <summary>取消长截图后恢复冻结覆盖层（选区、标注、工具栏保持原样）。</summary>
+    public void ResumeFromLongCapture()
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        Show();
+        RefreshScale();
+        EnforcePhysicalBounds();
+        if (_hasSelection)
+        {
+            RepositionToolbar();
+        }
+
+        _view.InvalidateVisual();
+    }
+
     private void WireToolbar()
     {
         _toolbar.ToolSelected += tool =>
@@ -680,6 +746,39 @@ internal sealed class OverlayWindow : Window
 
             CommitTextEditIfAny();
             _session.CommitCopy(this);
+        };
+
+        _toolbar.LongCaptureClicked += () =>
+        {
+            if (!_hasSelection)
+            {
+                return;
+            }
+
+            CommitTextEditIfAny();
+            _session.StartLongCapture(this);
+        };
+
+        _toolbar.PinClicked += () =>
+        {
+            if (!_hasSelection)
+            {
+                return;
+            }
+
+            CommitTextEditIfAny();
+            _session.PinSelection(this);
+        };
+
+        _toolbar.OcrClicked += () =>
+        {
+            if (!_hasSelection)
+            {
+                return;
+            }
+
+            CommitTextEditIfAny();
+            _session.ExtractText(this);
         };
     }
 

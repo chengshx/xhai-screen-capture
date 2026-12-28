@@ -43,12 +43,36 @@ internal static class AutostartManager
     }
 
     /// <summary>
-    /// 生成当前环境下的 Run 命令：若没有系统级 Program Files\dotnet，而用户目录存在 .NET SDK/运行时
-    /// （%USERPROFILE%\.dotnet\dotnet.exe），用 cmd /c 包装设置 DOTNET_ROOT 后启动 exe --autostart。
+    /// 当前进程是否为依赖共享运行时的框架依赖发布（开发构建的 bin 目录、dotnet run）。
+    /// self-contained 单文件发布（安装包内 exe）目录中没有 runtimeconfig.json 且框架依赖文件为空，无需 DOTNET_ROOT。
+    /// </summary>
+    public static bool IsFrameworkDependentHost()
+    {
+        string? frameworkDepsFile = AppContext.GetData("FX_DEPS_FILE") as string;
+        if (!string.IsNullOrEmpty(frameworkDepsFile))
+        {
+            return true;
+        }
+
+        string runtimeConfig = Path.Combine(AppContext.BaseDirectory, "XhaiScreenCapture.runtimeconfig.json");
+        return File.Exists(runtimeConfig);
+    }
+
+    /// <summary>
+    /// 生成当前环境下的 Run 命令：
+    /// - self-contained（安装包版本）→ 直接写 "安装目录\XhaiScreenCapture.exe" --autostart，不带 cmd 包装；
+    /// - 框架依赖且没有系统级 Program Files\dotnet、但用户目录存在 .NET SDK/运行时 → cmd /d /s /c 临时设置 DOTNET_ROOT 后启动
+    ///   （保留 v0.2 对用户级 .NET 运行时的兼容）；
+    /// - 框架依赖且系统级 .NET 可用 → 直接写 exe 路径。
     /// </summary>
     public static string BuildCurrentCommand()
     {
         string exePath = Environment.ProcessPath ?? throw new InvalidOperationException("无法确定当前可执行文件路径。");
+        if (!IsFrameworkDependentHost())
+        {
+            AppLog.Info($"autostart command-kind=self-contained exe=\"{exePath}\"");
+            return AutostartCommand.Build(exePath, null);
+        }
 
         string? wrapperRoot = null;
         string programFilesDotnet = Path.Combine(
@@ -64,6 +88,7 @@ internal static class AutostartManager
             }
         }
 
+        AppLog.Info($"autostart command-kind=framework-dependent wrapperRoot={(wrapperRoot is null ? "<none>" : wrapperRoot)}");
         return AutostartCommand.Build(exePath, wrapperRoot);
     }
 

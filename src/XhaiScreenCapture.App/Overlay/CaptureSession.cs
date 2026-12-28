@@ -7,13 +7,28 @@ using Microsoft.Win32;
 using XhaiScreenCapture.App.Capture;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
+using XhaiScreenCapture.App.LongCapture;
+using XhaiScreenCapture.App.Ocr;
 using XhaiScreenCapture.Core.Display;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
 
 namespace XhaiScreenCapture.App.Overlay;
 
-internal sealed record SessionResult(BitmapSource Image, string? SavePath);
+internal enum SessionOutputKind
+{
+    Copy,
+    SavePng,
+    Pin,
+    LongCopy,
+    LongSavePng,
+}
+
+internal sealed record SessionResult(
+    BitmapSource Image,
+    string? SavePath,
+    SessionOutputKind Kind = SessionOutputKind.Copy,
+    PixelRect OriginRect = default);
 
 /// <summary>
 /// 一次截图会话：持有全部显示器的覆盖窗口、当前选区归属、键盘快捷键路由、
@@ -28,9 +43,11 @@ internal sealed class CaptureSession
     private readonly long _startTimestamp;
     private readonly IReadOnlyList<FrozenFrame> _frames;
     private KeyboardFilter? _keyboardFilter;
+    private LongCaptureController? _longCapture;
 
     private bool _firstFrameReported;
     private bool _saveDialogOpen;
+    private bool _ocrDialogOpen;
     private bool _displayChangePending;
 
     public CaptureSession(
@@ -78,6 +95,10 @@ internal sealed class CaptureSession
     public OverlayWindow? HoverMonitor { get; private set; }
 
     public bool IsSaveDialogOpen => _saveDialogOpen;
+
+    public bool IsOcrDialogOpen => _ocrDialogOpen;
+
+    public bool IsLongCaptureActive => _longCapture is not null;
 
     /// <summary>显示所有显示器的覆盖窗口，并把输入焦点交给光标所在屏幕。</summary>
     public void Show()
@@ -190,7 +211,7 @@ internal sealed class CaptureSession
 
     public void HandleKey(KeyEventArgs e, OverlayWindow source)
     {
-        if (IsClosing || _saveDialogOpen)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null)
         {
             return;
         }
@@ -239,6 +260,31 @@ internal sealed class CaptureSession
         if (owner is null || !owner.HasSelection)
         {
             return;
+        }
+
+        // v0.3 快捷键：L 长截图、P 贴图、O 提取文字（无 Ctrl/Alt 修饰、非拖拽中；文字输入中已在上方提前返回）。
+        if (!ctrl && !alt && !shift && !AnyPointerBusy())
+        {
+            if (key == Key.L)
+            {
+                e.Handled = true;
+                StartLongCapture(owner);
+                return;
+            }
+
+            if (key == Key.P)
+            {
+                e.Handled = true;
+                PinSelection(owner);
+                return;
+            }
+
+            if (key == Key.O)
+            {
+                e.Handled = true;
+                ExtractText(owner);
+                return;
+            }
         }
 
         if (key == Key.Enter)
@@ -319,9 +365,24 @@ internal sealed class CaptureSession
     /// </summary>
     private bool FilterKeyboard(int virtualKey)
     {
-        if (IsClosing || _saveDialogOpen)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen)
         {
             return false;
+        }
+
+        bool isLetter = virtualKey is >= 0x41 and <= 0x5A;
+        bool isDigit = virtualKey is >= 0x30 and <= 0x39 || virtualKey is >= 0x60 and <= 0x69;
+
+        // 长截图模式：HUD 持有焦点并自行处理 Enter/Esc/Ctrl+S；这里只吞掉无修饰的字母/数字，避免中文输入法在 HUD 上弹候选窗，
+        // 带 Ctrl/Alt/Win 的组合键（如 Ctrl+S 保存）必须放行给 HUD。
+        if (_longCapture is not null)
+        {
+            if (IsKeyDown(0x11) || IsKeyDown(0x12) || IsKeyDown(0x5B) || IsKeyDown(0x5C))
+            {
+                return false;
+            }
+
+            return isLetter || isDigit;
         }
 
         OverlayWindow? owner = SelectionOwner;
@@ -335,9 +396,7 @@ internal sealed class CaptureSession
             return false;
         }
 
-        bool isLetter = virtualKey is >= 0x41 and <= 0x5A;
-        bool isDigit = virtualKey is >= 0x30 and <= 0x39 || virtualKey is >= 0x60 and <= 0x69;
-        if (virtualKey == 0x43) // C
+        if (virtualKey == 0x43) // C：取色
         {
             if (!AnyPointerBusy())
             {
@@ -346,7 +405,7 @@ internal sealed class CaptureSession
                 OverlayWindow target = _overlays[index];
                 System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!IsClosing)
+                    if (!IsClosing && _longCapture is null && !_ocrDialogOpen && !_saveDialogOpen)
                     {
                         target.PickColorAtCursor(cursor);
                     }
@@ -356,7 +415,40 @@ internal sealed class CaptureSession
             return true;
         }
 
-        return isLetter || isDigit;
+        if (isLetter)
+        {
+            if (owner is not null && owner.HasSelection && !AnyPointerBusy())
+            {
+                if (virtualKey == 0x4C) // L：长截图
+                {
+                    PostOwnerAction(owner, StartLongCapture);
+                }
+                else if (virtualKey == 0x50) // P：贴图
+                {
+                    PostOwnerAction(owner, PinSelection);
+                }
+                else if (virtualKey == 0x4F) // O：提取文字
+                {
+                    PostOwnerAction(owner, ExtractText);
+                }
+            }
+
+            return true;
+        }
+
+        return isDigit;
+    }
+
+    private void PostOwnerAction(OverlayWindow owner, Action<OverlayWindow> action)
+    {
+        System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!IsClosing && !_saveDialogOpen && !_ocrDialogOpen && _longCapture is null &&
+                ReferenceEquals(SelectionOwner, owner) && owner.HasSelection && !AnyPointerBusy())
+            {
+                action(owner);
+            }
+        }), System.Windows.Threading.DispatcherPriority.Input);
     }
 
     private static bool IsKeyDown(int virtualKey) => (NativeMethods.GetAsyncKeyState(virtualKey) & 0x8000) != 0;
@@ -382,12 +474,195 @@ internal sealed class CaptureSession
         return key;
     }
 
+    // ------------------------------------------------------------------ v0.3：长截图 / 贴图 / 提取文字
+
+    internal void HideOverlaysForLongCapture()
+    {
+        foreach (OverlayWindow overlay in _overlays)
+        {
+            overlay.SuspendForLongCapture();
+        }
+    }
+
+    /// <summary>Esc/取消长截图：销毁 HUD 与提示框，恢复冻结覆盖层，选区与标注保持不变。</summary>
+    internal void ResumeFromLongCapture(LongCaptureController controller)
+    {
+        if (!ReferenceEquals(_longCapture, controller))
+        {
+            return;
+        }
+
+        _longCapture = null;
+        AppLog.Info("longcapture resume-overlay");
+        foreach (OverlayWindow overlay in _overlays)
+        {
+            if (!ReferenceEquals(overlay, SelectionOwner))
+            {
+                overlay.ResumeFromLongCapture();
+            }
+        }
+
+        OverlayWindow? owner = SelectionOwner;
+        owner?.ResumeFromLongCapture();
+        if (owner is not null)
+        {
+            owner.ActivateForInput();
+            owner.FocusView();
+        }
+    }
+
+    /// <summary>长截图完成（Enter/完成复制，或 Ctrl+S 保存）：关闭隐藏覆盖层并上报拼接位图。</summary>
+    internal void CompleteLongCapture(LongCaptureController controller, BitmapSource image, string? savePath)
+    {
+        if (IsClosing || !ReferenceEquals(_longCapture, controller))
+        {
+            return;
+        }
+
+        _longCapture = null;
+        IsClosing = true;
+        PixelRect selection = SelectionOwner?.SelectionGlobal ?? new PixelRect(0, 0, image.PixelWidth, image.PixelHeight);
+        SessionOutputKind kind = savePath is null ? SessionOutputKind.LongCopy : SessionOutputKind.LongSavePng;
+        AppLog.Info($"session action={(savePath is null ? "long-copy" : "long-save")} selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) output={image.PixelWidth}x{image.PixelHeight} path={(savePath is null ? "<clipboard>" : savePath)}");
+        CloseOverlays();
+        _onCompleted(this, new SessionResult(image, savePath, kind, selection));
+    }
+
+    /// <summary>工具栏「长截图」或快捷键 L：固定选区进入滚动拼接模式。</summary>
+    public void StartLongCapture(OverlayWindow requester)
+    {
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        {
+            return;
+        }
+
+        requester.CommitTextEditIfAny();
+        LongCaptureController? controller = null;
+        try
+        {
+            controller = new LongCaptureController(this, requester, Options);
+            _longCapture = controller;
+            controller.Start();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("start longcapture failed", ex);
+            _longCapture = null;
+            try
+            {
+                controller?.Dispose();
+            }
+            catch (Exception disposeEx)
+            {
+                AppLog.Error("dispose failed longcapture controller", disposeEx);
+            }
+
+            foreach (OverlayWindow overlay in _overlays)
+            {
+                overlay.ResumeFromLongCapture();
+            }
+
+            requester.ActivateForInput();
+            requester.FocusView();
+            _notifyError("无法开始长截图：" + ex.Message);
+        }
+    }
+
+    /// <summary>工具栏「贴图」或快捷键 P：合成选区（原图 + 标注）后关闭覆盖层，交给 App 在同位置创建置顶贴图窗口。</summary>
+    public void PinSelection(OverlayWindow requester)
+    {
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        {
+            return;
+        }
+
+        requester.CommitTextEditIfAny();
+        BitmapSource image;
+        try
+        {
+            image = requester.ComposeOutput();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("pin compose failed", ex);
+            _notifyError("生成贴图失败：" + ex.Message);
+            return;
+        }
+
+        PixelRect selection = requester.SelectionGlobal;
+        IsClosing = true;
+        AppLog.Info($"session action=pin selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) output={image.PixelWidth}x{image.PixelHeight}");
+        CloseOverlays();
+        _onCompleted(this, new SessionResult(image, null, SessionOutputKind.Pin, selection));
+    }
+
+    /// <summary>工具栏「提取文字」或快捷键 O：对选区冻结原图（不含标注）异步 OCR，模态结果面板关闭后覆盖层恢复可操作。</summary>
+    public void ExtractText(OverlayWindow requester)
+    {
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        {
+            return;
+        }
+
+        requester.CommitTextEditIfAny();
+        BitmapSource crop;
+        try
+        {
+            crop = requester.CropSelectionOriginalBitmap();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("ocr crop failed", ex);
+            _notifyError("无法准备 OCR 图像：" + ex.Message);
+            return;
+        }
+
+        PixelRect selection = requester.SelectionGlobal;
+        AppLog.Info($"ocr start selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) source={crop.PixelWidth}x{crop.PixelHeight}");
+        _ocrDialogOpen = true;
+        try
+        {
+            var window = new OcrResultWindow(crop) { Owner = requester };
+            window.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("ocr dialog failed", ex);
+            _notifyError("无法打开文字识别面板：" + ex.Message);
+        }
+        finally
+        {
+            _ocrDialogOpen = false;
+            if (!IsClosing && ReferenceEquals(SelectionOwner, requester))
+            {
+                requester.ActivateForInput();
+                requester.FocusView();
+                AppLog.Info("ocr panel closed overlay-resumed");
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ 输出 / 取消
 
     /// <summary>Enter、双击选区内或“完成”按钮：合成并复制到剪贴板，然后关闭覆盖层。</summary>
     public void CommitCopy(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
         {
             return;
         }
@@ -409,13 +684,13 @@ internal sealed class CaptureSession
         IsClosing = true;
         AppLog.Info($"session action=copy selection=({requester.SelectionGlobal.X},{requester.SelectionGlobal.Y},{requester.SelectionGlobal.Width},{requester.SelectionGlobal.Height}) output={image.PixelWidth}x{image.PixelHeight}");
         CloseOverlays();
-        _onCompleted(this, new SessionResult(image, SavePath: null));
+        _onCompleted(this, new SessionResult(image, SavePath: null, SessionOutputKind.Copy, requester.SelectionGlobal));
     }
 
     /// <summary>Ctrl+S 或“保存”按钮：弹出另存为对话框，保存 PNG 后关闭覆盖层；取消对话框则继续编辑。</summary>
     public void RequestSave(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
         {
             return;
         }
@@ -499,7 +774,7 @@ internal sealed class CaptureSession
         IsClosing = true;
         AppLog.Info($"session action=save path=\"{path}\" selection=({requester.SelectionGlobal.X},{requester.SelectionGlobal.Y},{requester.SelectionGlobal.Width},{requester.SelectionGlobal.Height}) output={image.PixelWidth}x{image.PixelHeight}");
         CloseOverlays();
-        _onCompleted(this, new SessionResult(image, path));
+        _onCompleted(this, new SessionResult(image, path, SessionOutputKind.SavePng, requester.SelectionGlobal));
     }
 
     /// <summary>Esc / 右键 / 关闭窗口：不产生任何输出，直接退出。</summary>
@@ -518,6 +793,20 @@ internal sealed class CaptureSession
 
     private void CloseOverlays()
     {
+        if (_longCapture is not null)
+        {
+            LongCaptureController controller = _longCapture;
+            _longCapture = null;
+            try
+            {
+                controller.AbortFromSession();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("abort longcapture failed", ex);
+            }
+        }
+
         if (_keyboardFilter is not null)
         {
             _keyboardFilter.Dispose();

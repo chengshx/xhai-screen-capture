@@ -64,6 +64,27 @@ public sealed class FrozenFrame
         return PixelSampler.GetNeighborhood(_bgra, Width, Height, Width * 4, x, y, radius);
     }
 
+    /// <summary>复制冻结帧中某个全局物理矩形区域的原始 BGRA 像素（紧密排列，宽高 = 矩形宽高），不重新截屏。</summary>
+    public byte[] CopyRegionBgra(PixelRect globalRect)
+    {
+        PixelRect r = globalRect.Intersect(Bounds);
+        if (r.IsEmpty || r != globalRect)
+        {
+            throw new ArgumentOutOfRangeException(nameof(globalRect), "区域必须完整位于冻结帧（当前显示器）范围内。");
+        }
+
+        int localX = r.X - Bounds.X;
+        int localY = r.Y - Bounds.Y;
+        int rowBytes = r.Width * 4;
+        var result = new byte[rowBytes * r.Height];
+        for (int y = 0; y < r.Height; y++)
+        {
+            Buffer.BlockCopy(_bgra, ((localY + y) * Width + localX) * 4, result, y * rowBytes, rowBytes);
+        }
+
+        return result;
+    }
+
     /// <summary>按块大小惰性生成像素化位图，供预览与导出共用；仅允许在 UI 线程调用。</summary>
     public BitmapSource GetPixelated(int blockSize)
     {
