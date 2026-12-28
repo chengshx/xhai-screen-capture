@@ -810,10 +810,10 @@ internal sealed class OverlayWindow : Window
         }
 
         double scaleX = ScaleX > 0.1 ? ScaleX : 1.0;
-        double availableWidth = Math.Max(200, Monitor.Bounds.Width / scaleX - 16);
         double selectionWidthDip = _selection.Width / scaleX;
-        // 窄选区/大字号/文字标签开启时限制最大宽度并自动换行（WrapPanel），同时绝不超出显示器宽度。
-        double maxWidth = Math.Min(availableWidth, Math.Max(selectionWidthDip, 800));
+        // v0.6 放大工具栏：最大宽度下限 1180 DIP（单行纯图标估算 1152 DIP，常见 658 选区不换行）；
+        // 窄选区/文字标签/窄屏仍由 ToolbarLayout.ComputeMaxWidth 收紧到显示器可用宽度并按需换行。
+        double maxWidth = ToolbarLayout.ComputeMaxWidth(Monitor.Bounds.Width / scaleX, selectionWidthDip);
         _toolbar.MaxWidth = maxWidth;
         _toolbar.Width = double.NaN;
         _toolbar.Height = double.NaN;

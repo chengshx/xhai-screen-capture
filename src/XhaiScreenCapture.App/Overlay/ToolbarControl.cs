@@ -7,15 +7,18 @@ using System.Windows.Input;
 using System.Windows.Media;
 using XhaiScreenCapture.App.Ui;
 using XhaiScreenCapture.Core.Annotations;
+using XhaiScreenCapture.Core.Selection;
 using ShapePath = System.Windows.Shapes.Path;
 
 namespace XhaiScreenCapture.App.Overlay;
 
 /// <summary>
-/// 选区工具栏（v0.4）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字）。
+/// 选区工具栏（v0.6 放大版）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字）。
+/// - v0.6 按 ToolbarLayout 统一放大：按钮 46×44 DIP、图标 26 DIP、颜色块 20 DIP、标签字号 14 DIP、
+///   分隔线 2×26 DIP、圆角 16/10 DIP、面板内边距 10/7 DIP（相对 v0.5 约 1.4 倍，便于触控/点击）；
 /// - 默认仅图标 + ToolTip（名称 + 快捷键）；设置开关 toolbarLabels 打开后在图标旁显示文字标签；
 /// - 保留所有原有 AutomationProperties.Name，UIA 行为与快捷键不变；
-/// - 使用 WrapPanel + 外部约束 MaxWidth，可在窄可用宽度下自动换行，不溢出屏幕。
+/// - 使用 WrapPanel + 外部约束 MaxWidth（OverlayWindow 通过 ToolbarLayout.ComputeMaxWidth 计算），可在窄可用宽度下自动换行，不溢出屏幕。
 /// </summary>
 internal sealed class ToolbarControl : Border
 {
@@ -29,7 +32,7 @@ internal sealed class ToolbarControl : Border
     private static readonly Brush SelectedSwatchBackground = FrozenBrush(0x38, 0xFF, 0xFF, 0xFF);
     private static readonly Brush SeparatorBrush = FrozenBrush(0x33, 0xFF, 0xFF, 0xFF);
 
-    private static readonly ControlTemplate ButtonTemplate = BuildButtonTemplate(7);
+    private static readonly ControlTemplate ButtonTemplate = BuildButtonTemplate(ToolbarLayout.ButtonCornerRadiusDip);
 
     private sealed class ButtonEntry
     {
@@ -53,8 +56,8 @@ internal sealed class ToolbarControl : Border
         Background = PanelBackground;
         BorderBrush = PanelBorder;
         BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(12);
-        Padding = new Thickness(7, 5, 7, 5);
+        CornerRadius = new CornerRadius(ToolbarLayout.PanelCornerRadiusDip);
+        Padding = new Thickness(ToolbarLayout.PanelPaddingHorizontalDip, ToolbarLayout.PanelPaddingVerticalDip, ToolbarLayout.PanelPaddingHorizontalDip, ToolbarLayout.PanelPaddingVerticalDip);
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;
         Focusable = false;
@@ -175,8 +178,10 @@ internal sealed class ToolbarControl : Border
                 entry.Label.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             }
 
-            entry.Button.MinWidth = showLabels ? 0 : 32;
-            entry.Button.Padding = showLabels ? new Thickness(7, 0, 9, 0) : new Thickness(0);
+            entry.Button.MinWidth = showLabels ? 0 : ToolbarLayout.ButtonMinWidthDip;
+            entry.Button.Padding = showLabels
+                ? new Thickness(ToolbarLayout.LabelPaddingLeftDip, 0, ToolbarLayout.LabelPaddingRightDip, 0)
+                : new Thickness(0);
             entry.Button.HorizontalContentAlignment = HorizontalAlignment.Center;
         }
     }
@@ -210,7 +215,7 @@ internal sealed class ToolbarControl : Border
             bool active = color == activeColor;
             button.Background = active ? SelectedSwatchBackground : Brushes.Transparent;
             button.BorderBrush = active ? WhiteBrush : Brushes.Transparent;
-            button.BorderThickness = new Thickness(active ? 1.5 : 1.0);
+            button.BorderThickness = new Thickness(active ? ToolbarLayout.ActiveSwatchBorderDip : ToolbarLayout.DefaultSwatchBorderDip);
         }
 
         foreach ((StrokeWidthTier tier, Button button) in _widthButtons)
@@ -253,9 +258,9 @@ internal sealed class ToolbarControl : Border
 
         var swatch = new Border
         {
-            Width = 14,
-            Height = 14,
-            CornerRadius = new CornerRadius(7),
+            Width = ToolbarLayout.ColorSwatchSizeDip,
+            Height = ToolbarLayout.ColorSwatchSizeDip,
+            CornerRadius = new CornerRadius(ToolbarLayout.ColorSwatchSizeDip / 2),
             Background = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x99, 0x00, 0x00, 0x00)),
             BorderThickness = new Thickness(1),
@@ -263,16 +268,16 @@ internal sealed class ToolbarControl : Border
             VerticalAlignment = VerticalAlignment.Center,
             SnapsToDevicePixels = true,
         };
-        var iconHost = new Grid { Width = 18, Height = 18, Children = { swatch } };
+        var iconHost = new Grid { Width = ToolbarLayout.IconSizeDip, Height = ToolbarLayout.IconSizeDip, Children = { swatch } };
 
         var label = new TextBlock
         {
             Text = name,
             FontFamily = AppTheme.FontFamily,
-            FontSize = 12,
+            FontSize = ToolbarLayout.LabelFontSizeDip,
             Foreground = TextBrush,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(5, 0, 0, 0),
+            Margin = new Thickness(ToolbarLayout.LabelMarginDip, 0, 0, 0),
             Visibility = Visibility.Collapsed,
         };
 
@@ -284,10 +289,10 @@ internal sealed class ToolbarControl : Border
         {
             Content = content,
             Focusable = false,
-            Height = 30,
-            MinWidth = 32,
+            Height = ToolbarLayout.ButtonHeightDip,
+            MinWidth = ToolbarLayout.ButtonMinWidthDip,
             Padding = new Thickness(0),
-            Margin = new Thickness(1, 0, 1, 0),
+            Margin = new Thickness(ToolbarLayout.ButtonHorizontalMarginDip, 0, ToolbarLayout.ButtonHorizontalMarginDip, 0),
             Background = Brushes.Transparent,
             BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(1),
@@ -309,9 +314,9 @@ internal sealed class ToolbarControl : Border
         {
             Text = labelText,
             FontFamily = AppTheme.FontFamily,
-            FontSize = 12,
+            FontSize = ToolbarLayout.LabelFontSizeDip,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(5, 0, 0, 0),
+            Margin = new Thickness(ToolbarLayout.LabelMarginDip, 0, 0, 0),
             Visibility = Visibility.Collapsed,
         };
         label.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(Control.Foreground))
@@ -327,10 +332,10 @@ internal sealed class ToolbarControl : Border
         {
             Content = content,
             Focusable = false,
-            Height = 30,
-            MinWidth = 32,
+            Height = ToolbarLayout.ButtonHeightDip,
+            MinWidth = ToolbarLayout.ButtonMinWidthDip,
             Padding = new Thickness(0),
-            Margin = new Thickness(1, 0, 1, 0),
+            Margin = new Thickness(ToolbarLayout.ButtonHorizontalMarginDip, 0, ToolbarLayout.ButtonHorizontalMarginDip, 0),
             Foreground = primary ? WhiteBrush : TextBrush,
             Background = primary ? AccentBrush : Brushes.Transparent,
             BorderBrush = primary ? AccentBrush : Brushes.Transparent,
@@ -351,6 +356,14 @@ internal sealed class ToolbarControl : Border
         return button;
     }
 
+    private static ScaleTransform CreateIconScale()
+    {
+        double scale = ToolbarLayout.IconSizeDip / ToolbarLayout.IconBaseSizeDip;
+        var transform = new ScaleTransform(scale, scale);
+        transform.Freeze();
+        return transform;
+    }
+
     private static ShapePath CreateIconData(string pathData, double thickness = 1.7)
     {
         var path = new ShapePath
@@ -362,9 +375,10 @@ internal sealed class ToolbarControl : Border
             StrokeEndLineCap = PenLineCap.Round,
             StrokeLineJoin = PenLineJoin.Round,
             Fill = null,
-            Width = 18,
-            Height = 18,
+            Width = ToolbarLayout.IconBaseSizeDip,
+            Height = ToolbarLayout.IconBaseSizeDip,
             Stretch = Stretch.None,
+            LayoutTransform = CreateIconScale(),
             SnapsToDevicePixels = true,
         };
         path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Control.Foreground))
@@ -384,9 +398,10 @@ internal sealed class ToolbarControl : Border
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
             Fill = null,
-            Width = 18,
-            Height = 18,
+            Width = ToolbarLayout.IconBaseSizeDip,
+            Height = ToolbarLayout.IconBaseSizeDip,
             Stretch = Stretch.None,
+            LayoutTransform = CreateIconScale(),
             SnapsToDevicePixels = true,
         };
         path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Control.Foreground))
@@ -406,10 +421,11 @@ internal sealed class ToolbarControl : Border
 
     private static Border CreateSeparator() => new()
     {
-        Width = 1,
-        Height = 18,
+        Width = ToolbarLayout.SeparatorWidthDip,
+        Height = ToolbarLayout.SeparatorHeightDip,
+        CornerRadius = new CornerRadius(ToolbarLayout.SeparatorWidthDip / 2),
         Background = SeparatorBrush,
-        Margin = new Thickness(5, 6, 5, 6),
+        Margin = new Thickness(ToolbarLayout.SeparatorHorizontalMarginDip, ToolbarLayout.SeparatorVerticalMarginDip, ToolbarLayout.SeparatorHorizontalMarginDip, ToolbarLayout.SeparatorVerticalMarginDip),
         VerticalAlignment = VerticalAlignment.Center,
         SnapsToDevicePixels = true,
     };
