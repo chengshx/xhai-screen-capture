@@ -13,6 +13,8 @@ using XhaiScreenCapture.App.Overlay;
 using XhaiScreenCapture.App.Pinning;
 using XhaiScreenCapture.App.Settings;
 using XhaiScreenCapture.App.Tray;
+using XhaiScreenCapture.App.Ui;
+using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Autostart;
 using XhaiScreenCapture.Core.Display;
 using XhaiScreenCapture.Core.Geometry;
@@ -53,6 +55,7 @@ public partial class XhaiApp : System.Windows.Application
         AppLog.Initialize();
         DispatcherUnhandledException += (_, args) => AppLog.Error("dispatcher-unhandled", args.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, args) => AppLog.Error("appdomain-unhandled", args.ExceptionObject as Exception);
+        UiFontService.EnsureDefault();
 
         _silentStartup = AutostartCommand.HasAutostartArgument(e.Args);
         AppLog.Info($"startup silent={_silentStartup} args={e.Args.Length}");
@@ -65,11 +68,10 @@ public partial class XhaiApp : System.Windows.Application
             AppLog.Info($"instance=second exit silent={_silentStartup}");
             if (!_silentStartup)
             {
-                System.Windows.MessageBox.Show(
-                    "xhai 截图已在运行。\n\n按热键开始截图，或右键任务栏托盘图标选择“截图 / 设置… / 退出”。",
-                    "xhai 截图",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
+                AppDialog.Show(
+                    $"{AppBrand.Name}已在运行。\n\n按热键开始截图，或右键任务栏托盘图标选择“截图 / 设置… / 退出”。",
+                    AppBrand.Name,
+                    AppDialogKind.Info);
             }
 
             Shutdown(0);
@@ -85,7 +87,7 @@ public partial class XhaiApp : System.Windows.Application
             AppLog.Error("startup failed", ex);
             if (!_silentStartup)
             {
-                System.Windows.MessageBox.Show("xhai 截图启动失败：\n" + ex.Message, "xhai 截图", MessageBoxButton.OK, MessageBoxImage.Error);
+                AppDialog.Show($"{AppBrand.Name}启动失败：\n" + ex.Message, AppBrand.Name, AppDialogKind.Error);
             }
 
             Shutdown(1);
@@ -128,6 +130,7 @@ public partial class XhaiApp : System.Windows.Application
             AppLog.Info($"startup-warning: {warning.Replace('\n', ' ')}");
         }
 
+        UiFontService.Apply(_settings.UiFont);
         AppLog.Info($"autostart registry-enabled={AutostartManager.IsEnabled()} settings-autostart={_settings.Autostart} host-framework-dependent={AutostartManager.IsFrameworkDependentHost()}");
         _pinManager = new PinManager(() => _settings.SaveDirectory);
 
@@ -142,7 +145,7 @@ public partial class XhaiApp : System.Windows.Application
             onSettings: () => Dispatcher.BeginInvoke(new Action(OpenSettingsWindow)),
             onExit: () => Dispatcher.BeginInvoke(new Action(ExitApplication)));
 
-        _tray.Install($"xhai 截图 — {gesture.ToDisplayString()} 截图，右键菜单", gesture.ToDisplayString());
+        _tray.Install(AppBrand.TrayTooltip(gesture.ToDisplayString()), gesture.ToDisplayString());
 
         if (TryRegisterHotkey(gesture))
         {
@@ -172,7 +175,7 @@ public partial class XhaiApp : System.Windows.Application
             AppLog.Info($"startup-warning: {warning.Replace('\n', ' ')}");
             if (!_silentStartup)
             {
-                _tray.ShowBalloon("xhai 截图", warning, warning: true);
+                _tray.ShowBalloon(AppBrand.Name, warning, warning: true);
             }
         }
 
@@ -189,12 +192,12 @@ public partial class XhaiApp : System.Windows.Application
 
         if (_hotkeyRegistered)
         {
-            _tray.SetTooltip($"xhai 截图 — {_hotkey.ToDisplayString()} 截图，右键菜单");
+            _tray.SetTooltip(AppBrand.TrayTooltip(_hotkey.ToDisplayString()));
             _tray.SetHotkeyLabel(_hotkey.ToDisplayString());
         }
         else
         {
-            _tray.SetTooltip("xhai 截图 — 全局热键不可用，请用托盘菜单截图或打开“设置…”更换热键");
+            _tray.SetTooltip(AppBrand.TrayTooltipUnavailable);
             _tray.SetHotkeyLabel(null);
         }
     }
@@ -333,11 +336,11 @@ public partial class XhaiApp : System.Windows.Application
                 start,
                 OnSessionCompleted,
                 OnSessionCanceled,
-                message => _tray?.ShowBalloon("xhai 截图", message, warning: true));
+                message => _tray?.ShowBalloon(AppBrand.Name, message, warning: true));
 
             _session = session;
             session.Show();
-            AppLog.Info($"latency shown_ms={ElapsedMs(start):0.0} windows={layout.Count} options(magnifier={options.MagnifierEnabled},snap={options.SnapEnabled},threshold={options.SnapThresholdPx},saveDir={(options.SaveDirectory is null ? "<default>" : options.SaveDirectory)})");
+            AppLog.Info($"latency shown_ms={ElapsedMs(start):0.0} windows={layout.Count} options(magnifier={options.MagnifierEnabled},snap={options.SnapEnabled},threshold={options.SnapThresholdPx},saveDir={(options.SaveDirectory is null ? "<default>" : options.SaveDirectory)},toolbarLabels={options.ToolbarLabels},uiFont=\"{UiFontService.Current.EffectiveSource}\" fallback={UiFontService.Current.IsFallback})");
         }
         catch (Exception ex)
         {
@@ -412,7 +415,7 @@ public partial class XhaiApp : System.Windows.Application
                 }
                 else
                 {
-                    _tray?.ShowBalloon("xhai 截图", "设置已保存并立即生效。", warning: false);
+                    _tray?.ShowBalloon(AppBrand.Name, "设置已保存并立即生效。", warning: false);
                 }
             }
         }
@@ -570,8 +573,17 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             _settings = final;
+            try
+            {
+                UiFontService.Apply(final.UiFont);
+            }
+            catch (Exception fontEx)
+            {
+                AppLog.Error("apply ui font failed", fontEx);
+            }
+
             UpdateTrayHotkeyUi();
-            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} warning={(warning is null ? "none" : warning)}");
+            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" warning={(warning is null ? "none" : warning)}");
             return SettingsApplyResult.Ok("设置已保存", warning);
         }
         catch (Exception ex)

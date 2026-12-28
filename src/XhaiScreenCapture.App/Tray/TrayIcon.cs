@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
+using XhaiScreenCapture.Core.Branding;
 
 namespace XhaiScreenCapture.App.Tray;
 
@@ -23,7 +24,7 @@ internal sealed class TrayIcon : IDisposable
     private IntPtr _hIcon;
     private bool _ownsIcon;
     private bool _installed;
-    private string _tooltip = "xhai 截图";
+    private string _tooltip = AppBrand.Name;
     private string? _hotkeyLabel;
 
     public TrayIcon(IntPtr hwnd, Action onCapture, Action onSettings, Action onExit)

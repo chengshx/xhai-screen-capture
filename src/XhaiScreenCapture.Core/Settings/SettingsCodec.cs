@@ -104,6 +104,24 @@ public static class SettingsCodec
             settings = ParseBoolean(root, "magnifier", defaultValue: true, warnings, settings, static (s, v) => s with { Magnifier = v });
             settings = ParseBoolean(root, "snap", defaultValue: true, warnings, settings, static (s, v) => s with { Snap = v });
 
+            // toolbarLabels（v0.4）
+            settings = ParseBoolean(root, "toolbarLabels", defaultValue: false, warnings, settings, static (s, v) => s with { ToolbarLabels = v });
+
+            // uiFont（v0.4）
+            if (TryGetProperty(root, "uiFont", out JsonElement uiFontElement))
+            {
+                if (uiFontElement.ValueKind == JsonValueKind.String &&
+                    TryNormalizeUiFont(uiFontElement.GetString(), out string normalizedFont))
+                {
+                    settings = settings with { UiFont = normalizedFont };
+                }
+                else
+                {
+                    warnings.Add($"uiFont 无效（为空、过长或包含控制字符），已使用默认界面字体 {AppSettings.DefaultUiFont}");
+                    settings = settings with { UiFont = AppSettings.DefaultUiFont };
+                }
+            }
+
             // snapThresholdPx
             if (TryGetProperty(root, "snapThresholdPx", out JsonElement thresholdElement))
             {
@@ -142,6 +160,7 @@ public static class SettingsCodec
             : DefaultHotkey;
         string? directory = string.IsNullOrWhiteSpace(settings.SaveDirectory) ? null : settings.SaveDirectory.Trim();
         int threshold = Math.Clamp(settings.SnapThresholdPx, AppSettings.MinSnapThresholdPx, AppSettings.MaxSnapThresholdPx);
+        string uiFont = TryNormalizeUiFont(settings.UiFont, out string normalizedFont) ? normalizedFont : AppSettings.DefaultUiFont;
 
         var options = new JsonWriterOptions
         {
@@ -167,6 +186,8 @@ public static class SettingsCodec
             writer.WriteBoolean("magnifier", settings.Magnifier);
             writer.WriteBoolean("snap", settings.Snap);
             writer.WriteNumber("snapThresholdPx", threshold);
+            writer.WriteBoolean("toolbarLabels", settings.ToolbarLabels);
+            writer.WriteString("uiFont", uiFont);
             writer.WriteEndObject();
         }
 
@@ -198,6 +219,33 @@ public static class SettingsCodec
 
         warnings.Add($"{name} 字段类型无效，已使用默认值 {(defaultValue ? "true" : "false")}");
         return apply(settings, defaultValue);
+    }
+
+    /// <summary>规范化界面字体值：去首尾空白；为空、超过长度上限或含控制字符时视为无效。</summary>
+    public static bool TryNormalizeUiFont(string? value, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        string trimmed = value.Trim();
+        if (trimmed.Length > AppSettings.MaxUiFontLength)
+        {
+            return false;
+        }
+
+        foreach (char c in trimmed)
+        {
+            if (char.IsControl(c))
+            {
+                return false;
+            }
+        }
+
+        normalized = trimmed;
+        return true;
     }
 
     private static bool TryGetProperty(JsonElement root, string name, out JsonElement value)

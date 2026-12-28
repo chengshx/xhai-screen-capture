@@ -7,10 +7,11 @@ internal sealed record CaptureOptions(
     bool MagnifierEnabled,
     bool SnapEnabled,
     int SnapThresholdPx,
-    string? SaveDirectory)
+    string? SaveDirectory,
+    bool ToolbarLabels = false)
 {
-    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null);
+    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, false);
 
     public static CaptureOptions FromSettings(AppSettings settings) =>
-        new(settings.Magnifier, settings.Snap, settings.SnapThresholdPx, settings.SaveDirectory);
+        new(settings.Magnifier, settings.Snap, settings.SnapThresholdPx, settings.SaveDirectory, settings.ToolbarLabels);
 }

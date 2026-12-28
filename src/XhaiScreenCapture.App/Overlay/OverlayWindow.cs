@@ -14,6 +14,7 @@ using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.App.Output;
 using XhaiScreenCapture.App.Rendering;
+using XhaiScreenCapture.App.Ui;
 using XhaiScreenCapture.App.Windows;
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Display;
@@ -36,19 +37,19 @@ internal sealed class OverlayWindow : Window
     private const double ClickThresholdDip = 4.0;
 
     private static readonly Brush DimBrush = FrozenBrush(0x80, 0x00, 0x00, 0x00);
-    private static readonly Brush AccentBrush = FrozenBrush(0xFF, 0x0A, 0x84, 0xFF);
+    private static readonly Brush AccentBrush = AppTheme.AccentBrush;
     private static readonly Brush BorderShadowBrush = FrozenBrush(0x66, 0x00, 0x00, 0x00);
-    private static readonly Brush BadgeBackgroundBrush = FrozenBrush(0xF2, 0x17, 0x19, 0x1F);
-    private static readonly Brush BadgeTextBrush = FrozenBrush(0xFF, 0xF5, 0xF5, 0xF7);
-    private static readonly Brush MagnifierBackgroundBrush = FrozenBrush(0xF5, 0x14, 0x16, 0x1B);
-    private static readonly Brush MagnifierHintBrush = FrozenBrush(0xFF, 0x9A, 0xA3, 0xB2);
+    private static readonly Brush BadgeBackgroundBrush = FrozenBrush(0xF2, 0x11, 0x18, 0x27);
+    private static readonly Brush BadgeTextBrush = FrozenBrush(0xFF, 0xF1, 0xF5, 0xF9);
+    private static readonly Brush MagnifierBackgroundBrush = FrozenBrush(0xF5, 0x11, 0x18, 0x27);
+    private static readonly Brush MagnifierHintBrush = FrozenBrush(0xFF, 0x94, 0xA3, 0xB8);
     private static readonly Brush MagnifierFeedbackBrush = FrozenBrush(0xFF, 0x30, 0xD1, 0x58);
     private static readonly Brush MagnifierErrorBrush = FrozenBrush(0xFF, 0xFF, 0x45, 0x3A);
     private static readonly Brush GuideMonitorBrush = FrozenBrush(0xFF, 0xFF, 0xD6, 0x0A);
     private static readonly Brush GuideWindowBrush = FrozenBrush(0xFF, 0x00, 0xE5, 0xFF);
     private static readonly ConcurrentDictionary<RgbColor, SolidColorBrush> MagnifierBrushCache = new();
-    private static readonly Typeface BadgeTypeface = new(new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-    private static readonly Typeface InputTypeface = new(new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    private static Typeface BadgeTypeface => AppTheme.CreateTypeface(FontWeights.Normal);
+    private static Typeface InputTypeface => AppTheme.CreateTypeface(FontWeights.SemiBold);
     private static readonly CultureInfo UiCulture = CultureInfo.GetCultureInfo("zh-CN");
     private static readonly (SelectionHandle Handle, double Fx, double Fy)[] HandleAnchors =
     {
@@ -149,6 +150,8 @@ internal sealed class OverlayWindow : Window
 
         _view = new OverlayView(this);
         _toolbar = new ToolbarControl { Visibility = Visibility.Collapsed };
+        _toolbar.SetShowLabels(options.ToolbarLabels);
+        AppTheme.FontChanged += OnAppThemeFontChanged;
         WireToolbar();
         _toolbar.MouseEnter += (_, _) =>
         {
@@ -339,8 +342,20 @@ internal sealed class OverlayWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        AppTheme.FontChanged -= OnAppThemeFontChanged;
         _hwndSource?.RemoveHook(OverlayWndProc);
         _hwndSource = null;
+    }
+
+    private void OnAppThemeFontChanged()
+    {
+        _toolbar.RefreshTheme();
+        if (_textBox is not null)
+        {
+            _textBox.FontFamily = AppTheme.FontFamily;
+        }
+
+        _view?.InvalidateVisual();
     }
 
     public void EnforcePhysicalBounds()
@@ -794,19 +809,25 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
+        double scaleX = ScaleX > 0.1 ? ScaleX : 1.0;
+        double availableWidth = Math.Max(200, Monitor.Bounds.Width / scaleX - 16);
+        double selectionWidthDip = _selection.Width / scaleX;
+        // 窄选区/大字号/文字标签开启时限制最大宽度并自动换行（WrapPanel），同时绝不超出显示器宽度。
+        double maxWidth = Math.Min(availableWidth, Math.Max(selectionWidthDip, 800));
+        _toolbar.MaxWidth = maxWidth;
         _toolbar.Width = double.NaN;
         _toolbar.Height = double.NaN;
-        _toolbar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        _toolbar.Measure(new Size(maxWidth, double.PositiveInfinity));
         Size desired = _toolbar.DesiredSize;
         if (desired.Width <= 0 || desired.Height <= 0 || double.IsNaN(desired.Width) || double.IsNaN(desired.Height))
         {
             return;
         }
 
-        _toolbar.Width = desired.Width;
+        _toolbar.Width = Math.Min(desired.Width, maxWidth);
         _toolbar.Height = desired.Height;
 
-        ToolbarPlacementResult placement = ToolbarPlacement.Compute(_selection, Monitor, desired.Width, desired.Height);
+        ToolbarPlacementResult placement = ToolbarPlacement.Compute(_selection, Monitor, _toolbar.Width, desired.Height);
         Canvas.SetLeft(_toolbar, placement.Left);
         Canvas.SetTop(_toolbar, placement.Top);
     }
@@ -1517,23 +1538,30 @@ internal sealed class OverlayWindow : Window
         var textBox = new TextBox
         {
             Text = string.Empty,
-            FontFamily = InputTypeface.FontFamily,
             FontSize = AnnotationMetrics.TextFontDip,
             FontWeight = FontWeights.SemiBold,
             Foreground = colorBrush,
             CaretBrush = Brushes.White,
-            SelectionBrush = AccentBrush,
+            SelectionBrush = AppTheme.AccentBrush,
             Background = FrozenBrush(0x66, 0x00, 0x00, 0x00),
             BorderBrush = colorBrush,
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(2, 0, 2, 0),
+            BorderThickness = new Thickness(1.5),
             MinWidth = 110,
             AcceptsReturn = false,
             AcceptsTab = false,
             VerticalContentAlignment = VerticalAlignment.Top,
-            FocusVisualStyle = null,
-            SnapsToDevicePixels = true,
         };
+        AppTheme.StyleTextBox(textBox, multiline: false);
+        textBox.Foreground = colorBrush;
+        textBox.CaretBrush = Brushes.White;
+        textBox.SelectionBrush = AppTheme.AccentBrush;
+        textBox.Background = FrozenBrush(0x66, 0x00, 0x00, 0x00);
+        textBox.BorderBrush = colorBrush;
+        textBox.BorderThickness = new Thickness(1.5);
+        textBox.Padding = new Thickness(6, 2, 6, 2);
+        textBox.FontSize = AnnotationMetrics.TextFontDip;
+        textBox.FontWeight = FontWeights.SemiBold;
+        textBox.VerticalContentAlignment = VerticalAlignment.Top;
         AutomationProperties.SetName(textBox, "文字标注输入");
         InputMethod.SetIsInputMethodEnabled(textBox, true); // WPF TextBox 原生支持 TSF/IME 中文输入
         SpellCheck.SetIsEnabled(textBox, false);

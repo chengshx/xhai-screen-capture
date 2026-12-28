@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using XhaiScreenCapture.App.Interop;
+using XhaiScreenCapture.App.Ui;
+using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Display;
 using XhaiScreenCapture.Core.Geometry;
 
@@ -15,7 +17,7 @@ namespace XhaiScreenCapture.App.LongCapture;
 internal sealed class LongCaptureFrameWindow : Window
 {
     private static readonly Brush DimBrush = FrozenBrush(0x66, 0x00, 0x00, 0x00);
-    private static readonly Brush AccentBrush = FrozenBrush(0xFF, 0x0A, 0x84, 0xFF);
+    private static readonly Brush AccentBrush = AppTheme.AccentBrush;
     private static readonly Brush ShadowBrush = FrozenBrush(0x80, 0x00, 0x00, 0x00);
 
     private readonly PixelRect _selection;
@@ -31,7 +33,7 @@ internal sealed class LongCaptureFrameWindow : Window
         _selection = selection;
         _monitor = monitor;
 
-        Title = "xhai-longcapture-frame";
+        Title = AppBrand.WindowTitle("长截图提示框");
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;

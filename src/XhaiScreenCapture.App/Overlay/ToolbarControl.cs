@@ -2,63 +2,85 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using XhaiScreenCapture.App.Ui;
 using XhaiScreenCapture.Core.Annotations;
+using ShapePath = System.Windows.Shapes.Path;
 
 namespace XhaiScreenCapture.App.Overlay;
 
 /// <summary>
-/// 选区工具栏：工具（矩形/椭圆/箭头/画笔/马赛克/文字）、5 色、3 档线宽、撤销/重做、保存、完成。
-/// 只用代码构建，方便每个覆盖窗口各自持有一个实例。
+/// 选区工具栏（v0.4）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字）。
+/// - 默认仅图标 + ToolTip（名称 + 快捷键）；设置开关 toolbarLabels 打开后在图标旁显示文字标签；
+/// - 保留所有原有 AutomationProperties.Name，UIA 行为与快捷键不变；
+/// - 使用 WrapPanel + 外部约束 MaxWidth，可在窄可用宽度下自动换行，不溢出屏幕。
 /// </summary>
 internal sealed class ToolbarControl : Border
 {
-    private static readonly FontFamily UiFontFamily = new("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
-    private static readonly Brush TextBrush = FrozenBrush(0xFF, 0xF2, 0xF2, 0xF7);
-    private static readonly Brush AccentBrush = FrozenBrush(0xFF, 0x0A, 0x84, 0xFF);
-    private static readonly Brush WhiteBrush = FrozenBrush(0xFF, 0xFF, 0xFF, 0xFF);
-    private static readonly Brush SelectedSwatchBackground = FrozenBrush(0x3D, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush PanelBackground = FrozenBrush(0xF2, 0x11, 0x18, 0x27);
+    private static readonly Brush PanelBorder = FrozenBrush(0x40, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush TextBrush = FrozenBrush(0xFF, 0xF1, 0xF5, 0xF9);
+    private static readonly Brush AccentBrush = FrozenBrush(0xFF, 0x25, 0x63, 0xEB);
+    private static readonly Brush WhiteBrush = Brushes.White;
+    private static readonly Brush HoverBrush = FrozenBrush(0x24, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush PressedBrush = FrozenBrush(0x3D, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush SelectedSwatchBackground = FrozenBrush(0x38, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush SeparatorBrush = FrozenBrush(0x33, 0xFF, 0xFF, 0xFF);
 
-    private static readonly ControlTemplate ButtonTemplate = BuildButtonTemplate(6);
-    private static readonly ControlTemplate SwatchButtonTemplate = BuildButtonTemplate(8);
+    private static readonly ControlTemplate ButtonTemplate = BuildButtonTemplate(7);
 
+    private sealed class ButtonEntry
+    {
+        public required Button Button { get; init; }
+        public required FrameworkElement Icon { get; init; }
+        public TextBlock? Label { get; init; }
+        public ToolTip? Tip { get; set; }
+    }
+
+    private readonly WrapPanel _panel;
+    private readonly List<ButtonEntry> _entries = new();
     private readonly Dictionary<ToolKind, Button> _toolButtons = new();
     private readonly Dictionary<RgbColor, Button> _colorButtons = new();
     private readonly Dictionary<StrokeWidthTier, Button> _widthButtons = new();
     private readonly Button _undoButton;
     private readonly Button _redoButton;
+    private bool _showLabels;
 
     public ToolbarControl()
     {
-        Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x17, 0x19, 0x1F));
-        BorderBrush = new SolidColorBrush(Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
+        Background = PanelBackground;
+        BorderBrush = PanelBorder;
         BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(10);
-        Padding = new Thickness(8, 5, 8, 5);
+        CornerRadius = new CornerRadius(12);
+        Padding = new Thickness(7, 5, 7, 5);
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;
         Focusable = false;
 
-        var panel = new StackPanel
+        _panel = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
             Focusable = false,
+            ItemWidth = double.NaN,
+            ItemHeight = double.NaN,
         };
-        Child = panel;
+        Child = _panel;
 
-        AddToolButtons(panel);
-        panel.Children.Add(CreateSeparator());
+        AddToolButtons(_panel);
+        _panel.Children.Add(CreateSeparator());
 
         foreach (RgbColor color in RgbColor.Palette)
         {
             Button button = CreateColorButton(color);
             _colorButtons[color] = button;
-            panel.Children.Add(button);
+            _panel.Children.Add(button);
         }
 
-        panel.Children.Add(CreateSeparator());
+        _panel.Children.Add(CreateSeparator());
 
         foreach (StrokeWidthTier tier in new[] { StrokeWidthTier.Thin, StrokeWidthTier.Medium, StrokeWidthTier.Thick })
         {
@@ -68,51 +90,54 @@ internal sealed class ToolbarControl : Border
                 StrokeWidthTier.Medium => "中",
                 _ => "粗",
             };
-            Button button = CreateTextButton(label, $"线宽 {label}");
+            double thickness = tier switch
+            {
+                StrokeWidthTier.Thin => 1.2,
+                StrokeWidthTier.Medium => 2.2,
+                _ => 3.8,
+            };
+            ShapePath icon = CreateLineIcon(thickness);
+            Button button = CreateIconButton(icon, label, $"线宽 {label}", $"线宽 {label}");
             button.Click += (_, _) => WidthSelected?.Invoke(tier);
             _widthButtons[tier] = button;
-            panel.Children.Add(button);
+            _panel.Children.Add(button);
         }
 
-        panel.Children.Add(CreateSeparator());
+        _panel.Children.Add(CreateSeparator());
 
-        _undoButton = CreateTextButton("撤销", "撤销 (Ctrl+Z)");
+        _undoButton = CreateIconButton(CreateIconData("M6.2 6 H11.3 C13.6 6 15.3 7.6 15.3 9.9 C15.3 12.3 13.6 13.9 11.3 13.9 H5.2 M6.2 6 L3.3 8.9 M6.2 6 L3.3 3.1"), "撤销", "撤销 (Ctrl+Z)", "撤销 (Ctrl+Z)");
         _undoButton.Click += (_, _) => UndoClicked?.Invoke();
-        panel.Children.Add(_undoButton);
+        _panel.Children.Add(_undoButton);
 
-        _redoButton = CreateTextButton("重做", "重做 (Ctrl+Y)");
+        _redoButton = CreateIconButton(CreateIconData("M11.8 6 H6.7 C4.4 6 2.7 7.6 2.7 9.9 C2.7 12.3 4.4 13.9 6.7 13.9 H12.8 M11.8 6 L14.7 8.9 M11.8 6 L14.7 3.1"), "重做", "重做 (Ctrl+Y)", "重做 (Ctrl+Y)");
         _redoButton.Click += (_, _) => RedoClicked?.Invoke();
-        panel.Children.Add(_redoButton);
+        _panel.Children.Add(_redoButton);
 
-        panel.Children.Add(CreateSeparator());
+        _panel.Children.Add(CreateSeparator());
 
-        Button saveButton = CreateTextButton("保存", "保存 PNG (Ctrl+S)");
+        Button saveButton = CreateIconButton(CreateIconData("M9 3 V11.2 M5.6 7.8 L9 11.2 L12.4 7.8 M3.5 14.5 H14.5"), "保存", "保存 PNG (Ctrl+S)", "保存 PNG (Ctrl+S)");
         saveButton.Click += (_, _) => SaveClicked?.Invoke();
-        panel.Children.Add(saveButton);
+        _panel.Children.Add(saveButton);
 
-        Button doneButton = CreateTextButton("完成", "完成并复制到剪贴板 (Enter)");
-        doneButton.Background = AccentBrush;
-        doneButton.BorderBrush = AccentBrush;
-        doneButton.Foreground = WhiteBrush;
-        doneButton.FontWeight = FontWeights.SemiBold;
-        doneButton.Padding = new Thickness(10, 4, 10, 4);
+        Button doneButton = CreateIconButton(CreateIconData("M3.5 9.4 L7.4 13.3 L14.5 4.8", 2.1), "完成", "完成并复制到剪贴板 (Enter)", "完成并复制到剪贴板 (Enter)", primary: true);
         doneButton.Click += (_, _) => DoneClicked?.Invoke();
-        panel.Children.Add(doneButton);
+        _panel.Children.Add(doneButton);
 
-        panel.Children.Add(CreateSeparator());
+        _panel.Children.Add(CreateSeparator());
 
-        Button longCaptureButton = CreateTextButton("长截图", "长截图 (L)");
+        Button longCaptureButton = CreateIconButton(CreateIconData("M6.5 2.8 H11.5 L14 5.3 V15.2 H6.5 Z M11.5 2.8 V5.3 H14 M9.3 7.2 V12.2 M7.4 10.3 L9.3 12.3 L11.2 10.3"), "长截图", "长截图 (L)", "长截图 (L)");
         longCaptureButton.Click += (_, _) => LongCaptureClicked?.Invoke();
-        panel.Children.Add(longCaptureButton);
+        _panel.Children.Add(longCaptureButton);
 
-        Button pinButton = CreateTextButton("贴图", "贴图 (P)");
+        Button pinButton = CreateIconButton(CreateIconData("M6 3.5 H12 M9 3.5 V7.8 M5.5 7.8 H12.5 L11 11 H7 Z M9 11 V15"), "贴图", "贴图 (P)", "贴图 (P)");
         pinButton.Click += (_, _) => PinClicked?.Invoke();
-        panel.Children.Add(pinButton);
+        _panel.Children.Add(pinButton);
 
-        Button ocrButton = CreateTextButton("提取文字", "提取文字 (O)");
+        Button ocrButton = CreateIconButton(CreateIconData("M3.2 6 V3.2 H6 M12 3.2 H14.8 V6 M14.8 12 V14.8 H12 M6 14.8 H3.2 V12 M5.2 7 H12.8 M5.2 9.2 H11 M5.2 11.4 H9"), "提取文字", "提取文字 (O)", "提取文字 (O)");
         ocrButton.Click += (_, _) => OcrClicked?.Invoke();
-        panel.Children.Add(ocrButton);
+        _panel.Children.Add(ocrButton);
 
+        SetShowLabels(showLabels: false);
         UpdateState(ToolKind.Rectangle, RgbColor.Red, StrokeWidthTier.Medium, canUndo: false, canRedo: false);
     }
 
@@ -135,6 +160,43 @@ internal sealed class ToolbarControl : Border
     public event Action? PinClicked;
 
     public event Action? OcrClicked;
+
+    public bool ShowLabels => _showLabels;
+
+    /// <summary>切换是否在图标旁显示文字标签（默认 false：纯图标 + ToolTip）。</summary>
+    public void SetShowLabels(bool showLabels)
+    {
+        _showLabels = showLabels;
+        foreach (ButtonEntry entry in _entries)
+        {
+            bool visible = showLabels && entry.Label is not null;
+            if (entry.Label is not null)
+            {
+                entry.Label.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            entry.Button.MinWidth = showLabels ? 0 : 32;
+            entry.Button.Padding = showLabels ? new Thickness(7, 0, 9, 0) : new Thickness(0);
+            entry.Button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        }
+    }
+
+    /// <summary>界面字体变化时刷新标签与 ToolTip 字体。</summary>
+    public void RefreshTheme()
+    {
+        foreach (ButtonEntry entry in _entries)
+        {
+            if (entry.Label is not null)
+            {
+                entry.Label.FontFamily = AppTheme.FontFamily;
+            }
+
+            if (entry.Button.ToolTip is ToolTip tip)
+            {
+                tip.FontFamily = AppTheme.FontFamily;
+            }
+        }
+    }
 
     public void UpdateState(ToolKind activeTool, RgbColor activeColor, StrokeWidthTier activeWidth, bool canUndo, bool canRedo)
     {
@@ -162,19 +224,19 @@ internal sealed class ToolbarControl : Border
 
     private void AddToolButtons(Panel panel)
     {
-        (ToolKind Tool, string Label)[] tools =
+        (ToolKind Tool, string Label, string PathData)[] tools =
         {
-            (ToolKind.Rectangle, "矩形"),
-            (ToolKind.Ellipse, "椭圆"),
-            (ToolKind.Arrow, "箭头"),
-            (ToolKind.Pen, "画笔"),
-            (ToolKind.Mosaic, "马赛克"),
-            (ToolKind.Text, "文字"),
+            (ToolKind.Rectangle, "矩形", "M3.5 4.5 H14.5 V13.5 H3.5 Z"),
+            (ToolKind.Ellipse, "椭圆", "M9 4 C11.8 4 14 6.2 14 9 C14 11.8 11.8 14 9 14 C6.2 14 4 11.8 4 9 C4 6.2 6.2 4 9 4 Z"),
+            (ToolKind.Arrow, "箭头", "M4 4 L14 14 M14 8.5 V14 H8.5"),
+            (ToolKind.Pen, "画笔", "M3.5 14.5 L4.4 11.1 L11.5 4 C12.2 3.3 13.4 3.3 14.1 4 C14.8 4.7 14.8 5.9 14.1 6.6 L7 13.7 Z M4.4 11.1 L7 13.7"),
+            (ToolKind.Mosaic, "马赛克", "M3.5 3.5 H8.3 V8.3 H3.5 Z M9.7 3.5 H14.5 V8.3 H9.7 Z M3.5 9.7 H8.3 V14.5 H3.5 Z M9.7 9.7 H14.5 V14.5 H9.7 Z"),
+            (ToolKind.Text, "文字", "M4 5.2 H14 M9 5.2 V14 M6.5 14 H11.5"),
         };
 
-        foreach ((ToolKind tool, string label) in tools)
+        foreach ((ToolKind tool, string label, string pathData) in tools)
         {
-            Button button = CreateTextButton(label, $"工具 {label}");
+            Button button = CreateIconButton(CreateIconData(pathData), label, $"工具 {label}", label);
             button.Click += (_, _) => ToolSelected?.Invoke(tool);
             _toolButtons[tool] = button;
             panel.Children.Add(button);
@@ -191,56 +253,147 @@ internal sealed class ToolbarControl : Border
 
         var swatch = new Border
         {
-            Width = 16,
-            Height = 16,
-            CornerRadius = new CornerRadius(8),
+            Width = 14,
+            Height = 14,
+            CornerRadius = new CornerRadius(7),
             Background = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x80, 0x00, 0x00, 0x00)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x99, 0x00, 0x00, 0x00)),
             BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
             SnapsToDevicePixels = true,
         };
+        var iconHost = new Grid { Width = 18, Height = 18, Children = { swatch } };
 
-        var button = new Button
+        var label = new TextBlock
         {
-            Content = swatch,
-            Focusable = false,
-            Width = 28,
-            Height = 28,
-            Padding = new Thickness(4),
-            Margin = new Thickness(1, 0, 1, 0),
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
-            BorderThickness = new Thickness(1),
-            Template = SwatchButtonTemplate,
-            Cursor = Cursors.Hand,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        AutomationProperties.SetName(button, $"颜色 {name}");
-        button.Click += (_, _) => ColorSelected?.Invoke(color);
-        return button;
-    }
-
-    private static Button CreateTextButton(string text, string automationName)
-    {
-        var button = new Button
-        {
-            Content = text,
-            Focusable = false,
-            FontFamily = UiFontFamily,
-            FontSize = 12.5,
+            Text = name,
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
             Foreground = TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(5, 0, 0, 0),
+            Visibility = Visibility.Collapsed,
+        };
+
+        var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(iconHost);
+        content.Children.Add(label);
+
+        var button = new Button
+        {
+            Content = content,
+            Focusable = false,
+            Height = 30,
+            MinWidth = 32,
+            Padding = new Thickness(0),
+            Margin = new Thickness(1, 0, 1, 0),
             Background = Brushes.Transparent,
             BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(7, 4, 7, 4),
-            Margin = new Thickness(1, 0, 1, 0),
             Template = ButtonTemplate,
             Cursor = Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Center,
             SnapsToDevicePixels = true,
         };
-        AutomationProperties.SetName(button, automationName);
+        AutomationProperties.SetName(button, $"颜色 {name}");
+        AppTheme.SetToolTip(button, $"颜色 {name}");
+        _entries.Add(new ButtonEntry { Button = button, Icon = iconHost, Label = label, Tip = button.ToolTip as ToolTip });
+        button.Click += (_, _) => ColorSelected?.Invoke(color);
         return button;
+    }
+
+    private Button CreateIconButton(FrameworkElement icon, string labelText, string automationName, string tooltip, bool primary = false)
+    {
+        var label = new TextBlock
+        {
+            Text = labelText,
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(5, 0, 0, 0),
+            Visibility = Visibility.Collapsed,
+        };
+        label.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(Control.Foreground))
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1),
+        });
+
+        var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(icon);
+        content.Children.Add(label);
+
+        var button = new Button
+        {
+            Content = content,
+            Focusable = false,
+            Height = 30,
+            MinWidth = 32,
+            Padding = new Thickness(0),
+            Margin = new Thickness(1, 0, 1, 0),
+            Foreground = primary ? WhiteBrush : TextBrush,
+            Background = primary ? AccentBrush : Brushes.Transparent,
+            BorderBrush = primary ? AccentBrush : Brushes.Transparent,
+            BorderThickness = new Thickness(1),
+            Template = ButtonTemplate,
+            Cursor = Cursors.Hand,
+            VerticalAlignment = VerticalAlignment.Center,
+            SnapsToDevicePixels = true,
+        };
+        if (primary)
+        {
+            button.FontWeight = FontWeights.SemiBold;
+        }
+
+        AutomationProperties.SetName(button, automationName);
+        AppTheme.SetToolTip(button, tooltip);
+        _entries.Add(new ButtonEntry { Button = button, Icon = icon, Label = label, Tip = button.ToolTip as ToolTip });
+        return button;
+    }
+
+    private static ShapePath CreateIconData(string pathData, double thickness = 1.7)
+    {
+        var path = new ShapePath
+        {
+            Data = Geometry.Parse(pathData),
+            Stroke = TextBrush,
+            StrokeThickness = thickness,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Fill = null,
+            Width = 18,
+            Height = 18,
+            Stretch = Stretch.None,
+            SnapsToDevicePixels = true,
+        };
+        path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Control.Foreground))
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1),
+        });
+        return path;
+    }
+
+    private static ShapePath CreateLineIcon(double thickness)
+    {
+        var path = new ShapePath
+        {
+            Data = Geometry.Parse("M2.5 9 H15.5"),
+            Stroke = TextBrush,
+            StrokeThickness = thickness,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            Fill = null,
+            Width = 18,
+            Height = 18,
+            Stretch = Stretch.None,
+            SnapsToDevicePixels = true,
+        };
+        path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Control.Foreground))
+        {
+            RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1),
+        });
+        return path;
     }
 
     private static void ApplyToggleStyle(Button button, bool active)
@@ -255,8 +408,8 @@ internal sealed class ToolbarControl : Border
     {
         Width = 1,
         Height = 18,
-        Background = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)),
-        Margin = new Thickness(5, 0, 5, 0),
+        Background = SeparatorBrush,
+        Margin = new Thickness(5, 6, 5, 6),
         VerticalAlignment = VerticalAlignment.Center,
         SnapsToDevicePixels = true,
     };
@@ -265,7 +418,7 @@ internal sealed class ToolbarControl : Border
     {
         var template = new ControlTemplate(typeof(Button));
 
-        var border = new FrameworkElementFactory(typeof(Border));
+        var border = new FrameworkElementFactory(typeof(Border)) { Name = "border" };
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
         border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
         border.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
@@ -276,7 +429,7 @@ internal sealed class ToolbarControl : Border
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
         presenter.SetBinding(
             ContentPresenter.ContentProperty,
-            new System.Windows.Data.Binding(nameof(ContentControl.Content)) { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            new Binding(nameof(ContentControl.Content)) { RelativeSource = RelativeSource.TemplatedParent });
         presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
         presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
         presenter.SetValue(ContentPresenter.RecognizesAccessKeyProperty, false);
@@ -285,15 +438,15 @@ internal sealed class ToolbarControl : Border
         template.VisualTree = border;
 
         var hoverTrigger = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hoverTrigger.Setters.Add(new Setter(OpacityProperty, 0.82));
+        hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, HoverBrush) { TargetName = "border" });
         template.Triggers.Add(hoverTrigger);
 
         var pressedTrigger = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
-        pressedTrigger.Setters.Add(new Setter(OpacityProperty, 0.62));
+        pressedTrigger.Setters.Add(new Setter(Border.BackgroundProperty, PressedBrush) { TargetName = "border" });
         template.Triggers.Add(pressedTrigger);
 
         var disabledTrigger = new Trigger { Property = IsEnabledProperty, Value = false };
-        disabledTrigger.Setters.Add(new Setter(OpacityProperty, 0.32));
+        disabledTrigger.Setters.Add(new Setter(UIElement.OpacityProperty, 0.32) { TargetName = "border" });
         template.Triggers.Add(disabledTrigger);
 
         return template;
