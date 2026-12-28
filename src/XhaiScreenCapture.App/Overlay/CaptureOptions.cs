@@ -1,3 +1,4 @@
+using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Settings;
 
 namespace XhaiScreenCapture.App.Overlay;
@@ -8,10 +9,11 @@ internal sealed record CaptureOptions(
     bool SnapEnabled,
     int SnapThresholdPx,
     string? SaveDirectory,
-    bool ToolbarLabels = false)
+    bool ToolbarLabels = true,
+    string FileNameTemplate = CaptureNaming.DefaultFileNameTemplate)
 {
-    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, false);
+    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate);
 
     public static CaptureOptions FromSettings(AppSettings settings) =>
-        new(settings.Magnifier, settings.Snap, settings.SnapThresholdPx, settings.SaveDirectory, settings.ToolbarLabels);
+        new(settings.Magnifier, settings.Snap, settings.SnapThresholdPx, settings.SaveDirectory, settings.ToolbarLabels, settings.FileNameTemplate);
 }

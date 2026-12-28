@@ -17,6 +17,7 @@ using XhaiScreenCapture.App.Ui;
 using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Autostart;
 using XhaiScreenCapture.Core.Display;
+using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Input;
 using XhaiScreenCapture.Core.Settings;
@@ -132,7 +133,7 @@ public partial class XhaiApp : System.Windows.Application
 
         UiFontService.Apply(_settings.UiFont);
         AppLog.Info($"autostart registry-enabled={AutostartManager.IsEnabled()} settings-autostart={_settings.Autostart} host-framework-dependent={AutostartManager.IsFrameworkDependentHost()}");
-        _pinManager = new PinManager(() => _settings.SaveDirectory);
+        _pinManager = new PinManager(() => _settings.SaveDirectory, () => _settings.FileNameTemplate);
 
         (HotkeyGesture gesture, string? cliWarning, string hotkeySource) = ResolveHotkey(args, _settings.Hotkey);
         warning = CombineWarnings(warning, cliWarning);
@@ -458,6 +459,11 @@ public partial class XhaiApp : System.Windows.Application
             return SettingsApplyResult.Fail($"吸附阈值需为 {AppSettings.MinSnapThresholdPx}–{AppSettings.MaxSnapThresholdPx} 的整数（物理像素）。");
         }
 
+        if (!CaptureNaming.TryNormalizeFileNameTemplate(requested.FileNameTemplate, out string normalizedFileNameTemplate, out string? fileNameTemplateError))
+        {
+            return SettingsApplyResult.Fail($"文件名模板无效：{fileNameTemplateError} 未保存任何更改（可点击“恢复默认”）。");
+        }
+
         string? newDirectory = string.IsNullOrWhiteSpace(requested.SaveDirectory) ? null : requested.SaveDirectory.Trim();
         if (newDirectory is not null)
         {
@@ -547,6 +553,7 @@ public partial class XhaiApp : System.Windows.Application
                 SaveDirectory = newDirectory,
                 Autostart = autostartDesired,
                 SnapThresholdPx = requested.SnapThresholdPx,
+                FileNameTemplate = normalizedFileNameTemplate,
             };
 
             try
@@ -583,7 +590,7 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             UpdateTrayHotkeyUi();
-            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" warning={(warning is null ? "none" : warning)}");
+            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" warning={(warning is null ? "none" : warning)}");
             return SettingsApplyResult.Ok("设置已保存", warning);
         }
         catch (Exception ex)
@@ -633,7 +640,7 @@ public partial class XhaiApp : System.Windows.Application
         {
             if (result.Kind == SessionOutputKind.Pin)
             {
-                _pinManager ??= new PinManager(() => _settings.SaveDirectory);
+                _pinManager ??= new PinManager(() => _settings.SaveDirectory, () => _settings.FileNameTemplate);
                 PixelRect origin = result.OriginRect;
                 _pinManager.ShowPin(result.Image, origin);
                 AppLog.Info($"event=pinned width={result.Image.PixelWidth} height={result.Image.PixelHeight} bounds=({origin.X},{origin.Y},{origin.Width},{origin.Height}) px");

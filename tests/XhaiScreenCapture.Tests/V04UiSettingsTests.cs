@@ -10,16 +10,16 @@ public class V04BrandAndSettingsTests
     public void Brand_And_Defaults_MatchV04Specification()
     {
         Assert.Equal("便捷截屏小工具", AppBrand.Name);
-        Assert.Equal("0.7.0", AppBrand.Version);
+        Assert.Equal("0.8.0", AppBrand.Version);
         Assert.Equal("xhai-screen-capture", AppBrand.ProjectName);
         Assert.Equal("设置 - 便捷截屏小工具", AppBrand.WindowTitle("设置"));
-        Assert.Equal("便捷截屏小工具 v0.7.0", AppBrand.AboutTitle);
+        Assert.Equal("便捷截屏小工具 v0.8.0", AppBrand.AboutTitle);
         Assert.Equal("等线", AppBrand.DefaultUiFont);
 
         AppSettings defaults = AppSettings.Default;
         Assert.Equal("等线", defaults.UiFont);
         Assert.Equal("等线", AppSettings.DefaultUiFont);
-        Assert.False(defaults.ToolbarLabels);
+        Assert.True(defaults.ToolbarLabels);
     }
 
     [Fact]
@@ -42,7 +42,8 @@ public class V04BrandAndSettingsTests
         Assert.Equal("Ctrl+Shift+F9", result.Settings.Hotkey);
         Assert.Equal(12, result.Settings.SnapThresholdPx);
         Assert.Equal("等线", result.Settings.UiFont);
-        Assert.False(result.Settings.ToolbarLabels);
+        Assert.True(result.Settings.ToolbarLabels);
+        Assert.Equal(AppSettings.CurrentSettingsVersion, result.Settings.SettingsVersion);
     }
 
     [Fact]
@@ -107,11 +108,11 @@ public class V04BrandAndSettingsTests
     }
 
     [Fact]
-    public void Parse_InvalidToolbarLabels_FallsBackFalseWithWarning()
+    public void Parse_InvalidToolbarLabels_FallsBackTrueWithWarning_OnCurrentSchema()
     {
-        SettingsParseResult result = SettingsCodec.Parse("""{ "toolbarLabels": "yes", "uiFont": "等线" }""");
+        SettingsParseResult result = SettingsCodec.Parse("""{ "settingsVersion": 2, "toolbarLabels": "yes", "uiFont": "等线" }""");
 
-        Assert.False(result.Settings.ToolbarLabels);
+        Assert.True(result.Settings.ToolbarLabels);
         Assert.Equal("等线", result.Settings.UiFont);
         Assert.Contains(result.Warnings, w => w.Contains("toolbarLabels", StringComparison.Ordinal));
     }
@@ -124,7 +125,7 @@ public class V04BrandAndSettingsTests
         string json = SettingsCodec.Serialize(new AppSettings { UiFont = invalid });
 
         Assert.Contains("\"uiFont\": \"等线\"", json);
-        Assert.Contains("\"toolbarLabels\": false", json);
+        Assert.Contains("\"toolbarLabels\": true", json);
     }
 
     [Fact]
@@ -132,7 +133,7 @@ public class V04BrandAndSettingsTests
     {
         string json = SettingsCodec.Serialize(AppSettings.Default);
 
-        Assert.Contains("\"toolbarLabels\": false", json);
+        Assert.Contains("\"toolbarLabels\": true", json);
         Assert.Contains("\"uiFont\": \"等线\"", json);
         Assert.Equal(AppSettings.Default, SettingsCodec.Parse(json).Settings);
     }

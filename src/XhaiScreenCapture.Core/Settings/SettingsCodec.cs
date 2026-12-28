@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Input;
 
 namespace XhaiScreenCapture.Core.Settings;
@@ -62,6 +63,23 @@ public static class SettingsCodec
             AppSettings settings = AppSettings.Default;
             var warnings = new List<string>();
 
+            // settingsVersion（v0.8）：旧文件（无该字段或版本 < 2）迁移 toolbarLabels 为新默认 true；
+            // 其它字段照旧解析，保存时写出新版本 2。
+            bool legacySchema = true;
+            if (TryGetProperty(root, "settingsVersion", out JsonElement versionElement))
+            {
+                if (versionElement.ValueKind == JsonValueKind.Number && versionElement.TryGetInt32(out int parsedVersion) && parsedVersion >= 1)
+                {
+                    legacySchema = parsedVersion < AppSettings.CurrentSettingsVersion;
+                }
+                else
+                {
+                    warnings.Add($"settingsVersion 无效，已按旧版设置迁移（toolbarLabels 使用新默认值 true）");
+                }
+            }
+
+            settings = settings with { SettingsVersion = AppSettings.CurrentSettingsVersion };
+
             // hotkey
             if (TryGetProperty(root, "hotkey", out JsonElement hotkeyElement))
             {
@@ -104,8 +122,15 @@ public static class SettingsCodec
             settings = ParseBoolean(root, "magnifier", defaultValue: true, warnings, settings, static (s, v) => s with { Magnifier = v });
             settings = ParseBoolean(root, "snap", defaultValue: true, warnings, settings, static (s, v) => s with { Snap = v });
 
-            // toolbarLabels（v0.4）
-            settings = ParseBoolean(root, "toolbarLabels", defaultValue: false, warnings, settings, static (s, v) => s with { ToolbarLabels = v });
+            // toolbarLabels（v0.4 引入；v0.8 默认 true；旧 schema 无版本字段时迁移为新默认 true */
+            if (legacySchema)
+            {
+                settings = settings with { ToolbarLabels = true };
+            }
+            else
+            {
+                settings = ParseBoolean(root, "toolbarLabels", defaultValue: true, warnings, settings, static (s, v) => s with { ToolbarLabels = v });
+            }
 
             // uiFont（v0.4）
             if (TryGetProperty(root, "uiFont", out JsonElement uiFontElement))
@@ -119,6 +144,24 @@ public static class SettingsCodec
                 {
                     warnings.Add($"uiFont 无效（为空、过长或包含控制字符），已使用默认界面字体 {AppSettings.DefaultUiFont}");
                     settings = settings with { UiFont = AppSettings.DefaultUiFont };
+                }
+            }
+
+            // fileNameTemplate（v0.8）
+            if (TryGetProperty(root, "fileNameTemplate", out JsonElement fileNameTemplateElement))
+            {
+                if (fileNameTemplateElement.ValueKind == JsonValueKind.String &&
+                    CaptureNaming.TryNormalizeFileNameTemplate(fileNameTemplateElement.GetString(), out string normalizedTemplate, out string? templateError))
+                {
+                    settings = settings with { FileNameTemplate = normalizedTemplate };
+                }
+                else
+                {
+                    string detail = fileNameTemplateElement.ValueKind == JsonValueKind.String
+                        ? (CaptureNaming.TryNormalizeFileNameTemplate(fileNameTemplateElement.GetString(), out _, out string? parseError) ? string.Empty : parseError ?? "无效")
+                        : "字段类型无效";
+                    warnings.Add($"fileNameTemplate 无效（{detail}），已使用默认模板 {AppSettings.DefaultFileNameTemplate}");
+                    settings = settings with { FileNameTemplate = AppSettings.DefaultFileNameTemplate };
                 }
             }
 
@@ -161,6 +204,9 @@ public static class SettingsCodec
         string? directory = string.IsNullOrWhiteSpace(settings.SaveDirectory) ? null : settings.SaveDirectory.Trim();
         int threshold = Math.Clamp(settings.SnapThresholdPx, AppSettings.MinSnapThresholdPx, AppSettings.MaxSnapThresholdPx);
         string uiFont = TryNormalizeUiFont(settings.UiFont, out string normalizedFont) ? normalizedFont : AppSettings.DefaultUiFont;
+        string fileNameTemplate = CaptureNaming.TryNormalizeFileNameTemplate(settings.FileNameTemplate, out string normalizedTemplate, out _)
+            ? normalizedTemplate
+            : AppSettings.DefaultFileNameTemplate;
 
         var options = new JsonWriterOptions
         {
@@ -172,6 +218,7 @@ public static class SettingsCodec
         using (var writer = new Utf8JsonWriter(stream, options))
         {
             writer.WriteStartObject();
+            writer.WriteNumber("settingsVersion", AppSettings.CurrentSettingsVersion);
             writer.WriteString("hotkey", hotkey);
             if (directory is null)
             {
@@ -188,6 +235,7 @@ public static class SettingsCodec
             writer.WriteNumber("snapThresholdPx", threshold);
             writer.WriteBoolean("toolbarLabels", settings.ToolbarLabels);
             writer.WriteString("uiFont", uiFont);
+            writer.WriteString("fileNameTemplate", fileNameTemplate);
             writer.WriteEndObject();
         }
 

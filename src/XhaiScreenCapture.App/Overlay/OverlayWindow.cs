@@ -37,8 +37,8 @@ internal sealed class OverlayWindow : Window
     private const double ClickThresholdDip = 4.0;
 
     private static readonly Brush DimBrush = FrozenBrush(0x80, 0x00, 0x00, 0x00);
-    // v0.7 Win11 深色 Fluent 浮层：选区/角标/放大镜/提示条统一 #202020 + #3A3A3A 描边 + #4CC2FF 强调色。
-    private static readonly Brush AccentBrush = FrozenBrush(0xFF, 0x4C, 0xC2, 0xFF);
+    // v0.8 深色浮层与风格 A 协调：选区/角标/放大镜/提示条统一 #202020 + #3A3A3A 描边 + #38BDF8 强调色。
+    private static readonly Brush AccentBrush = FrozenBrush(0xFF, 0x38, 0xBD, 0xF8);
     private static readonly Brush BorderShadowBrush = FrozenBrush(0x66, 0x00, 0x00, 0x00);
     private static readonly Brush BadgeBackgroundBrush = FrozenBrush(0xF2, 0x20, 0x20, 0x20);
     private static readonly Brush BadgeTextBrush = FrozenBrush(0xFF, 0xFF, 0xFF, 0xFF);
@@ -47,7 +47,7 @@ internal sealed class OverlayWindow : Window
     private static readonly Brush MagnifierFeedbackBrush = FrozenBrush(0xFF, 0x6C, 0xCB, 0x5F);
     private static readonly Brush MagnifierErrorBrush = FrozenBrush(0xFF, 0xFF, 0x99, 0xA4);
     private static readonly Brush GuideMonitorBrush = FrozenBrush(0xFF, 0xFC, 0xE1, 0x00);
-    private static readonly Brush GuideWindowBrush = FrozenBrush(0xFF, 0x4C, 0xC2, 0xFF);
+    private static readonly Brush GuideWindowBrush = FrozenBrush(0xFF, 0x38, 0xBD, 0xF8);
     private static readonly ConcurrentDictionary<RgbColor, SolidColorBrush> MagnifierBrushCache = new();
     private static Typeface BadgeTypeface => AppTheme.CreateTypeface(FontWeights.Normal);
     private static Typeface InputTypeface => AppTheme.CreateTypeface(FontWeights.SemiBold);
@@ -71,6 +71,13 @@ internal sealed class OverlayWindow : Window
     private readonly Canvas _chrome;
     private readonly ToolbarControl _toolbar;
     private readonly AnnotationHistory _history = new();
+    private readonly PolygonCapture _polygon = new();
+    private readonly Border _hintBar;
+    private readonly TextBlock _hintText;
+    private DispatcherTimer? _hintTimer;
+    private string? _noticeText;
+    private DateTime _noticeUntilUtc;
+    private string? _lastHintLog;
 
     private double _scaleX = 1.0;
     private double _scaleY = 1.0;
@@ -99,6 +106,12 @@ internal sealed class OverlayWindow : Window
     private PixelPoint _drawStart;
     private Annotation? _draft;
     private List<PixelPoint>? _draftPoints;
+
+    // v0.8 多边形截图
+    private PixelPoint _polygonHover;
+    private bool _hasPolygonHover;
+    private bool _isDraggingPolygonVertex;
+    private int _polygonDragIndex = -1;
 
     private ToolKind _activeTool = ToolKind.Rectangle;
     private RgbColor _activeColor = RgbColor.Red;
@@ -165,7 +178,31 @@ internal sealed class OverlayWindow : Window
             _view.InvalidateVisual();
         };
 
+        _hintText = new TextBlock
+        {
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            Foreground = FrozenBrush(0xFF, 0xFF, 0xFF, 0xFF),
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        _hintBar = new Border
+        {
+            Background = FrozenBrush(0xE6, 0x20, 0x20, 0x20),
+            BorderBrush = FrozenBrush(0xFF, 0x3A, 0x3A, 0x3A),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 6, 12, 6),
+            Child = _hintText,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+            SnapsToDevicePixels = true,
+            UseLayoutRounding = true,
+        };
+        AutomationProperties.SetName(_hintBar, "截图提示条");
+
         _chrome = new Canvas { Background = null };
+        _chrome.Children.Add(_hintBar);
         _chrome.Children.Add(_toolbar);
 
         var root = new Grid { Background = Brushes.Black };
@@ -211,7 +248,13 @@ internal sealed class OverlayWindow : Window
 
     public bool IsEditingText => _isEditingText;
 
-    public bool IsPointerBusy => _isSelecting || _isResizing || _isDrawing;
+    public bool IsPolygonEditing => _polygon.IsEditing;
+
+    public bool IsPolygonSelection => _polygon.IsClosed;
+
+    public int PolygonVertexCount => _polygon.VertexCount;
+
+    public bool IsPointerBusy => _isSelecting || _isResizing || _isDrawing || _isDraggingPolygonVertex;
 
     private double ScaleX => _scaleX > 0 ? _scaleX : 1.0;
 
@@ -282,6 +325,7 @@ internal sealed class OverlayWindow : Window
             RepositionToolbar();
         }
 
+        RefreshHint();
         _view.InvalidateVisual();
     }
 
@@ -302,6 +346,8 @@ internal sealed class OverlayWindow : Window
             RefreshScale();
             UpdateCursorSampleFromSystemCursor();
             RepositionToolbar();
+            RefreshHint();
+            PositionHint();
             _view.InvalidateVisual();
         }));
     }
@@ -533,12 +579,236 @@ internal sealed class OverlayWindow : Window
 
     public void OnBecameOwner()
     {
-        _toolbar.Visibility = Visibility.Visible;
-        UpdateToolbarState();
-        RepositionToolbar();
+        if (_hasSelection)
+        {
+            _toolbar.Visibility = Visibility.Visible;
+            UpdateToolbarState();
+            RepositionToolbar();
 
-        PixelRect local = MonitorLayout.ToLocal(Monitor, _selection);
-        AppLog.Info($"selection local=({local.X},{local.Y},{_selection.Width},{_selection.Height}) global=({_selection.X},{_selection.Y}) monitor={Monitor.DeviceName} scale={RenderScale:0.###} physical");
+            PixelRect local = MonitorLayout.ToLocal(Monitor, _selection);
+            AppLog.Info($"selection local=({local.X},{local.Y},{_selection.Width},{_selection.Height}) global=({_selection.X},{_selection.Y}) monitor={Monitor.DeviceName} scale={RenderScale:0.###} physical polygon={(_polygon.IsClosed ? _polygon.VertexCount : 0)}");
+        }
+        else
+        {
+            _toolbar.Visibility = Visibility.Collapsed;
+        }
+
+        RefreshHint();
+        FocusView();
+        _view.InvalidateVisual();
+    }
+
+    // ------------------------------------------------------------------ v0.8 多边形截图 / 顶部提示条
+
+    public void RefreshHint()
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        string? text = null;
+        string mode = "idle";
+        if (DateTime.UtcNow < _noticeUntilUtc && !string.IsNullOrEmpty(_noticeText))
+        {
+            text = _noticeText;
+            mode = "notice";
+        }
+        else if (_polygon.IsEditing)
+        {
+            text = $"多边形截图：左键添加顶点（{_polygon.VertexCount}）· Backspace 撤销 · 双击/Enter 闭合 · Esc/右键取消";
+            mode = "polygon-edit";
+        }
+        else if (!_hasSelection && _session.SelectionOwner is null && ReferenceEquals(_session.HoverMonitor, this))
+        {
+            text = "拖拽框选 / 单击选窗 · G 多边形截图 · C 取色 · Esc 取消";
+            mode = "idle";
+        }
+
+        if (text is null)
+        {
+            _hintBar.Visibility = Visibility.Collapsed;
+            _lastHintLog = null;
+            return;
+        }
+
+        _hintText.Text = text;
+        AutomationProperties.SetName(_hintBar, "截图提示条");
+        AutomationProperties.SetName(_hintText, text);
+        _hintBar.Visibility = Visibility.Visible;
+        string signature = mode + "|" + text;
+        if (!string.Equals(_lastHintLog, signature, StringComparison.Ordinal))
+        {
+            _lastHintLog = signature;
+            AppLog.Info($"overlay-hint mode={mode} text=\"{text}\"");
+        }
+
+        PositionHint();
+    }
+
+    private void PositionHint()
+    {
+        if (_hintBar.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        double viewWidth = _view.ActualWidth > 1 ? _view.ActualWidth : Width;
+        if (viewWidth <= 1 || double.IsNaN(viewWidth) || double.IsInfinity(viewWidth))
+        {
+            return;
+        }
+
+        _hintBar.Measure(new Size(Math.Max(120, viewWidth - 24), double.PositiveInfinity));
+        double width = _hintBar.DesiredSize.Width;
+        if (double.IsNaN(width) || double.IsInfinity(width) || width <= 0)
+        {
+            width = Math.Max(120, viewWidth - 24);
+        }
+
+        Canvas.SetLeft(_hintBar, Math.Max(8, (viewWidth - width) / 2.0));
+        Canvas.SetTop(_hintBar, 12);
+    }
+
+    public void ShowOverlayNotice(string message)
+    {
+        if (_closing || string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        _noticeText = message;
+        _noticeUntilUtc = DateTime.UtcNow.AddSeconds(3.2);
+        if (_hintTimer is null)
+        {
+            _hintTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            _hintTimer.Tick += (_, _) =>
+            {
+                if (_closing)
+                {
+                    _hintTimer?.Stop();
+                    return;
+                }
+
+                if (DateTime.UtcNow >= _noticeUntilUtc)
+                {
+                    _noticeText = null;
+                    _hintTimer?.Stop();
+                    _lastHintLog = null;
+                    RefreshHint();
+                }
+            };
+        }
+
+        _hintTimer.Start();
+        _lastHintLog = null;
+        RefreshHint();
+        AppLog.Info($"overlay-notice text=\"{message}\"");
+    }
+
+    public void BeginPolygonCapture()
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        if (_isEditingText)
+        {
+            CancelTextEdit();
+        }
+
+        bool hadSelection = _hasSelection;
+        _hasSelection = false;
+        _selection = default;
+        _history.Clear();
+        _draft = null;
+        _draftPoints = null;
+        _isDrawing = false;
+        _isSelecting = false;
+        _isResizing = false;
+        _isDraggingPolygonVertex = false;
+        _polygonDragIndex = -1;
+        _hasPolygonHover = false;
+        _activeTool = ToolKind.Rectangle;
+        _polygon.Begin();
+        _toolbar.Visibility = Visibility.Collapsed;
+        _view.Cursor = Cursors.Cross;
+        UpdateCursorSampleFromSystemCursor();
+        RefreshHint();
+        AppLog.Info($"polygon begin clearedSelection={hadSelection}");
+        _view.InvalidateVisual();
+    }
+
+    public void EndPolygonCapture()
+    {
+        _polygon.Cancel();
+        _hasPolygonHover = false;
+        _isDraggingPolygonVertex = false;
+        _polygonDragIndex = -1;
+        _hasSelection = false;
+        _selection = default;
+        _toolbar.Visibility = Visibility.Collapsed;
+        RefreshHint();
+        _view.InvalidateVisual();
+    }
+
+    public void OnReturnedToNormalOverlay()
+    {
+        RefreshHint();
+        UpdateHoverFromCursor();
+        UpdateCursorSampleFromSystemCursor();
+        UpdateCursor(GetCursorGlobal());
+        FocusView();
+        _view.InvalidateVisual();
+    }
+
+    public void UndoPolygonVertex()
+    {
+        if (!_polygon.IsEditing)
+        {
+            return;
+        }
+
+        bool removed = _polygon.UndoLastVertex();
+        AppLog.Info($"polygon vertex undo removed={removed} count={_polygon.VertexCount}");
+        RefreshHint();
+        _view.InvalidateVisual();
+    }
+
+    public void ClosePolygonFromKey()
+    {
+        if (!_polygon.IsEditing)
+        {
+            return;
+        }
+
+        if (!_polygon.CanClose)
+        {
+            AppLog.Info($"polygon close ignored vertices={_polygon.VertexCount}");
+            RefreshHint();
+            return;
+        }
+
+        CompletePolygon("key");
+    }
+
+    private void CompletePolygon(string source)
+    {
+        if (!_polygon.TryClose(out PixelRect bounds))
+        {
+            AppLog.Info($"polygon close ignored vertices={_polygon.VertexCount}");
+            return;
+        }
+
+        _hasSelection = true;
+        _selection = bounds;
+        _hasPolygonHover = false;
+        _isDraggingPolygonVertex = false;
+        _polygonDragIndex = -1;
+        AppLog.Info($"polygon closed vertices={_polygon.VertexCount} bounds=({bounds.X},{bounds.Y},{bounds.Width},{bounds.Height}) area={PolygonGeometry.Area(_polygon.Vertices):0.#} source={source}");
+        _session.SetSelectionOwner(this);
+        UpdateCursor(GetCursorGlobal());
         FocusView();
         _view.InvalidateVisual();
     }
@@ -592,12 +862,21 @@ internal sealed class OverlayWindow : Window
 
     public void MoveSelectionBy(int dx, int dy)
     {
-        if (!_hasSelection || IsPointerBusy || _isEditingText)
+        if (!_hasSelection || IsPointerBusy || _isEditingText || _polygon.IsEditing)
         {
             return;
         }
 
-        PixelRect moved = SelectionInteraction.Move(_selection, dx, dy, Monitor.Bounds);
+        PixelRect moved;
+        if (_polygon.IsClosed)
+        {
+            moved = _polygon.Translate(dx, dy, Monitor.Bounds);
+        }
+        else
+        {
+            moved = SelectionInteraction.Move(_selection, dx, dy, Monitor.Bounds);
+        }
+
         if (moved == _selection)
         {
             return;
@@ -605,7 +884,7 @@ internal sealed class OverlayWindow : Window
 
         _selection = moved;
         PixelRect local = MonitorLayout.ToLocal(Monitor, _selection);
-        AppLog.Info($"selection-moved local=({local.X},{local.Y},{_selection.Width},{_selection.Height})");
+        AppLog.Info($"selection-moved local=({local.X},{local.Y},{_selection.Width},{_selection.Height}) polygon={(_polygon.IsClosed ? _polygon.VertexCount : 0)}");
         RepositionToolbar();
         _view.InvalidateVisual();
     }
@@ -613,13 +892,25 @@ internal sealed class OverlayWindow : Window
     public BitmapSource ComposeOutput()
     {
         CommitTextEditIfAny();
+        IReadOnlyList<PixelPoint>? polygonVertices = _polygon.IsClosed ? _polygon.Vertices.ToArray() : null;
         return ExportComposer.Compose(
             _frame.Original,
             _frame.Bounds,
             _selection,
             _history.Snapshot(),
             RenderScale,
-            _frame.GetPixelated);
+            _frame.GetPixelated,
+            polygonVertices);
+    }
+
+    private bool IsPointInSelection(PixelPoint point)
+    {
+        if (!_hasSelection)
+        {
+            return false;
+        }
+
+        return _polygon.IsClosed ? PolygonGeometry.Contains(_polygon.Vertices, point) : _selection.Contains(point);
     }
 
     /// <summary>选区冻结原图裁剪（不含任何标注），用于 OCR 提取文字。</summary>
@@ -796,6 +1087,19 @@ internal sealed class OverlayWindow : Window
             CommitTextEditIfAny();
             _session.ExtractText(this);
         };
+
+        _toolbar.CancelClicked += () =>
+        {
+            if (_isEditingText)
+            {
+                CancelTextEdit();
+                AppLog.Info("cancel-button text-edit-canceled");
+                FocusView();
+                return;
+            }
+
+            _session.CancelFromButton(this);
+        };
     }
 
     private void UpdateToolbarState()
@@ -825,7 +1129,8 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
-        _toolbar.Width = Math.Min(desired.Width, maxWidth);
+        // v0.8：工具栏按可用最大宽度铺开，左侧主按钮自然换行、保存/完成/取消操作组固定在右下侧。
+        _toolbar.Width = maxWidth;
         _toolbar.Height = desired.Height;
 
         ToolbarPlacementResult placement = ToolbarPlacement.Compute(_selection, Monitor, _toolbar.Width, desired.Height);
@@ -1014,6 +1319,29 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
+        if (_polygon.IsEditing)
+        {
+            _polygonHover = PolygonGeometry.ClampPoint(pInclusive, Monitor.Bounds);
+            _hasPolygonHover = true;
+            UpdateCursor(pInclusive);
+            _view.InvalidateVisual();
+            return;
+        }
+
+        if (_isDraggingPolygonVertex)
+        {
+            PixelPoint clamped = PolygonGeometry.ClampPoint(pInclusive, Monitor.Bounds);
+            if (_polygon.MoveVertex(_polygonDragIndex, clamped, Monitor.Bounds))
+            {
+                _selection = _polygon.Bounds;
+                RepositionToolbar();
+            }
+
+            UpdateCursor(pInclusive);
+            _view.InvalidateVisual();
+            return;
+        }
+
         if (_isSelecting)
         {
             _dragCurrent = ApplyDragSnap(pInclusive);
@@ -1071,6 +1399,39 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
+        if (_polygon.IsEditing)
+        {
+            if (e.ClickCount >= 2)
+            {
+                if (_polygon.CanClose)
+                {
+                    CompletePolygon("double-click");
+                }
+                else
+                {
+                    AppLog.Info($"polygon close ignored vertices={_polygon.VertexCount}");
+                    RefreshHint();
+                }
+
+                e.Handled = true;
+                return;
+            }
+
+            PixelPoint vertex = PolygonGeometry.ClampPoint(pInclusive, Monitor.Bounds);
+            if (_polygon.AddVertex(vertex, Monitor.Bounds))
+            {
+                _polygonHover = vertex;
+                _hasPolygonHover = true;
+                AppLog.Info($"polygon vertex added count={_polygon.VertexCount} point=({vertex.X},{vertex.Y})");
+                RefreshHint();
+            }
+
+            UpdateCursor(pInclusive);
+            _view.InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
         if (!_hasSelection)
         {
             // 用当前光标位置重新确认悬停窗口，避免极快“移动+点击”时用到过期的 _hoverRect。
@@ -1102,8 +1463,24 @@ internal sealed class OverlayWindow : Window
             CommitTextEdit();
         }
 
-        // 选区已确定：优先命中缩放手柄，其次处理文字工具 / 双击完成 / 绘制标注。
-        if (!_isResizing && !_isDrawing)
+        // 多边形闭合选区：优先命中顶点手柄（拖动调整顶点，外接矩形/输出随之更新）。
+        if (_polygon.IsClosed && !_isResizing && !_isDrawing)
+        {
+            int vertexIndex = _polygon.HitTestVertex(pInclusive, HandleTolerancePx);
+            if (vertexIndex >= 0)
+            {
+                _isDraggingPolygonVertex = true;
+                _polygonDragIndex = vertexIndex;
+                _dragAnchor = pInclusive;
+                _view.CaptureMouse();
+                UpdateCursor(pInclusive);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        // 矩形选区已确定：优先命中缩放手柄，其次处理文字工具 / 双击完成 / 绘制标注。
+        if (!_polygon.IsClosed && !_isResizing && !_isDrawing)
         {
             SelectionHandle handle = SelectionInteraction.HitTestHandle(_selection, pInclusive, HandleTolerancePx);
             if (handle != SelectionHandle.None)
@@ -1121,7 +1498,7 @@ internal sealed class OverlayWindow : Window
             }
         }
 
-        if (!_selection.Contains(p))
+        if (!IsPointInSelection(p))
         {
             e.Handled = true;
             return;
@@ -1146,6 +1523,13 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
+        if (_activeTool == ToolKind.Counter)
+        {
+            PlaceCounter(p);
+            e.Handled = true;
+            return;
+        }
+
         BeginAnnotation(p);
         e.Handled = true;
     }
@@ -1160,6 +1544,35 @@ internal sealed class OverlayWindow : Window
         Point position = e.GetPosition(_view);
         PixelPoint pInclusive = DipToGlobal(position, inclusive: true);
         PixelPoint p = MonitorLayout.ClampPointExclusive(Monitor, pInclusive);
+
+        if (_isDraggingPolygonVertex)
+        {
+            _isDraggingPolygonVertex = false;
+            if (_view.IsMouseCaptured)
+            {
+                _view.ReleaseMouseCapture();
+            }
+
+            PixelPoint clamped = PolygonGeometry.ClampPoint(pInclusive, Monitor.Bounds);
+            _polygon.MoveVertex(_polygonDragIndex, clamped, Monitor.Bounds);
+            int movedIndex = _polygonDragIndex;
+            _polygonDragIndex = -1;
+            PixelPoint movedVertex = _polygon.Vertices[Math.Clamp(movedIndex, 0, _polygon.VertexCount - 1)];
+            _selection = _polygon.Bounds;
+            PixelRect localPolygon = MonitorLayout.ToLocal(Monitor, _selection);
+            AppLog.Info($"polygon vertex moved index={movedIndex} vertex=({movedVertex.X},{movedVertex.Y}) bounds=({localPolygon.X},{localPolygon.Y},{localPolygon.Width},{localPolygon.Height})");
+            RepositionToolbar();
+            UpdateCursor(pInclusive);
+            _view.InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        if (_polygon.IsEditing)
+        {
+            e.Handled = true;
+            return;
+        }
 
         if (_isSelecting)
         {
@@ -1274,6 +1687,18 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
+        if (_polygon.IsEditing)
+        {
+            if (IsPointerBusy || _session.AnyPointerBusy())
+            {
+                return;
+            }
+
+            e.Handled = true;
+            _session.CancelPolygonEditing(this);
+            return;
+        }
+
         if (IsPointerBusy || _session.AnyPointerBusy())
         {
             // 拖拽/调整过程中右键不取消。
@@ -1291,7 +1716,7 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
-        if ((_isSelecting || _isResizing || _isDrawing) && !_view.IsMouseCaptured)
+        if ((_isSelecting || _isResizing || _isDrawing || _isDraggingPolygonVertex) && !_view.IsMouseCaptured)
         {
             // 异常丢失鼠标捕获时复位，避免停在拖拽状态。
             _isSelecting = false;
@@ -1299,6 +1724,8 @@ internal sealed class OverlayWindow : Window
             _isDrawing = false;
             _draft = null;
             _draftPoints = null;
+            _isDraggingPolygonVertex = false;
+            _polygonDragIndex = -1;
             _activeSnapX = null;
             _activeSnapY = null;
             _cursorOverToolbar = false;
@@ -1314,16 +1741,33 @@ internal sealed class OverlayWindow : Window
         {
             cursor = Cursors.Arrow;
         }
+        else if (_polygon.IsEditing)
+        {
+            cursor = Cursors.Cross;
+        }
+        else if (_isDraggingPolygonVertex)
+        {
+            cursor = Cursors.SizeAll;
+        }
         else if (_isResizing && _resizeHandle != SelectionHandle.None)
         {
             cursor = CursorForHandle(_resizeHandle);
         }
         else if (_hasSelection && !_isDrawing && !_isSelecting && !_isEditingText)
         {
-            SelectionHandle handle = SelectionInteraction.HitTestHandle(_selection, pInclusive, HandleTolerancePx);
-            cursor = handle != SelectionHandle.None
-                ? CursorForHandle(handle)
-                : _selection.Contains(pInclusive) ? Cursors.Cross : Cursors.Arrow;
+            if (_polygon.IsClosed)
+            {
+                cursor = _polygon.HitTestVertex(pInclusive, HandleTolerancePx) >= 0
+                    ? Cursors.SizeAll
+                    : PolygonGeometry.Contains(_polygon.Vertices, pInclusive) ? Cursors.Cross : Cursors.Arrow;
+            }
+            else
+            {
+                SelectionHandle handle = SelectionInteraction.HitTestHandle(_selection, pInclusive, HandleTolerancePx);
+                cursor = handle != SelectionHandle.None
+                    ? CursorForHandle(handle)
+                    : _selection.Contains(pInclusive) ? Cursors.Cross : Cursors.Arrow;
+            }
         }
         else
         {
@@ -1395,6 +1839,16 @@ internal sealed class OverlayWindow : Window
                 _draftPoints = new List<PixelPoint> { p };
                 _draft = new MosaicAnnotation(_draftPoints, AnnotationMetrics.MosaicBlockPx) { Color = _activeColor, Width = _activeWidth };
                 break;
+            case ToolKind.Line:
+                _draft = new LineAnnotation(p, p) { Color = _activeColor, Width = _activeWidth };
+                break;
+            case ToolKind.Highlighter:
+                _draftPoints = new List<PixelPoint> { p };
+                _draft = new HighlighterAnnotation(_draftPoints) { Color = _activeColor, Width = _activeWidth };
+                break;
+            case ToolKind.RegionMosaic:
+                _draft = new RegionMosaicAnnotation(p, p, AnnotationMetrics.MosaicBlockPx) { Color = _activeColor, Width = _activeWidth };
+                break;
             default:
                 _isDrawing = false;
                 _draft = null;
@@ -1426,6 +1880,16 @@ internal sealed class OverlayWindow : Window
             case MosaicAnnotation mosaic when _draftPoints is not null:
                 AppendDraftPoint(p);
                 _draft = mosaic with { Points = _draftPoints };
+                break;
+            case LineAnnotation line:
+                _draft = line with { End = p };
+                break;
+            case HighlighterAnnotation highlighter when _draftPoints is not null:
+                AppendDraftPoint(p);
+                _draft = highlighter with { Points = _draftPoints };
+                break;
+            case RegionMosaicAnnotation regionMosaic:
+                _draft = regionMosaic with { End = p };
                 break;
         }
     }
@@ -1484,6 +1948,20 @@ internal sealed class OverlayWindow : Window
 
                 draft = mosaic with { Points = points };
                 break;
+            case LineAnnotation line:
+                draft = line with { End = p };
+                break;
+            case HighlighterAnnotation highlighter when points is not null:
+                if (points.Count == 0 || points[^1] != p)
+                {
+                    points.Add(p);
+                }
+
+                draft = highlighter with { Points = points };
+                break;
+            case RegionMosaicAnnotation regionMosaic:
+                draft = regionMosaic with { End = p };
+                break;
         }
 
         if (!IsDraftValid(draft))
@@ -1514,9 +1992,36 @@ internal sealed class OverlayWindow : Window
                 return freehand.Points.Count >= 2;
             case MosaicAnnotation mosaic:
                 return mosaic.Points.Count >= 2;
+            case LineAnnotation line:
+                int lx = line.End.X - line.Start.X;
+                int ly = line.End.Y - line.Start.Y;
+                return lx * lx + ly * ly >= 9;
+            case HighlighterAnnotation highlighter:
+                return highlighter.Points.Count >= 2;
+            case RegionMosaicAnnotation regionMosaic:
+                PixelRect m = PixelRect.FromPoints(regionMosaic.Start, regionMosaic.End);
+                return m.Width >= 2 && m.Height >= 2;
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// 序号标注：点击即放置圆形数字序号。规则：每次截图会话从 1 开始；下一个序号 = 当前生效序号中的最大序号 + 1
+    /// （撤销最高序号后再放序号会复用该序号；重做恢复原序号；多边形重新开始清空历史时重新从 1 开始）。
+    /// </summary>
+    private void PlaceCounter(PixelPoint center)
+    {
+        int number = CounterNumbering.Next(_history.Snapshot());
+        var annotation = new CounterAnnotation(center, number)
+        {
+            Color = _activeColor,
+            Width = _activeWidth,
+        };
+        _history.Add(annotation);
+        AppLog.Info($"annotation tool=Counter number={number} center=({center.X},{center.Y}) color={_activeColor.ToHex()} history={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount}");
+        UpdateToolbarState();
+        _view.InvalidateVisual();
     }
 
     // ------------------------------------------------------------------ 文字输入
@@ -1543,7 +2048,7 @@ internal sealed class OverlayWindow : Window
             FontWeight = FontWeights.SemiBold,
             Foreground = colorBrush,
             CaretBrush = Brushes.White,
-            SelectionBrush = FrozenBrush(0x66, 0x4C, 0xC2, 0xFF),
+            SelectionBrush = FrozenBrush(0x66, 0x38, 0xBD, 0xF8),
             Background = FrozenBrush(0xCC, 0x20, 0x20, 0x20),
             BorderBrush = colorBrush,
             BorderThickness = new Thickness(1.5),
@@ -1555,7 +2060,7 @@ internal sealed class OverlayWindow : Window
         AppTheme.StyleDarkTextBox(textBox, multiline: false);
         textBox.Foreground = colorBrush;
         textBox.CaretBrush = Brushes.White;
-        textBox.SelectionBrush = FrozenBrush(0x66, 0x4C, 0xC2, 0xFF);
+        textBox.SelectionBrush = FrozenBrush(0x66, 0x38, 0xBD, 0xF8);
         textBox.Background = FrozenBrush(0xCC, 0x20, 0x20, 0x20);
         textBox.BorderBrush = colorBrush;
         textBox.BorderThickness = new Thickness(1.5);
@@ -1695,98 +2200,105 @@ internal sealed class OverlayWindow : Window
 
         dc.DrawImage(_frame.Original, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
 
-        // 2) 计算当前高亮区域（选区 / 拖拽中的选区 / 悬停窗口）。
-        PixelRect? highlight = null;
         bool selectingClick = false;
-
-        if (_hasSelection)
+        if (_polygon.IsEditing || _polygon.IsClosed)
         {
-            highlight = _selection;
-        }
-        else if (_isSelecting)
-        {
-            selectingClick = SelectionInteraction.IsClick(_dragAnchor, _dragCurrent, ClickThresholdPx);
-            highlight = selectingClick
-                ? _dragStartHover
-                : SelectionInteraction.NormalizeSelection(_dragAnchor, _dragCurrent, mon);
-        }
-        else if (_session.SelectionOwner is null && ReferenceEquals(_session.HoverMonitor, this))
-        {
-            PixelRect hover = _hoverRect ?? mon;
-            hover = hover.Intersect(mon);
-            highlight = hover.IsEmpty ? mon : hover;
-        }
-
-        // 3) 选区外（或未高亮区域）半透明黑遮罩。
-        if (highlight is PixelRect active)
-        {
-            active = active.Intersect(mon);
-            if (active.IsEmpty)
-            {
-                dc.DrawRectangle(DimBrush, null, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
-            }
-            else
-            {
-                if (active.Left > mon.Left)
-                {
-                    dc.DrawRectangle(DimBrush, null, new Rect(mon.Left, mon.Top, active.Left - mon.Left, mon.Height));
-                }
-
-                if (active.Right < mon.Right)
-                {
-                    dc.DrawRectangle(DimBrush, null, new Rect(active.Right, mon.Top, mon.Right - active.Right, mon.Height));
-                }
-
-                if (active.Top > mon.Top)
-                {
-                    dc.DrawRectangle(DimBrush, null, new Rect(active.Left, mon.Top, active.Width, active.Top - mon.Top));
-                }
-
-                if (active.Bottom < mon.Bottom)
-                {
-                    dc.DrawRectangle(DimBrush, null, new Rect(active.Left, active.Bottom, active.Width, mon.Bottom - active.Bottom));
-                }
-            }
+            DrawPolygonPhysical(dc, mon, renderScale);
         }
         else
         {
-            dc.DrawRectangle(DimBrush, null, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
-        }
+            // 2) 计算当前高亮区域（选区 / 拖拽中的选区 / 悬停窗口）。
+            PixelRect? highlight = null;
 
-        // 4) 标注（已提交 + 草稿）：在选区内裁剪，与导出保持同一绘制代码。
-        if (_hasSelection)
-        {
-            dc.PushClip(new RectangleGeometry(new Rect(_selection.X, _selection.Y, _selection.Width, _selection.Height)));
-            for (int i = 0; i < _history.AppliedCount; i++)
+            if (_hasSelection)
             {
-                AnnotationRenderer.DrawOne(dc, _history[i], renderScale, _frame.GetPixelated, mon);
+                highlight = _selection;
+            }
+            else if (_isSelecting)
+            {
+                selectingClick = SelectionInteraction.IsClick(_dragAnchor, _dragCurrent, ClickThresholdPx);
+                highlight = selectingClick
+                    ? _dragStartHover
+                    : SelectionInteraction.NormalizeSelection(_dragAnchor, _dragCurrent, mon);
+            }
+            else if (_session.SelectionOwner is null && ReferenceEquals(_session.HoverMonitor, this))
+            {
+                PixelRect hover = _hoverRect ?? mon;
+                hover = hover.Intersect(mon);
+                highlight = hover.IsEmpty ? mon : hover;
             }
 
-            if (_draft is not null)
+            // 3) 选区外（或未高亮区域）半透明黑遮罩。
+            if (highlight is PixelRect active)
             {
-                AnnotationRenderer.DrawOne(dc, _draft, renderScale, _frame.GetPixelated, mon);
+                active = active.Intersect(mon);
+                if (active.IsEmpty)
+                {
+                    dc.DrawRectangle(DimBrush, null, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
+                }
+                else
+                {
+                    if (active.Left > mon.Left)
+                    {
+                        dc.DrawRectangle(DimBrush, null, new Rect(mon.Left, mon.Top, active.Left - mon.Left, mon.Height));
+                    }
+
+                    if (active.Right < mon.Right)
+                    {
+                        dc.DrawRectangle(DimBrush, null, new Rect(active.Right, mon.Top, mon.Right - active.Right, mon.Height));
+                    }
+
+                    if (active.Top > mon.Top)
+                    {
+                        dc.DrawRectangle(DimBrush, null, new Rect(active.Left, mon.Top, active.Width, active.Top - mon.Top));
+                    }
+
+                    if (active.Bottom < mon.Bottom)
+                    {
+                        dc.DrawRectangle(DimBrush, null, new Rect(active.Left, active.Bottom, active.Width, mon.Bottom - active.Bottom));
+                    }
+                }
+            }
+            else
+            {
+                dc.DrawRectangle(DimBrush, null, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
             }
 
-            dc.Pop();
-        }
-
-        // 5) 边框与缩放手柄。
-        if (highlight is PixelRect bordered)
-        {
-            bordered = bordered.Intersect(mon);
-            if (!bordered.IsEmpty)
+            // 4) 标注（已提交 + 草稿）：在选区内裁剪，与导出保持同一绘制代码。
+            if (_hasSelection)
             {
-                DrawFrame(dc, bordered, SelectionBorderDip * renderScale, selectionStyle: _hasSelection || !selectingClick);
+                dc.PushClip(new RectangleGeometry(new Rect(_selection.X, _selection.Y, _selection.Width, _selection.Height)));
+                for (int i = 0; i < _history.AppliedCount; i++)
+                {
+                    AnnotationRenderer.DrawOne(dc, _history[i], renderScale, _frame.GetPixelated, mon);
+                }
+
+                if (_draft is not null)
+                {
+                    AnnotationRenderer.DrawOne(dc, _draft, renderScale, _frame.GetPixelated, mon);
+                }
+
+                dc.Pop();
             }
-        }
 
-        if (_hasSelection && !_isDrawing && !_isEditingText)
-        {
-            DrawHandles(dc, _selection, renderScale);
-        }
+            // 5) 边框与缩放手柄。
+            if (highlight is PixelRect bordered)
+            {
+                bordered = bordered.Intersect(mon);
+                if (!bordered.IsEmpty)
+                {
+                    DrawFrame(dc, bordered, SelectionBorderDip * renderScale, selectionStyle: _hasSelection || !selectingClick);
+                }
+            }
 
-        // 吸附参考线（仅拖拽/调整时显示，不进入最终输出）。
-        DrawSnapGuides(dc, mon, renderScale);
+            if (_hasSelection && !_isDrawing && !_isEditingText)
+            {
+                DrawHandles(dc, _selection, renderScale);
+            }
+
+            // 吸附参考线（仅拖拽/调整时显示，不进入最终输出）。
+            DrawSnapGuides(dc, mon, renderScale);
+        }
 
         dc.Pop(); // 结束物理坐标系变换
 
@@ -1821,6 +2333,158 @@ internal sealed class OverlayWindow : Window
             DrawToast(dc, width, _pickFeedbackText!);
         }
     }
+
+    private void DrawPolygonPhysical(DrawingContext dc, PixelRect mon, double renderScale)
+    {
+        dc.DrawRectangle(DimBrush, null, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
+        IReadOnlyList<PixelPoint> vertices = _polygon.Vertices;
+        if (_polygon.IsClosed)
+        {
+            if (vertices.Count < 3)
+            {
+                return;
+            }
+
+            Geometry polygon = BuildPolygonGeometry(vertices, closed: true, filled: true);
+            dc.PushClip(polygon);
+            dc.DrawImage(_frame.Original, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
+            for (int i = 0; i < _history.AppliedCount; i++)
+            {
+                AnnotationRenderer.DrawOne(dc, _history[i], renderScale, _frame.GetPixelated, mon);
+            }
+
+            if (_draft is not null)
+            {
+                AnnotationRenderer.DrawOne(dc, _draft, renderScale, _frame.GetPixelated, mon);
+            }
+
+            dc.Pop();
+
+            DrawPolygonOutline(dc, polygon, renderScale);
+            if (!_isDrawing && !_isEditingText)
+            {
+                DrawPolygonVertexHandles(dc, vertices, renderScale, activeIndex: _isDraggingPolygonVertex ? _polygonDragIndex : -1);
+            }
+
+            return;
+        }
+
+        // 逐点编辑：≥3 个预览顶点（含光标处的橡皮筋终点）时暂时提亮多边形内部。
+        if (_hasPolygonHover && vertices.Count >= 2)
+        {
+            var preview = new List<PixelPoint>(vertices) { _polygonHover };
+            if (PolygonGeometry.IsValidPolygon(preview))
+            {
+                Geometry previewGeometry = BuildPolygonGeometry(preview, closed: true, filled: true);
+                dc.PushClip(previewGeometry);
+                dc.DrawImage(_frame.Original, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
+                dc.Pop();
+            }
+        }
+
+        var mainPen = new Pen(AccentBrush, Math.Max(1.0, 2.2 * renderScale))
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+            LineJoin = PenLineJoin.Round,
+        };
+        mainPen.Freeze();
+        var shadowPen = new Pen(BorderShadowBrush, Math.Max(2.0, 4.0 * renderScale))
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+            LineJoin = PenLineJoin.Round,
+        };
+        shadowPen.Freeze();
+
+        if (vertices.Count >= 2)
+        {
+            Geometry lines = BuildPolygonGeometry(vertices, closed: false, filled: false);
+            dc.DrawGeometry(null, shadowPen, lines);
+            dc.DrawGeometry(null, mainPen, lines);
+        }
+
+        if (_hasPolygonHover && vertices.Count >= 1)
+        {
+            var rubberPen = new Pen(AccentBrush, Math.Max(1.0, 1.8 * renderScale))
+            {
+                DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0),
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+            };
+            rubberPen.Freeze();
+            Point last = ToPoint(vertices[^1]);
+            Point cursor = ToPoint(_polygonHover);
+            dc.DrawLine(shadowPen, last, cursor);
+            dc.DrawLine(rubberPen, last, cursor);
+            if (vertices.Count == 0)
+            {
+                double r = 3.0 * renderScale;
+                dc.DrawEllipse(Brushes.White, new Pen(AccentBrush, Math.Max(1.0, 1.5 * renderScale)), cursor, r, r);
+            }
+        }
+
+        foreach (PixelPoint vertex in vertices)
+        {
+            double radius = 4.5 * renderScale;
+            Point center = ToPoint(vertex);
+            dc.DrawEllipse(Brushes.White, new Pen(AccentBrush, Math.Max(1.0, 1.8 * renderScale)), center, radius, radius);
+        }
+    }
+
+    private static Geometry BuildPolygonGeometry(IReadOnlyList<PixelPoint> vertices, bool closed, bool filled)
+    {
+        var geometry = new StreamGeometry();
+        using (StreamGeometryContext ctx = geometry.Open())
+        {
+            ctx.BeginFigure(ToPoint(vertices[0]), isFilled: filled, isClosed: closed);
+            for (int i = 1; i < vertices.Count; i++)
+            {
+                ctx.LineTo(ToPoint(vertices[i]), isStroked: true, isSmoothJoin: false);
+            }
+        }
+
+        geometry.Freeze();
+        return geometry;
+    }
+
+    private static void DrawPolygonOutline(DrawingContext dc, Geometry polygon, double renderScale)
+    {
+        var shadowPen = new Pen(BorderShadowBrush, Math.Max(2.0, 4.5 * renderScale))
+        {
+            LineJoin = PenLineJoin.Round,
+        };
+        shadowPen.Freeze();
+        var mainPen = new Pen(AccentBrush, Math.Max(1.0, 2.2 * renderScale))
+        {
+            LineJoin = PenLineJoin.Round,
+        };
+        mainPen.Freeze();
+        dc.DrawGeometry(null, shadowPen, polygon);
+        dc.DrawGeometry(null, mainPen, polygon);
+
+        var innerPen = new Pen(FrozenBrush(0xB0, 0xFF, 0xFF, 0xFF), Math.Max(1.0, 1.0 * renderScale))
+        {
+            LineJoin = PenLineJoin.Round,
+        };
+        innerPen.Freeze();
+        dc.DrawGeometry(null, innerPen, polygon);
+    }
+
+    private static void DrawPolygonVertexHandles(DrawingContext dc, IReadOnlyList<PixelPoint> vertices, double renderScale, int activeIndex)
+    {
+        for (int i = 0; i < vertices.Count; i++)
+        {
+            double radius = (i == activeIndex ? 6.0 : 5.0) * renderScale;
+            Point center = ToPoint(vertices[i]);
+            Brush fill = i == activeIndex ? AccentBrush : Brushes.White;
+            var pen = new Pen(AccentBrush, Math.Max(1.0, 1.8 * renderScale));
+            pen.Freeze();
+            dc.DrawEllipse(fill, pen, center, radius, radius);
+        }
+    }
+
+    private static Point ToPoint(PixelPoint p) => new(p.X, p.Y);
 
     private static void DrawFrame(DrawingContext dc, PixelRect rect, double borderPx, bool selectionStyle)
     {
@@ -2047,7 +2711,7 @@ internal sealed class OverlayWindow : Window
     {
         PixelRect local = MonitorLayout.ToLocal(Monitor, globalRect);
         bool snapActive = (_isSelecting || _isResizing) && (_activeSnapX is not null || _activeSnapY is not null);
-        string text = $"{globalRect.Width} × {globalRect.Height}   ({local.X}, {local.Y})" + (snapActive ? "  · 吸附" : string.Empty);
+        string text = $"{globalRect.Width} × {globalRect.Height}   ({local.X}, {local.Y})" + (snapActive ? "  · 吸附" : string.Empty) + (IsPolygonSelection ? "  · 多边形" : string.Empty);
 
         double pixelsPerDip = GetPixelsPerDip();
 

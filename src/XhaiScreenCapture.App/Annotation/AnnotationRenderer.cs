@@ -22,6 +22,8 @@ public static class AnnotationRenderer
     private static readonly Brush ShadowBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0)));
     private static readonly Brush TextShadowBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)));
     private static readonly ConcurrentDictionary<RgbColor, SolidColorBrush> BrushCache = new();
+    private static readonly ConcurrentDictionary<RgbColor, SolidColorBrush> HighlighterBrushCache = new();
+    private static readonly Brush DarkCounterTextBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x1F, 0x29, 0x37)));
 
     private const double ShadowOffsetDip = 1.2;
     private const double ShadowExtraDip = 2.0;
@@ -71,6 +73,18 @@ public static class AnnotationRenderer
                 break;
             case TextAnnotation text:
                 DrawText(dc, text, scale);
+                break;
+            case LineAnnotation line:
+                DrawLine(dc, line, scale);
+                break;
+            case HighlighterAnnotation highlighter:
+                DrawHighlighter(dc, highlighter, scale);
+                break;
+            case CounterAnnotation counter:
+                DrawCounter(dc, counter, scale);
+                break;
+            case RegionMosaicAnnotation regionMosaic:
+                DrawRegionMosaic(dc, regionMosaic, scale, pixelatedBitmapProvider, sourceBounds);
                 break;
         }
     }
@@ -156,6 +170,117 @@ public static class AnnotationRenderer
         var geometry = BuildPolylineGeometry(points, closed: false);
         DrawStrokedGeometry(dc, geometry, annotation.Color, thickness, scale);
     }
+
+
+    private static void DrawLine(DrawingContext dc, LineAnnotation annotation, double scale)
+    {
+        if (annotation.Start == annotation.End)
+        {
+            return;
+        }
+
+        double thickness = StrokePx(annotation, scale);
+        var geometry = BuildPolylineGeometry(new[] { annotation.Start, annotation.End }, closed: false);
+        DrawStrokedGeometry(dc, geometry, annotation.Color, thickness, scale);
+    }
+
+    private static void DrawHighlighter(DrawingContext dc, HighlighterAnnotation annotation, double scale)
+    {
+        var points = annotation.Points;
+        if (points.Count == 0)
+        {
+            return;
+        }
+
+        double thickness = AnnotationMetrics.ToPhysical(AnnotationMetrics.GetHighlighterStrokeDip(annotation.Width), scale);
+        double radius = thickness / 2.0;
+        Brush brush = GetHighlighterBrush(annotation.Color);
+        var pen = new Pen(brush, Math.Max(1.5, thickness))
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+            LineJoin = PenLineJoin.Round,
+        };
+        pen.Freeze();
+
+        if (points.Count == 1)
+        {
+            dc.DrawEllipse(brush, null, ToPoint(points[0]), radius, radius);
+            return;
+        }
+
+        var geometry = BuildPolylineGeometry(points, closed: false);
+        dc.DrawGeometry(null, pen, geometry);
+    }
+
+    private static void DrawCounter(DrawingContext dc, CounterAnnotation annotation, double scale)
+    {
+        double radius = AnnotationMetrics.CounterRadiusDip * scale;
+        if (radius <= 0.5)
+        {
+            return;
+        }
+
+        var center = ToPoint(annotation.Center);
+        double offset = AnnotationMetrics.CounterShadowOffsetDip * scale;
+        double ringWidth = Math.Max(1.0, AnnotationMetrics.CounterRingDip * scale);
+
+        dc.DrawEllipse(ShadowBrush, null, new Point(center.X, center.Y + offset), radius + 0.5 * scale, radius + 0.5 * scale);
+        dc.DrawEllipse(GetBrush(annotation.Color), new Pen(Brushes.White, ringWidth), center, radius, radius);
+
+        string text = annotation.Number.ToString(CultureInfo.InvariantCulture);
+        double fontSize = AnnotationMetrics.CounterFontDip * scale;
+        Brush textBrush = IsLightColor(annotation.Color) ? DarkCounterTextBrush : Brushes.White;
+        var formatted = new FormattedText(text, TextCulture, FlowDirection.LeftToRight, TextTypeface, fontSize, textBrush, pixelsPerDip: 1.0);
+        double maxTextWidth = radius * 1.65;
+        if (formatted.Width > maxTextWidth && formatted.Width > 0)
+        {
+            fontSize = Math.Max(4.0, fontSize * maxTextWidth / formatted.Width);
+            formatted = new FormattedText(text, TextCulture, FlowDirection.LeftToRight, TextTypeface, fontSize, textBrush, pixelsPerDip: 1.0);
+        }
+
+        var origin = new Point(center.X - formatted.Width / 2.0, center.Y - formatted.Height / 2.0);
+        dc.DrawText(formatted, origin);
+    }
+
+    private static void DrawRegionMosaic(
+        DrawingContext dc,
+        RegionMosaicAnnotation annotation,
+        double scale,
+        Func<int, BitmapSource>? pixelatedBitmapProvider,
+        PixelRect sourceBounds)
+    {
+        _ = scale;
+        PixelRect r = PixelRect.FromPoints(annotation.Start, annotation.End);
+        if (r.Width <= 0 || r.Height <= 0 || pixelatedBitmapProvider is null)
+        {
+            return;
+        }
+
+        BitmapSource? pixelated = pixelatedBitmapProvider(annotation.BlockSize);
+        if (pixelated is null)
+        {
+            return;
+        }
+
+        Brush mosaicBrush = CreateMosaicBrush(pixelated, sourceBounds);
+        dc.DrawRectangle(mosaicBrush, null, new Rect(r.Left, r.Top, r.Width, r.Height));
+    }
+
+    private static bool IsLightColor(RgbColor color)
+    {
+        int luminance = (color.R * 299 + color.G * 587 + color.B * 114) / 1000;
+        return luminance >= 170;
+    }
+
+    private static SolidColorBrush GetHighlighterBrush(RgbColor color) =>
+        HighlighterBrushCache.GetOrAdd(color, static c =>
+        {
+            byte alpha = (byte)Math.Round(255 * AnnotationMetrics.HighlighterOpacity);
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+            brush.Freeze();
+            return brush;
+        });
 
     private static void DrawMosaic(
         DrawingContext dc,

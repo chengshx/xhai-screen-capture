@@ -507,7 +507,7 @@ internal sealed class LongCaptureController : IDisposable
                 DefaultExt = ".png",
                 AddExtension = true,
                 OverwritePrompt = true,
-                FileName = CaptureNaming.FormatLongPngFileName(DateTime.Now),
+                FileName = CaptureNaming.FormatFileName(DateTime.Now, CaptureFileType.LongScreenshot, _options.FileNameTemplate, CaptureNaming.NextSequence()),
                 InitialDirectory = Directory.Exists(directory) ? directory : string.Empty,
                 RestoreDirectory = true,
             };

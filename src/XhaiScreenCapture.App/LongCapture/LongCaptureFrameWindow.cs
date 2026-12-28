@@ -17,7 +17,7 @@ namespace XhaiScreenCapture.App.LongCapture;
 internal sealed class LongCaptureFrameWindow : Window
 {
     private static readonly Brush DimBrush = FrozenBrush(0x66, 0x00, 0x00, 0x00);
-    // v0.7 覆盖/长截图浮层使用 Win11 深色 Fluent 强调色 #4CC2FF。
+    // v0.8 覆盖/长截图浮层使用与风格 A 协调的蓝青强调色 #38BDF8。
     private static readonly Brush AccentBrush = AppTheme.OverlayAccentBrush;
     private static readonly Brush ShadowBrush = FrozenBrush(0x80, 0x00, 0x00, 0x00);
 

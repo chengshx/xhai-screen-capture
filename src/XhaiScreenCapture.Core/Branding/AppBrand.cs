@@ -13,7 +13,7 @@ public static class AppBrand
     /// <summary>仓库/安装目录/进程/注册表值沿用的项目代号。</summary>
     public const string ProjectName = "xhai-screen-capture";
 
-    public const string Version = "0.7.0";
+    public const string Version = "0.8.0";
 
     public const string ExeName = "XhaiScreenCapture.exe";
 

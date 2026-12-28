@@ -34,16 +34,16 @@ internal sealed class LongCaptureHudWindow : Window
     public const double HudWidthDip = 700;
     public const double HudHeightDip = 108;
 
-    // v0.7 Win11 深色 Fluent 浮层：面板 #202020、按钮 #2B2B2B、细描边 #3A3A3A、强调色 #60CDFF。
+    // v0.8 深色浮层与风格 A 协调：面板 #202020、按钮 #2B2B2B、细描边 #3A3A3A、蓝青渐变强调 #2563EB→#0EA5E9（白字）。
     private static readonly Brush PanelBackground = AppTheme.FrozenBrush(0xF5, 0x20, 0x20, 0x20);
     private static readonly Brush PanelBorder = AppTheme.FrozenBrush(0xFF, 0x3A, 0x3A, 0x3A);
     private static readonly Brush TextBrush = AppTheme.OnDarkTextBrush;
     private static readonly Brush MutedBrush = AppTheme.OnDarkMutedBrush;
-    private static readonly Brush InfoBrush = AppTheme.FrozenBrush(0xFF, 0x60, 0xCD, 0xFF);
+    private static readonly Brush InfoBrush = AppTheme.FrozenBrush(0xFF, 0x38, 0xBD, 0xF8);
     private static readonly Brush WarnBrush = AppTheme.FrozenBrush(0xFF, 0xFC, 0xE1, 0x00);
     private static readonly Brush ErrorBrush = AppTheme.FrozenBrush(0xFF, 0xFF, 0x99, 0xA4);
-    private static readonly Brush AccentBrush = AppTheme.FrozenBrush(0xFF, 0x60, 0xCD, 0xFF);
-    private static readonly Brush OnAccentBrush = AppTheme.FrozenBrush(0xFF, 0x00, 0x1A, 0x2B);
+    private static readonly Brush AccentBrush = CreateAccentGradient();
+    private static readonly Brush OnAccentBrush = AppTheme.FrozenBrush(0xFF, 0xFF, 0xFF, 0xFF);
     private static readonly Brush ButtonBackground = AppTheme.FrozenBrush(0xFF, 0x2B, 0x2B, 0x2B);
     private static readonly Brush ButtonHover = AppTheme.FrozenBrush(0x1A, 0xFF, 0xFF, 0xFF);
     private static readonly Brush ButtonPressed = AppTheme.FrozenBrush(0x2E, 0xFF, 0xFF, 0xFF);
@@ -225,7 +225,7 @@ internal sealed class LongCaptureHudWindow : Window
     {
         _autoButton.Content = enabled ? "停止滚动" : "自动滚动";
         _autoButton.Background = enabled ? AccentBrush : ButtonBackground;
-        _autoButton.BorderBrush = enabled ? AccentBrush : ButtonBorder;
+        _autoButton.BorderBrush = enabled ? Brushes.Transparent : ButtonBorder;
         _autoButton.Foreground = enabled ? OnAccentBrush : TextBrush;
     }
 
@@ -335,7 +335,7 @@ internal sealed class LongCaptureHudWindow : Window
             Focusable = false,
             Foreground = primary ? OnAccentBrush : TextBrush,
             Background = primary ? AccentBrush : ButtonBackground,
-            BorderBrush = primary ? AccentBrush : ButtonBorder,
+            BorderBrush = primary ? Brushes.Transparent : ButtonBorder,
             BorderThickness = new Thickness(1),
             Template = ButtonTemplate,
             Cursor = Cursors.Hand,
@@ -344,6 +344,17 @@ internal sealed class LongCaptureHudWindow : Window
         };
         AutomationProperties.SetName(button, automationName);
         return button;
+    }
+
+    private static Brush CreateAccentGradient()
+    {
+        var brush = new LinearGradientBrush(
+            Color.FromRgb(0x25, 0x63, 0xEB),
+            Color.FromRgb(0x0E, 0xA5, 0xE9),
+            new Point(0, 0),
+            new Point(1, 1));
+        brush.Freeze();
+        return brush;
     }
 
     private static ControlTemplate BuildButtonTemplate()

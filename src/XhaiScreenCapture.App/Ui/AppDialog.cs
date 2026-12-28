@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using XhaiScreenCapture.Core.Branding;
 
 namespace XhaiScreenCapture.App.Ui;
@@ -15,7 +16,8 @@ internal enum AppDialogKind
 }
 
 /// <summary>
-/// v0.7 统一主题消息对话框（Win11 Fluent Mica 窗体 + 自定义标题栏，替代系统 MessageBox，使用当前界面字体与主题色）。
+/// v0.8 统一主题消息对话框（风格 A · 精致浅色）：浅蓝渐变底 + 白色圆角卡片 + 蓝青渐变主按钮 + 自绘标题栏，
+/// 保留图标徽章、正文 UIA 名称、确定按钮、Esc/Enter/Topmost 与拖动标题栏。
 /// </summary>
 internal static class AppDialog
 {
@@ -62,7 +64,7 @@ internal static class AppDialog
         var window = new Window
         {
             Title = title,
-            Width = 460,
+            Width = 480,
             SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize,
             ShowInTaskbar = false,
@@ -84,18 +86,31 @@ internal static class AppDialog
         Grid.SetRow(titleBar, 0);
         layout.Children.Add(titleBar);
 
-        var content = new Grid { Margin = new Thickness(22, 8, 22, 18) };
+        var card = new Border
+        {
+            Background = AppTheme.SurfaceBrush,
+            BorderBrush = AppTheme.CardBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(20, 16, 20, 16),
+            Margin = new Thickness(18, 12, 18, 18),
+            Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Direction = 270, Opacity = 0.12, Color = Color.FromRgb(0x25, 0x63, 0xEB) },
+        };
+
+        var content = new Grid();
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var iconBadge = new Border
         {
-            Width = 38,
-            Height = 38,
-            CornerRadius = new CornerRadius(19),
+            Width = 40,
+            Height = 40,
+            CornerRadius = new CornerRadius(20),
             Background = AppTheme.FrozenBrush(0xFF, softColor),
+            BorderBrush = AppTheme.FrozenBrush(0x40, toneColor),
+            BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Top,
-            Child = new Viewbox
+            Child = new System.Windows.Controls.Viewbox
             {
                 Width = 20,
                 Height = 20,
@@ -123,9 +138,9 @@ internal static class AppDialog
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 20, 0, 0),
+            Margin = new Thickness(0, 18, 0, 0),
         };
-        Button okButton = AppTheme.CreateButton("确定", AppButtonKind.Primary, 92, 34);
+        Button okButton = AppTheme.CreateButton("确定", AppButtonKind.Primary, 92, 36);
         okButton.IsDefault = true;
         okButton.IsCancel = true;
         AutomationProperties.SetName(okButton, "确定");
@@ -135,17 +150,13 @@ internal static class AppDialog
 
         Grid.SetColumn(stack, 1);
         content.Children.Add(stack);
-        Grid.SetRow(content, 1);
-        layout.Children.Add(content);
+        card.Child = content;
+        Grid.SetRow(card, 1);
+        layout.Children.Add(card);
 
-        var backdrop = new Border
-        {
-            BorderBrush = AppTheme.BorderBrush,
-            BorderThickness = new Thickness(1),
-            Child = layout,
-        };
+        Grid backdrop = AppTheme.CreateStyleABackdrop(layout);
         window.Content = backdrop;
-        Win11Window.Prepare(window, backdrop, mica: true, resizeBorderThickness: 0);
+        Win11Window.Prepare(window, backdrop, mica: false, resizeBorderThickness: 0);
 
         window.PreviewKeyDown += (_, e) =>
         {

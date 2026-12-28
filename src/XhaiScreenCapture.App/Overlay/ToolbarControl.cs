@@ -22,12 +22,14 @@ namespace XhaiScreenCapture.App.Overlay;
 /// </summary>
 internal sealed class ToolbarControl : Border
 {
-    // Win11 深色 Fluent 浮层（v0.7）：#202020 面板、#2B2B2B 表面、#3A3A3A 细描边、#60CDFF 强调色。
+    // v0.8 深色浮层与风格 A 协调：仍为 #202020 面板 / #2B2B2B 表面 / #3A3A3A 细描边，强调改为蓝青渐变 #2563EB→#0EA5E9（白字）。
     private static readonly Brush PanelBackground = FrozenBrush(0xF2, 0x20, 0x20, 0x20);
     private static readonly Brush PanelBorder = FrozenBrush(0xFF, 0x3A, 0x3A, 0x3A);
     private static readonly Brush TextBrush = FrozenBrush(0xFF, 0xFF, 0xFF, 0xFF);
-    private static readonly Brush AccentBrush = FrozenBrush(0xFF, 0x60, 0xCD, 0xFF);
-    private static readonly Brush OnAccentBrush = FrozenBrush(0xFF, 0x00, 0x1A, 0x2B);
+    private static readonly Brush AccentGradientBrush = CreateAccentGradient();
+    private static readonly Brush AccentRingBrush = FrozenBrush(0xFF, 0x60, 0xA5, 0xFA);
+    private static readonly Brush OnAccentBrush = FrozenBrush(0xFF, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush DangerBrush = FrozenBrush(0xFF, 0xFF, 0x99, 0xA4);
     private static readonly Brush HoverBrush = FrozenBrush(0x24, 0xFF, 0xFF, 0xFF);
     private static readonly Brush PressedBrush = FrozenBrush(0x36, 0xFF, 0xFF, 0xFF);
     private static readonly Brush SelectedSwatchBackground = FrozenBrush(0xFF, 0x2B, 0x2B, 0x2B);
@@ -50,6 +52,8 @@ internal sealed class ToolbarControl : Border
     private readonly Dictionary<StrokeWidthTier, Button> _widthButtons = new();
     private readonly Button _undoButton;
     private readonly Button _redoButton;
+    private readonly StackPanel _actionsPanel;
+    private readonly Button _cancelButton;
     private bool _showLabels;
 
     public ToolbarControl()
@@ -67,12 +71,11 @@ internal sealed class ToolbarControl : Border
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Focusable = false,
             ItemWidth = double.NaN,
             ItemHeight = double.NaN,
         };
-        Child = _panel;
 
         AddToolButtons(_panel);
         _panel.Children.Add(CreateSeparator());
@@ -119,16 +122,6 @@ internal sealed class ToolbarControl : Border
 
         _panel.Children.Add(CreateSeparator());
 
-        Button saveButton = CreateIconButton(CreateIconData("M9 3 V11.2 M5.6 7.8 L9 11.2 L12.4 7.8 M3.5 14.5 H14.5"), "保存", "保存 PNG (Ctrl+S)", "保存 PNG (Ctrl+S)");
-        saveButton.Click += (_, _) => SaveClicked?.Invoke();
-        _panel.Children.Add(saveButton);
-
-        Button doneButton = CreateIconButton(CreateIconData("M3.5 9.4 L7.4 13.3 L14.5 4.8", 2.1), "完成", "完成并复制到剪贴板 (Enter)", "完成并复制到剪贴板 (Enter)", primary: true);
-        doneButton.Click += (_, _) => DoneClicked?.Invoke();
-        _panel.Children.Add(doneButton);
-
-        _panel.Children.Add(CreateSeparator());
-
         Button longCaptureButton = CreateIconButton(CreateIconData("M6.5 2.8 H11.5 L14 5.3 V15.2 H6.5 Z M11.5 2.8 V5.3 H14 M9.3 7.2 V12.2 M7.4 10.3 L9.3 12.3 L11.2 10.3"), "长截图", "长截图 (L)", "长截图 (L)");
         longCaptureButton.Click += (_, _) => LongCaptureClicked?.Invoke();
         _panel.Children.Add(longCaptureButton);
@@ -141,7 +134,38 @@ internal sealed class ToolbarControl : Border
         ocrButton.Click += (_, _) => OcrClicked?.Invoke();
         _panel.Children.Add(ocrButton);
 
-        SetShowLabels(showLabels: false);
+        // v0.8 补充：保存 / 完成 / 取消作为一组统一停在工具栏右下侧；主工具栏在左侧自动换行。
+        _actionsPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Focusable = false,
+        };
+        _actionsPanel.Children.Add(CreateSeparator());
+
+        Button saveButton = CreateIconButton(CreateIconData("M9 3 V11.2 M5.6 7.8 L9 11.2 L12.4 7.8 M3.5 14.5 H14.5"), "保存", "保存 PNG (Ctrl+S)", "保存 PNG (Ctrl+S)");
+        saveButton.Click += (_, _) => SaveClicked?.Invoke();
+        _actionsPanel.Children.Add(saveButton);
+
+        Button doneButton = CreateIconButton(CreateIconData("M3.5 9.4 L7.4 13.3 L14.5 4.8", 2.1), "完成", "完成并复制到剪贴板 (Enter)", "完成并复制到剪贴板 (Enter)", primary: true);
+        doneButton.Click += (_, _) => DoneClicked?.Invoke();
+        _actionsPanel.Children.Add(doneButton);
+
+        _cancelButton = CreateIconButton(CreateIconData("M4.2 4.2 L13.8 13.8 M13.8 4.2 L4.2 13.8"), "取消", "取消截图 (Esc)", "取消截图 (Esc)", danger: true);
+        _cancelButton.Click += (_, _) => CancelClicked?.Invoke();
+        _actionsPanel.Children.Add(_cancelButton);
+
+        var layout = new Grid();
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_panel, 0);
+        Grid.SetColumn(_actionsPanel, 1);
+        layout.Children.Add(_panel);
+        layout.Children.Add(_actionsPanel);
+        Child = layout;
+
+        SetShowLabels(ToolbarLayout.DefaultLabels);
         UpdateState(ToolKind.Rectangle, RgbColor.Red, StrokeWidthTier.Medium, canUndo: false, canRedo: false);
     }
 
@@ -164,6 +188,8 @@ internal sealed class ToolbarControl : Border
     public event Action? PinClicked;
 
     public event Action? OcrClicked;
+
+    public event Action? CancelClicked;
 
     public bool ShowLabels => _showLabels;
 
@@ -215,7 +241,7 @@ internal sealed class ToolbarControl : Border
         {
             bool active = color == activeColor;
             button.Background = active ? SelectedSwatchBackground : Brushes.Transparent;
-            button.BorderBrush = active ? AccentBrush : Brushes.Transparent;
+            button.BorderBrush = active ? AccentRingBrush : Brushes.Transparent;
             button.BorderThickness = new Thickness(active ? ToolbarLayout.ActiveSwatchBorderDip : ToolbarLayout.DefaultSwatchBorderDip);
         }
 
@@ -230,19 +256,23 @@ internal sealed class ToolbarControl : Border
 
     private void AddToolButtons(Panel panel)
     {
-        (ToolKind Tool, string Label, string PathData)[] tools =
+        (ToolKind Tool, string Label, string PathData, string Tooltip)[] tools =
         {
-            (ToolKind.Rectangle, "矩形", "M3.5 4.5 H14.5 V13.5 H3.5 Z"),
-            (ToolKind.Ellipse, "椭圆", "M9 4 C11.8 4 14 6.2 14 9 C14 11.8 11.8 14 9 14 C6.2 14 4 11.8 4 9 C4 6.2 6.2 4 9 4 Z"),
-            (ToolKind.Arrow, "箭头", "M4 4 L14 14 M14 8.5 V14 H8.5"),
-            (ToolKind.Pen, "画笔", "M3.5 14.5 L4.4 11.1 L11.5 4 C12.2 3.3 13.4 3.3 14.1 4 C14.8 4.7 14.8 5.9 14.1 6.6 L7 13.7 Z M4.4 11.1 L7 13.7"),
-            (ToolKind.Mosaic, "马赛克", "M3.5 3.5 H8.3 V8.3 H3.5 Z M9.7 3.5 H14.5 V8.3 H9.7 Z M3.5 9.7 H8.3 V14.5 H3.5 Z M9.7 9.7 H14.5 V14.5 H9.7 Z"),
-            (ToolKind.Text, "文字", "M4 5.2 H14 M9 5.2 V14 M6.5 14 H11.5"),
+            (ToolKind.Rectangle, "矩形", "M3.5 4.5 H14.5 V13.5 H3.5 Z", "矩形"),
+            (ToolKind.Ellipse, "椭圆", "M9 4 C11.8 4 14 6.2 14 9 C14 11.8 11.8 14 9 14 C6.2 14 4 11.8 4 9 C4 6.2 6.2 4 9 4 Z", "椭圆"),
+            (ToolKind.Arrow, "箭头", "M4 4 L14 14 M14 8.5 V14 H8.5", "箭头"),
+            (ToolKind.Line, "直线", "M3.5 14.5 L14.5 3.5", "直线"),
+            (ToolKind.Pen, "画笔", "M3.5 14.5 L4.4 11.1 L11.5 4 C12.2 3.3 13.4 3.3 14.1 4 C14.8 4.7 14.8 5.9 14.1 6.6 L7 13.7 Z M4.4 11.1 L7 13.7", "画笔"),
+            (ToolKind.Highlighter, "高亮", "M3.2 14.6 L4.8 11.2 L11.2 4.8 L14.2 7.8 L7.8 14.2 Z M11.2 4.8 L12.7 3.3 L15 5.6 L14.2 7.8 M3 15.5 H8", "高亮笔（半透明宽笔迹）"),
+            (ToolKind.Counter, "序号", "M9 3.2 A5.8 5.8 0 1 1 8.99 3.2 Z M7.5 7.4 L9.1 6 V12.2 M7.5 12.2 H10.7", "序号标注（1, 2, 3…）"),
+            (ToolKind.Text, "文字", "M4 5.2 H14 M9 5.2 V14 M6.5 14 H11.5", "文字"),
+            (ToolKind.Mosaic, "马赛克", "M3.5 3.5 H8.3 V8.3 H3.5 Z M9.7 3.5 H14.5 V8.3 H9.7 Z M3.5 9.7 H8.3 V14.5 H3.5 Z M9.7 9.7 H14.5 V14.5 H9.7 Z", "马赛克（涂抹）"),
+            (ToolKind.RegionMosaic, "区域马赛克", "M3 4 H15 V14 H3 Z M9 4 V14 M3 9 H14", "区域马赛克（矩形整块打码）"),
         };
 
-        foreach ((ToolKind tool, string label, string pathData) in tools)
+        foreach ((ToolKind tool, string label, string pathData, string tooltip) in tools)
         {
-            Button button = CreateIconButton(CreateIconData(pathData), label, $"工具 {label}", label);
+            Button button = CreateIconButton(CreateIconData(pathData), label, $"工具 {label}", tooltip);
             button.Click += (_, _) => ToolSelected?.Invoke(tool);
             _toolButtons[tool] = button;
             panel.Children.Add(button);
@@ -309,7 +339,7 @@ internal sealed class ToolbarControl : Border
         return button;
     }
 
-    private Button CreateIconButton(FrameworkElement icon, string labelText, string automationName, string tooltip, bool primary = false)
+    private Button CreateIconButton(FrameworkElement icon, string labelText, string automationName, string tooltip, bool primary = false, bool danger = false)
     {
         var label = new TextBlock
         {
@@ -337,9 +367,9 @@ internal sealed class ToolbarControl : Border
             MinWidth = ToolbarLayout.ButtonMinWidthDip,
             Padding = new Thickness(0),
             Margin = new Thickness(ToolbarLayout.ButtonHorizontalMarginDip, 0, ToolbarLayout.ButtonHorizontalMarginDip, 0),
-            Foreground = primary ? OnAccentBrush : TextBrush,
-            Background = primary ? AccentBrush : Brushes.Transparent,
-            BorderBrush = primary ? AccentBrush : Brushes.Transparent,
+            Foreground = danger ? DangerBrush : primary ? OnAccentBrush : TextBrush,
+            Background = primary ? AccentGradientBrush : Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(1),
             Template = ButtonTemplate,
             Cursor = Cursors.Hand,
@@ -414,8 +444,8 @@ internal sealed class ToolbarControl : Border
 
     private static void ApplyToggleStyle(Button button, bool active)
     {
-        button.Background = active ? AccentBrush : Brushes.Transparent;
-        button.BorderBrush = active ? AccentBrush : Brushes.Transparent;
+        button.Background = active ? AccentGradientBrush : Brushes.Transparent;
+        button.BorderBrush = Brushes.Transparent;
         button.Foreground = active ? OnAccentBrush : TextBrush;
         button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
     }
@@ -477,6 +507,17 @@ internal sealed class ToolbarControl : Border
         template.Triggers.Add(disabledTrigger);
 
         return template;
+    }
+
+    private static Brush CreateAccentGradient()
+    {
+        var brush = new LinearGradientBrush(
+            Color.FromRgb(0x25, 0x63, 0xEB),
+            Color.FromRgb(0x0E, 0xA5, 0xE9),
+            new Point(0, 0),
+            new Point(1, 1));
+        brush.Freeze();
+        return brush;
     }
 
     private static Brush FrozenBrush(byte a, byte r, byte g, byte b)

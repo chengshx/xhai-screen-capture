@@ -26,14 +26,15 @@ namespace XhaiScreenCapture.App.Pinning;
 /// </summary>
 internal sealed class PinWindow : Window
 {
-    // v0.7 Win11 深色 Fluent 浮层：强调色 #60CDFF、成功 #6CCB5F、错误 #FF99A4。
-    private static readonly Brush NormalBorderBrush = FrozenBrush(0xFF, 0x60, 0xCD, 0xFF);
+    // v0.8 深色浮层与风格 A 协调：强调色 #38BDF8、成功 #6CCB5F、错误 #FF99A4。
+    private static readonly Brush NormalBorderBrush = FrozenBrush(0xFF, 0x38, 0xBD, 0xF8);
     private static readonly Brush SuccessBorderBrush = FrozenBrush(0xFF, 0x6C, 0xCB, 0x5F);
     private static readonly Brush ErrorBorderBrush = FrozenBrush(0xFF, 0xFF, 0x99, 0xA4);
 
     private readonly int _id;
     private readonly BitmapSource _image;
     private readonly Func<string?> _saveDirectoryProvider;
+    private readonly Func<string?>? _fileNameTemplateProvider;
     private readonly Border _frameBorder;
     private readonly ContextMenu _contextMenu;
 
@@ -49,13 +50,14 @@ internal sealed class PinWindow : Window
     private bool _closing;
     private DispatcherTimer? _flashTimer;
 
-    public PinWindow(int id, BitmapSource image, PixelRect originRect, Func<string?> saveDirectoryProvider)
+    public PinWindow(int id, BitmapSource image, PixelRect originRect, Func<string?> saveDirectoryProvider, Func<string?>? fileNameTemplateProvider = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(saveDirectoryProvider);
         _id = id;
         _image = image.IsFrozen ? image : image.Clone();
         _saveDirectoryProvider = saveDirectoryProvider;
+        _fileNameTemplateProvider = fileNameTemplateProvider;
         _bounds = PinZoom.InitialBounds(originRect);
 
         Title = $"xhai-pin-{id}";
@@ -86,7 +88,8 @@ internal sealed class PinWindow : Window
 
         _frameBorder = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20)),
+            // 透明背景：多边形选区贴图外接矩形内、多边形外的区域保持透明，只显示多边形内容与边框。
+            Background = Brushes.Transparent,
             BorderBrush = NormalBorderBrush,
             BorderThickness = new Thickness(1.5),
             CornerRadius = new CornerRadius(6),
@@ -437,7 +440,7 @@ internal sealed class PinWindow : Window
             DefaultExt = ".png",
             AddExtension = true,
             OverwritePrompt = true,
-            FileName = CaptureNaming.FormatPinPngFileName(DateTime.Now),
+            FileName = CaptureNaming.FormatFileName(DateTime.Now, CaptureFileType.Pin, _fileNameTemplateProvider?.Invoke(), CaptureNaming.NextSequence()),
             InitialDirectory = Directory.Exists(directory) ? directory : string.Empty,
             RestoreDirectory = true,
         };

@@ -22,6 +22,18 @@ public static class AnnotationMetrics
     public const double TextFontDip = 24.0;
     public const double TextShadowOffsetDip = 1.5;
 
+    /// <summary>高亮笔（荧光笔）透明度约 40%，压在文字上仍可读。</summary>
+    public const double HighlighterOpacity = 0.40;
+
+    /// <summary>序号圆标尺寸（DIP）：直径 28 DIP，随显示器 DPI 缩放；内部数字字号 15 DIP。</summary>
+    public const double CounterRadiusDip = 14.0;
+    public const double CounterFontDip = 15.0;
+    public const double CounterRingDip = 1.6;
+    public const double CounterShadowOffsetDip = 1.0;
+
+    /// <summary>高亮笔比同档位画笔粗一档：细→中(5)、中→粗(8)、粗→12 DIP。</summary>
+    public const double HighlighterThickDip = 12.0;
+
     public const int MosaicBlockPx = 10;
 
     public static double GetStrokeDip(StrokeWidthTier tier) => tier switch
@@ -29,6 +41,14 @@ public static class AnnotationMetrics
         StrokeWidthTier.Thin => ThinDip,
         StrokeWidthTier.Medium => MediumDip,
         StrokeWidthTier.Thick => ThickDip,
+        _ => throw new ArgumentOutOfRangeException(nameof(tier), tier, "未知线宽档位。"),
+    };
+
+    public static double GetHighlighterStrokeDip(StrokeWidthTier tier) => tier switch
+    {
+        StrokeWidthTier.Thin => MediumDip,
+        StrokeWidthTier.Medium => ThickDip,
+        StrokeWidthTier.Thick => HighlighterThickDip,
         _ => throw new ArgumentOutOfRangeException(nameof(tier), tier, "未知线宽档位。"),
     };
 

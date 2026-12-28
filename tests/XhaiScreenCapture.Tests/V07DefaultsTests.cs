@@ -16,8 +16,8 @@ public class V07DefaultsTests
     [Fact]
     public void Brand_V07_DefaultFontIsDengXian_AndTrayTooltipMentionsDoubleClickSettings()
     {
-        Assert.Equal("0.7.0", AppBrand.Version);
-        Assert.Equal("便捷截屏小工具 v0.7.0", AppBrand.AboutTitle);
+        Assert.Equal("0.8.0", AppBrand.Version);
+        Assert.Equal("便捷截屏小工具 v0.8.0", AppBrand.AboutTitle);
         Assert.Equal("等线", AppBrand.DefaultUiFont);
         Assert.Equal("设置 - 便捷截屏小工具", AppBrand.WindowTitle("设置"));
 
@@ -38,6 +38,8 @@ public class V07DefaultsTests
         Assert.Equal("等线", defaults.UiFont);
         Assert.Equal(AppBrand.DefaultUiFont, AppSettings.DefaultUiFont);
         Assert.Equal(UiFontResolver.DefaultRequested, defaults.UiFont);
+        Assert.True(defaults.ToolbarLabels);
+        Assert.Equal(AppSettings.CurrentSettingsVersion, defaults.SettingsVersion);
     }
 
     [Fact]

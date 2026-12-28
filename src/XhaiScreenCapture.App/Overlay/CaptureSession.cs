@@ -100,6 +100,8 @@ internal sealed class CaptureSession
 
     public bool IsLongCaptureActive => _longCapture is not null;
 
+    public bool IsPolygonEditing => SelectionOwner?.IsPolygonEditing == true;
+
     /// <summary>显示所有显示器的覆盖窗口，并把输入焦点交给光标所在屏幕。</summary>
     public void Show()
     {
@@ -150,12 +152,15 @@ internal sealed class CaptureSession
 
         if (ReferenceEquals(HoverMonitor, window))
         {
+            window.RefreshHint();
             return;
         }
 
         OverlayWindow? previous = HoverMonitor;
         HoverMonitor = window;
         previous?.ClearHover();
+        previous?.RefreshHint();
+        window.RefreshHint();
     }
 
     public void SetSelectionOwner(OverlayWindow owner)
@@ -178,9 +183,73 @@ internal sealed class CaptureSession
 
         SelectionOwner = owner;
         owner.OnBecameOwner();
+        foreach (OverlayWindow overlay in _overlays)
+        {
+            overlay.RefreshHint();
+        }
     }
 
     public bool AnyPointerBusy() => _overlays.Any(o => o.IsPointerBusy);
+
+    /// <summary>按 G 或入口提示进入多边形截图模式：无选区时以光标所在屏为目标；已有选区时在同一屏重新开始（清除原选区与标注）。</summary>
+    public void StartPolygon(OverlayWindow? requestedOwner = null, string source = "key")
+    {
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null || AnyPointerBusy())
+        {
+            return;
+        }
+
+        OverlayWindow? target = requestedOwner ?? SelectionOwner;
+        if (target is null)
+        {
+            PixelPoint cursor = NativeMethods.GetCursorPos(out NativeMethods.POINT pt) ? new PixelPoint(pt.X, pt.Y) : new PixelPoint(0, 0);
+            target = _overlays[Layout.FindMonitorIndex(cursor)];
+        }
+
+        if (target.IsPolygonEditing)
+        {
+            return;
+        }
+
+        bool restarted = target.HasSelection;
+        target.BeginPolygonCapture();
+        SetSelectionOwner(target);
+        target.ActivateForInput();
+        target.FocusView();
+        AppLog.Info($"polygon start monitor={target.Monitor.DeviceName} source={source} restarted={restarted} hint=\"G 多边形截图\"");
+    }
+
+    /// <summary>未闭合时 Esc/右键：取消多边形模式并回到普通覆盖层（不退出截图会话）。</summary>
+    public void CancelPolygonEditing(OverlayWindow owner)
+    {
+        if (IsClosing || !ReferenceEquals(SelectionOwner, owner) || !owner.IsPolygonEditing)
+        {
+            return;
+        }
+
+        owner.EndPolygonCapture();
+        SelectionOwner = null;
+        HoverMonitor = null;
+        AppLog.Info("polygon cancel");
+        ActivateHover(owner);
+        owner.OnReturnedToNormalOverlay();
+        foreach (OverlayWindow overlay in _overlays)
+        {
+            overlay.RefreshHint();
+        }
+    }
+
+    public void CancelFromButton(OverlayWindow requester)
+    {
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null || !ReferenceEquals(SelectionOwner, requester) || !requester.HasSelection)
+        {
+            return;
+        }
+
+        AppLog.Info("cancel-button clicked");
+        Cancel();
+    }
+
 
     /// <summary>显示配置变化（WM_DISPLAYCHANGE）：冻结帧与显示器布局已失效，取消本次会话；下次热键重新枚举显示器并截屏。</summary>
     public void NotifyDisplayChanged(string source)
@@ -231,6 +300,59 @@ internal sealed class CaptureSession
         bool ctrl = (modifiers & ModifierKeys.Control) != 0;
         bool alt = (modifiers & ModifierKeys.Alt) != 0;
         bool shift = (modifiers & ModifierKeys.Shift) != 0;
+
+        // v0.8：G 进入/重新开始多边形截图（无选区时为光标所在屏；已有选区时清除原选区/标注并在原屏重新开始）。
+        if (!ctrl && !alt && !shift && key == Key.G)
+        {
+            if (AnyPointerBusy())
+            {
+                return;
+            }
+
+            e.Handled = true;
+            StartPolygon(source: "key");
+            return;
+        }
+
+        // 多边形逐点编辑中：Backspace 撤销上一顶点，Enter 闭合，Esc 取消多边形模式回到普通覆盖层。
+        if (owner is not null && owner.IsPolygonEditing)
+        {
+            if (key == Key.Back)
+            {
+                if (AnyPointerBusy())
+                {
+                    return;
+                }
+
+                e.Handled = true;
+                owner.UndoPolygonVertex();
+                return;
+            }
+
+            if (key == Key.Enter)
+            {
+                if (AnyPointerBusy())
+                {
+                    return;
+                }
+
+                e.Handled = true;
+                owner.ClosePolygonFromKey();
+                return;
+            }
+
+            if (key == Key.Escape)
+            {
+                if (AnyPointerBusy())
+                {
+                    return;
+                }
+
+                e.Handled = true;
+                CancelPolygonEditing(owner);
+                return;
+            }
+        }
 
         // 取色：按 C 把当前光标像素色值（冻结帧原图）以 #RRGGBB 复制到剪贴板文本；不退出截图、不产生图片。
         if (!ctrl && !alt && key == Key.C)
@@ -417,6 +539,22 @@ internal sealed class CaptureSession
 
         if (isLetter)
         {
+            if (virtualKey == 0x47) // G：多边形截图（无选区时也可用）
+            {
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!IsClosing && _longCapture is null && !_ocrDialogOpen && !_saveDialogOpen && !AnyPointerBusy())
+                    {
+                        OverlayWindow? currentOwner = SelectionOwner;
+                        if (currentOwner is null || !currentOwner.IsEditingText)
+                        {
+                            StartPolygon(source: "hook");
+                        }
+                    }
+                }), System.Windows.Threading.DispatcherPriority.Input);
+                return true;
+            }
+
             if (owner is not null && owner.HasSelection && !AnyPointerBusy())
             {
                 if (virtualKey == 0x4C) // L：长截图
@@ -541,6 +679,15 @@ internal sealed class CaptureSession
             return;
         }
 
+        if (requester.IsPolygonSelection)
+        {
+            string notice = "长截图仅支持矩形选区；请取消当前多边形或重新框选矩形。";
+            AppLog.Info($"longcapture disabled reason=polygon vertices={requester.PolygonVertexCount}");
+            requester.ShowOverlayNotice(notice);
+            _notifyError(notice);
+            return;
+        }
+
         requester.CommitTextEditIfAny();
         LongCaptureController? controller = null;
         try
@@ -601,7 +748,7 @@ internal sealed class CaptureSession
 
         PixelRect selection = requester.SelectionGlobal;
         IsClosing = true;
-        AppLog.Info($"session action=pin selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) output={image.PixelWidth}x{image.PixelHeight}");
+        AppLog.Info($"session action=pin selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) output={image.PixelWidth}x{image.PixelHeight} polygon={(requester.IsPolygonSelection ? requester.PolygonVertexCount : 0)}");
         CloseOverlays();
         _onCompleted(this, new SessionResult(image, null, SessionOutputKind.Pin, selection));
     }
@@ -682,7 +829,7 @@ internal sealed class CaptureSession
         }
 
         IsClosing = true;
-        AppLog.Info($"session action=copy selection=({requester.SelectionGlobal.X},{requester.SelectionGlobal.Y},{requester.SelectionGlobal.Width},{requester.SelectionGlobal.Height}) output={image.PixelWidth}x{image.PixelHeight}");
+        AppLog.Info($"session action=copy selection=({requester.SelectionGlobal.X},{requester.SelectionGlobal.Y},{requester.SelectionGlobal.Width},{requester.SelectionGlobal.Height}) output={image.PixelWidth}x{image.PixelHeight} polygon={(requester.IsPolygonSelection ? requester.PolygonVertexCount : 0)} alpha={(requester.IsPolygonSelection ? "transparent" : "opaque")}");
         CloseOverlays();
         _onCompleted(this, new SessionResult(image, SavePath: null, SessionOutputKind.Copy, requester.SelectionGlobal));
     }
@@ -724,7 +871,7 @@ internal sealed class CaptureSession
             DefaultExt = ".png",
             AddExtension = true,
             OverwritePrompt = true,
-            FileName = CaptureNaming.FormatPngFileName(DateTime.Now),
+            FileName = CaptureNaming.FormatFileName(DateTime.Now, CaptureFileType.Screenshot, Options.FileNameTemplate, CaptureNaming.NextSequence()),
             InitialDirectory = Directory.Exists(saveDirectory) ? saveDirectory : string.Empty,
             RestoreDirectory = true,
         };
@@ -772,7 +919,7 @@ internal sealed class CaptureSession
         }
 
         IsClosing = true;
-        AppLog.Info($"session action=save path=\"{path}\" selection=({requester.SelectionGlobal.X},{requester.SelectionGlobal.Y},{requester.SelectionGlobal.Width},{requester.SelectionGlobal.Height}) output={image.PixelWidth}x{image.PixelHeight}");
+        AppLog.Info($"session action=save path=\"{path}\" selection=({requester.SelectionGlobal.X},{requester.SelectionGlobal.Y},{requester.SelectionGlobal.Width},{requester.SelectionGlobal.Height}) output={image.PixelWidth}x{image.PixelHeight} polygon={(requester.IsPolygonSelection ? requester.PolygonVertexCount : 0)} alpha={(requester.IsPolygonSelection ? "transparent" : "opaque")}");
         CloseOverlays();
         _onCompleted(this, new SessionResult(image, path, SessionOutputKind.SavePng, requester.SelectionGlobal));
     }

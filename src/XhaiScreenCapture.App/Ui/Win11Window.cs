@@ -8,25 +8,23 @@ using System.Windows.Media;
 using System.Windows.Shell;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
-using XhaiScreenCapture.Core.Branding;
 
 namespace XhaiScreenCapture.App.Ui;
 
 /// <summary>
-/// Windows 11 Fluent 窗体辅助：
-/// - 无旧式系统边框（WindowStyle=None + WindowChrome 自定义标题栏）；
-/// - DWM 圆角（DWMWA_WINDOW_CORNER_PREFERENCE=ROUND）；
-/// - Mica 主窗口云母背景（DWMWA_SYSTEMBACKDROP_TYPE=DWMSBT_MAINWINDOW + DwmExtendFrameIntoClientArea）；
-/// - Win10 或 DWM 属性调用失败时记录日志并回退不透明明亮纯色，不崩溃。
+/// v0.8 窗体辅助：保留自绘 Win11 风格标题栏（应用图标 + 标题 + 右上关闭按钮）与 DWM 圆角
+/// （DWMWA_WINDOW_CORNER_PREFERENCE=ROUND），不再启用 Mica 灰底；窗口内容使用风格 A 的浅蓝渐变背景。
+/// Win10 或 DWM 属性失败时只记录日志并保持普通无边框窗体，不崩溃。
 /// </summary>
 internal static class Win11Window
 {
-    public const double TitleBarHeight = 40;
+    public const double TitleBarHeight = 38;
 
-    public static void Prepare(Window window, Border backdropRoot, bool mica = true, double resizeBorderThickness = 0)
+    public static void Prepare(Window window, FrameworkElement backdropRoot, bool mica = false, double resizeBorderThickness = 0)
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(backdropRoot);
+        _ = mica;
 
         window.WindowStyle = WindowStyle.None;
         window.AllowsTransparency = false;
@@ -40,13 +38,10 @@ internal static class Win11Window
             UseAeroCaptionButtons = false,
         });
 
-        backdropRoot.Background = AppTheme.WindowBackgroundBrush;
-        backdropRoot.SnapsToDevicePixels = true;
-
-        window.SourceInitialized += (_, _) => ApplyDwm(window, backdropRoot, mica);
+        window.SourceInitialized += (_, _) => ApplyDwm(window);
     }
 
-    private static void ApplyDwm(Window window, Border backdropRoot, bool mica)
+    private static void ApplyDwm(Window window)
     {
         IntPtr hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero)
@@ -55,44 +50,33 @@ internal static class Win11Window
         }
 
         int cornerHr = -1;
-        int backdropHr = -1;
-        int extendHr = -1;
         int borderHr = -1;
         try
         {
             int corner = NativeMethods.DWMWCP_ROUND;
             cornerHr = NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
 
-            // Win11 浅色细描边 #E5E5E5（COLORREF 0x00BBGGRR）。
-            int borderColor = 0x00E5E5E5;
+            // 风格 A 浅色细描边 #D9E5F5（COLORREF 0x00BBGGRR）。
+            int borderColor = 0x00F5E5D9;
             borderHr = NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
-
-            if (mica)
-            {
-                int backdrop = NativeMethods.DWMSBT_MAINWINDOW;
-                backdropHr = NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
-                var margins = new NativeMethods.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-                extendHr = NativeMethods.DwmExtendFrameIntoClientArea(hwnd, ref margins);
-            }
         }
         catch (Exception ex)
         {
             AppLog.Error("win11-window dwm attribute call failed", ex);
         }
 
-        bool micaApplied = mica && backdropHr == 0;
-        backdropRoot.Background = micaApplied ? AppTheme.WindowBackgroundMicaBrush : AppTheme.WindowBackgroundBrush;
-        AppLog.Info($"win11-window title=\"{window.Title}\" corner_hr=0x{cornerHr:X8} backdrop_hr=0x{backdropHr:X8} extend_hr=0x{extendHr:X8} border_hr=0x{borderHr:X8} mica={micaApplied}");
+        AppLog.Info($"win11-window title=\"{window.Title}\" corner_hr=0x{cornerHr:X8} border_hr=0x{borderHr:X8} mica=False style=A");
     }
 
-    /// <summary>Win11 风格自定义标题栏：左侧应用图标 + 标题（可拖动），右侧关闭按钮（悬停红底白叉）。</summary>
+    /// <summary>风格 A 标题栏（38 DIP，白色半透明底 + 细底边）：新应用图标 + 标题，右侧圆角关闭按钮（悬停红底白叉）。</summary>
     public static Grid CreateTitleBar(Window window, string title, string closeAutomationName)
     {
         var bar = new Grid
         {
             Height = TitleBarHeight,
-            Background = Brushes.Transparent,
+            Background = AppTheme.FrozenBrush(0xC6, 0xFF, 0xFF, 0xFF),
             VerticalAlignment = VerticalAlignment.Top,
+            SnapsToDevicePixels = true,
         };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -100,12 +84,12 @@ internal static class Win11Window
 
         var iconHost = new ContentControl
         {
-            Margin = new Thickness(14, 0, 8, 0),
+            Margin = new Thickness(13, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Focusable = false,
             IsTabStop = false,
         };
-        Image? iconImage = AppIcon.CreateImage(16);
+        Image? iconImage = AppIcon.CreateImage(18);
         if (iconImage is not null)
         {
             iconHost.Content = iconImage;
@@ -114,10 +98,10 @@ internal static class Win11Window
         {
             var fallback = new Border
             {
-                Width = 16,
-                Height = 16,
-                CornerRadius = new CornerRadius(3),
-                Background = AppTheme.AccentBrush,
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(5),
+                Background = AppTheme.AccentGradientBrush,
                 Child = AppTheme.CreateIcon("M2 4 V2 H4 M8 2 H10 V4 M10 8 V10 H8 M4 10 H2 V8 M2 6 H10", 12, Brushes.White, 1.2),
             };
             iconHost.Content = fallback;
@@ -131,7 +115,7 @@ internal static class Win11Window
             Text = title,
             FontFamily = AppTheme.FontFamily,
             FontSize = 12.5,
-            Foreground = AppTheme.TextBrush,
+            Foreground = AppTheme.TextSecondaryBrush,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 0, 8, 0),
@@ -140,9 +124,19 @@ internal static class Win11Window
         bar.Children.Add(titleText);
 
         Button closeButton = CreateCloseButton(closeAutomationName);
-        closeButton.Click += (_, _) => window.Close();
+        closeButton.Margin = new Thickness(0, 0, 6, 0);
         Grid.SetColumn(closeButton, 2);
         bar.Children.Add(closeButton);
+
+        var bottomLine = new Border
+        {
+            Height = 1,
+            Background = AppTheme.BorderBrush,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            IsHitTestVisible = false,
+        };
+        Grid.SetColumnSpan(bottomLine, 3);
+        bar.Children.Add(bottomLine);
 
         bar.MouseLeftButtonDown += (_, e) =>
         {
@@ -188,23 +182,23 @@ internal static class Win11Window
 
     public static Button CreateCloseButton(string automationName)
     {
-        var xIcon = AppTheme.CreateIcon("M0 0 L10 10 M10 0 L0 10", 10, AppTheme.TextBrush, 1.25);
+        var xIcon = AppTheme.CreateIcon("M0 0 L10 10 M10 0 L0 10", 10, AppTheme.TextSecondaryBrush, 1.5);
         xIcon.HorizontalAlignment = HorizontalAlignment.Center;
         xIcon.VerticalAlignment = VerticalAlignment.Center;
         xIcon.Stretch = Stretch.None;
 
         var button = new Button
         {
-            Width = 46,
-            Height = 32,
+            Width = 34,
+            Height = 26,
             Content = xIcon,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Foreground = AppTheme.TextBrush,
+            Foreground = AppTheme.TextSecondaryBrush,
             Cursor = Cursors.Hand,
             FocusVisualStyle = null,
             Template = CaptionButtonTemplate,
-            VerticalAlignment = VerticalAlignment.Top,
+            VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right,
             SnapsToDevicePixels = true,
         };
@@ -216,8 +210,8 @@ internal static class Win11Window
         };
         button.MouseLeave += (_, _) =>
         {
-            button.Foreground = AppTheme.TextBrush;
-            xIcon.Stroke = AppTheme.TextBrush;
+            button.Foreground = AppTheme.TextSecondaryBrush;
+            xIcon.Stroke = AppTheme.TextSecondaryBrush;
         };
         return button;
     }
@@ -229,7 +223,7 @@ internal static class Win11Window
         var template = new ControlTemplate(typeof(Button));
         var border = new FrameworkElementFactory(typeof(Border)) { Name = "border" };
         border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(0));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
         presenter.SetBinding(
             ContentPresenter.ContentProperty,
