@@ -13,20 +13,20 @@ public static class AppBrand
     /// <summary>仓库/安装目录/进程/注册表值沿用的项目代号。</summary>
     public const string ProjectName = "xhai-screen-capture";
 
-    public const string Version = "0.6.0";
+    public const string Version = "0.7.0";
 
     public const string ExeName = "XhaiScreenCapture.exe";
 
     public const string RunValueName = "XhaiScreenCapture";
 
     /// <summary>界面字体默认值（本机未安装时运行时回退到安全默认字体）。</summary>
-    public const string DefaultUiFont = "幼圆";
+    public const string DefaultUiFont = "等线";
 
     public static string AboutTitle => $"{Name} v{Version}";
 
     public static string WindowTitle(string section) => $"{section} - {Name}";
 
-    public static string TrayTooltip(string hotkey) => $"{Name} — {hotkey} 截图，右键菜单";
+    public static string TrayTooltip(string hotkey) => $"{Name} — {hotkey} 截图，双击打开设置，右键菜单";
 
-    public static string TrayTooltipUnavailable => $"{Name} — 全局热键不可用，请用托盘菜单截图或打开“设置…”更换热键";
+    public static string TrayTooltipUnavailable => $"{Name} — 全局热键不可用，请双击托盘或右键“设置…”更换热键";
 }

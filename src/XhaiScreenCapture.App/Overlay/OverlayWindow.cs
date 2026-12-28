@@ -37,16 +37,17 @@ internal sealed class OverlayWindow : Window
     private const double ClickThresholdDip = 4.0;
 
     private static readonly Brush DimBrush = FrozenBrush(0x80, 0x00, 0x00, 0x00);
-    private static readonly Brush AccentBrush = AppTheme.AccentBrush;
+    // v0.7 Win11 深色 Fluent 浮层：选区/角标/放大镜/提示条统一 #202020 + #3A3A3A 描边 + #4CC2FF 强调色。
+    private static readonly Brush AccentBrush = FrozenBrush(0xFF, 0x4C, 0xC2, 0xFF);
     private static readonly Brush BorderShadowBrush = FrozenBrush(0x66, 0x00, 0x00, 0x00);
-    private static readonly Brush BadgeBackgroundBrush = FrozenBrush(0xF2, 0x11, 0x18, 0x27);
-    private static readonly Brush BadgeTextBrush = FrozenBrush(0xFF, 0xF1, 0xF5, 0xF9);
-    private static readonly Brush MagnifierBackgroundBrush = FrozenBrush(0xF5, 0x11, 0x18, 0x27);
-    private static readonly Brush MagnifierHintBrush = FrozenBrush(0xFF, 0x94, 0xA3, 0xB8);
-    private static readonly Brush MagnifierFeedbackBrush = FrozenBrush(0xFF, 0x30, 0xD1, 0x58);
-    private static readonly Brush MagnifierErrorBrush = FrozenBrush(0xFF, 0xFF, 0x45, 0x3A);
-    private static readonly Brush GuideMonitorBrush = FrozenBrush(0xFF, 0xFF, 0xD6, 0x0A);
-    private static readonly Brush GuideWindowBrush = FrozenBrush(0xFF, 0x00, 0xE5, 0xFF);
+    private static readonly Brush BadgeBackgroundBrush = FrozenBrush(0xF2, 0x20, 0x20, 0x20);
+    private static readonly Brush BadgeTextBrush = FrozenBrush(0xFF, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush MagnifierBackgroundBrush = FrozenBrush(0xF5, 0x20, 0x20, 0x20);
+    private static readonly Brush MagnifierHintBrush = FrozenBrush(0xFF, 0xC5, 0xC5, 0xC5);
+    private static readonly Brush MagnifierFeedbackBrush = FrozenBrush(0xFF, 0x6C, 0xCB, 0x5F);
+    private static readonly Brush MagnifierErrorBrush = FrozenBrush(0xFF, 0xFF, 0x99, 0xA4);
+    private static readonly Brush GuideMonitorBrush = FrozenBrush(0xFF, 0xFC, 0xE1, 0x00);
+    private static readonly Brush GuideWindowBrush = FrozenBrush(0xFF, 0x4C, 0xC2, 0xFF);
     private static readonly ConcurrentDictionary<RgbColor, SolidColorBrush> MagnifierBrushCache = new();
     private static Typeface BadgeTypeface => AppTheme.CreateTypeface(FontWeights.Normal);
     private static Typeface InputTypeface => AppTheme.CreateTypeface(FontWeights.SemiBold);
@@ -1542,8 +1543,8 @@ internal sealed class OverlayWindow : Window
             FontWeight = FontWeights.SemiBold,
             Foreground = colorBrush,
             CaretBrush = Brushes.White,
-            SelectionBrush = AppTheme.AccentBrush,
-            Background = FrozenBrush(0x66, 0x00, 0x00, 0x00),
+            SelectionBrush = FrozenBrush(0x66, 0x4C, 0xC2, 0xFF),
+            Background = FrozenBrush(0xCC, 0x20, 0x20, 0x20),
             BorderBrush = colorBrush,
             BorderThickness = new Thickness(1.5),
             MinWidth = 110,
@@ -1551,11 +1552,11 @@ internal sealed class OverlayWindow : Window
             AcceptsTab = false,
             VerticalContentAlignment = VerticalAlignment.Top,
         };
-        AppTheme.StyleTextBox(textBox, multiline: false);
+        AppTheme.StyleDarkTextBox(textBox, multiline: false);
         textBox.Foreground = colorBrush;
         textBox.CaretBrush = Brushes.White;
-        textBox.SelectionBrush = AppTheme.AccentBrush;
-        textBox.Background = FrozenBrush(0x66, 0x00, 0x00, 0x00);
+        textBox.SelectionBrush = FrozenBrush(0x66, 0x4C, 0xC2, 0xFF);
+        textBox.Background = FrozenBrush(0xCC, 0x20, 0x20, 0x20);
         textBox.BorderBrush = colorBrush;
         textBox.BorderThickness = new Thickness(1.5);
         textBox.Padding = new Thickness(6, 2, 6, 2);
@@ -1920,7 +1921,7 @@ internal sealed class OverlayWindow : Window
         double pixelsPerDip = GetPixelsPerDip();
 
         var panelRect = new Rect(placement.LeftDip, placement.TopDip, MagnifierMetrics.PanelWidthDip, MagnifierMetrics.PanelHeightDip);
-        var panelPen = new Pen(FrozenBrush(0x66, 0xFF, 0xFF, 0xFF), 1.0);
+        var panelPen = new Pen(FrozenBrush(0xFF, 0x3A, 0x3A, 0x3A), 1.0);
         panelPen.Freeze();
         dc.DrawRoundedRectangle(MagnifierBackgroundBrush, panelPen, panelRect, 10, 10);
 
@@ -2154,7 +2155,7 @@ internal sealed class OverlayWindow : Window
             y = Math.Clamp(topLeft.Y + 4, margin, maxY);
         }
 
-        var borderPen = new Pen(FrozenBrush(0x40, 0xFF, 0xFF, 0xFF), 1.0);
+        var borderPen = new Pen(FrozenBrush(0xFF, 0x3A, 0x3A, 0x3A), 1.0);
         borderPen.Freeze();
         dc.DrawRoundedRectangle(BadgeBackgroundBrush, borderPen, new Rect(x, y, boxW, boxH), 6, 6);
         dc.DrawText(formatted, new Point(x + padX, y + padY));

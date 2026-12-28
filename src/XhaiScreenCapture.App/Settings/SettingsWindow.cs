@@ -29,13 +29,17 @@ internal sealed record SettingsApplyResult(bool Success, string Message, string?
 }
 
 /// <summary>
-/// 普通 WPF 设置窗口（v0.4 主题化，非覆盖层，简体中文，可键盘操作）：
-/// 分组卡片：截图与热键 / 保存 / 功能开关 / 界面与外观 / 关于。
+/// 普通 WPF 设置窗口（v0.7 方案 A：900×600 DIP 固定尺寸，左侧 198 DIP 导航 + 右侧内容页 + 底部固定取消/保存）：
+/// 5 个分类（截图与热键 / 保存 / 功能开关 / 界面与外观 / 关于），切换分类保留所有未保存输入；
 /// 热键区实时探测占用并显示醒目警告、禁止保存被占用热键；界面字体下拉支持输入筛选与预览；
-/// 工具栏文字标签开关；保存即应用（重注册热键、自启、界面字体、写盘），失败保持窗口并提示。
+/// 功能开关使用 Win11 胶囊 ToggleSwitch；保存统一应用（重注册热键、自启、界面字体、写盘），失败保持窗口并提示。
 /// </summary>
 internal sealed class SettingsWindow : Window
 {
+    private const double WindowWidthDip = 900;
+    private const double WindowHeightDip = 600;
+    private const double NavWidthDip = 198;
+
     private enum StatusTone
     {
         Muted,
@@ -44,11 +48,60 @@ internal sealed class SettingsWindow : Window
         Danger,
     }
 
+    private enum SettingsPage
+    {
+        Hotkey,
+        Save,
+        Switches,
+        Appearance,
+        About,
+    }
+
+    private static readonly (string NavName, string Title, string Subtitle, string IconPath)[] PageMeta =
+    {
+        (
+            "设置分类 截图与热键",
+            "截图与热键",
+            "点击“保存”后立即生效并写入 settings.json；点击“取消”或关闭窗口不修改任何设置。",
+            "M2.5 5 V2.8 H4.7 M9.8 2.8 H12 V5 M12 9.2 V11.4 H9.8 M4.7 11.4 H2.5 V9.2 M4.2 7.1 H10.3 M7.2 4.4 V9.8"
+        ),
+        (
+            "设置分类 保存",
+            "保存",
+            "保存目录用于截图 / 长截图 / 贴图的另存为对话框；留空使用 Windows“图片”默认目录。",
+            "M2.2 4.4 A1 1 0 0 1 3.2 3.4 H5.6 L6.8 4.8 H10.8 A1 1 0 0 1 11.8 5.8 V10.8 A1 1 0 0 1 10.8 11.8 H3.2 A1 1 0 0 1 2.2 10.8 Z"
+        ),
+        (
+            "设置分类 功能开关",
+            "功能开关",
+            "控制开机启动、放大镜、选区边缘/窗口吸附与吸附阈值。",
+            "M2.5 4 H5 M7 4 H11.5 M2.5 8 H7.5 M9.5 8 H11.5 M4 2 V6 M8 6 V10"
+        ),
+        (
+            "设置分类 界面与外观",
+            "界面与外观",
+            "选择界面字体（默认等线），以及截图工具栏是否显示文字标签。",
+            "M3 12 L6 2.8 H8.2 L11.2 12 M4.3 8.8 H9.9 M8.6 12 H11.2"
+        ),
+        (
+            "设置分类 关于",
+            "关于",
+            "版本、功能简介与项目代号。",
+            "M7 1.7 A5.3 5.3 0 1 1 6.99 1.7 Z M7 6.2 V10 M7 4.2 V4.4"
+        ),
+    };
+
     private readonly Func<AppSettings, bool, SettingsApplyResult> _apply;
     private readonly string _defaultDirectory = CaptureNaming.GetDefaultDirectory();
     private readonly HotkeyGesture _initialHotkeyGesture;
     private readonly bool _initialHotkeyRegistered;
     private readonly IReadOnlyList<UiFontEntry> _installedFonts;
+
+    private readonly Border _backdropRoot;
+    private readonly TextBlock _pageTitle;
+    private readonly TextBlock _pageSubtitle;
+    private readonly Button[] _navButtons;
+    private readonly UIElement[] _pageViews;
 
     private readonly TextBox _hotkeyBox;
     private readonly Button _recordButton;
@@ -96,13 +149,14 @@ internal sealed class SettingsWindow : Window
         _installedFonts = UiFontCatalog.Installed;
 
         Title = AppBrand.WindowTitle("设置");
-        Width = 720;
-        SizeToContent = SizeToContent.Height;
-        MaxHeight = Math.Max(480, SystemParameters.WorkArea.Height - 32);
+        Width = WindowWidthDip;
+        Height = WindowHeightDip;
+        SizeToContent = SizeToContent.Manual;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ShowInTaskbar = true;
-        Background = AppTheme.WindowBackgroundBrush;
+        MaxWidth = SystemParameters.PrimaryScreenWidth;
+        MaxHeight = SystemParameters.PrimaryScreenHeight;
         FontFamily = AppTheme.FontFamily;
         FontSize = 13;
         Foreground = AppTheme.TextBrush;
@@ -134,7 +188,7 @@ internal sealed class SettingsWindow : Window
 
         _hotkeyStatus = AppTheme.CreateText(string.Empty, 12.5, AppTheme.MutedBrush);
         _hotkeyStatus.LineHeight = 18;
-        _hotkeyStatus.Margin = new Thickness(0, 6, 0, 0);
+        _hotkeyStatus.Margin = new Thickness(0, 8, 0, 0);
 
         _hotkeyWarningIcon = AppTheme.CreateIcon("M9 2.8 L15.8 14.2 H2.2 Z M9 7.2 V10.4 M9 12.2 V12.4", 18, AppTheme.DangerBrush, 1.8);
         _hotkeyWarningIcon.VerticalAlignment = VerticalAlignment.Top;
@@ -157,7 +211,7 @@ internal sealed class SettingsWindow : Window
             Background = AppTheme.DangerSoftBrush,
             BorderBrush = AppTheme.DangerBorderBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(4),
             Padding = new Thickness(11, 8, 11, 8),
             Margin = new Thickness(0, 10, 0, 0),
             Child = bannerContent,
@@ -172,11 +226,11 @@ internal sealed class SettingsWindow : Window
         _saveDirBox.Text = current.SaveDirectory ?? string.Empty;
         _saveDirBox.TextChanged += (_, _) => UpdateSaveDirectoryInfo();
         _saveDirInfo = AppTheme.CreateText(string.Empty, 12, AppTheme.MutedBrush);
-        _saveDirInfo.LineHeight = 18;
-        _saveDirInfo.Margin = new Thickness(0, 8, 0, 0);
+        _saveDirInfo.LineHeight = 19;
+        _saveDirInfo.Margin = new Thickness(0, 12, 0, 0);
         UpdateSaveDirectoryInfo();
 
-        // ---- 功能开关 ----
+        // ---- 功能开关（Win11 胶囊 ToggleSwitch） ----
         _autostartBox = CreateCheckBox("开机自启（静默常驻托盘）", autostartEnabledActual, "开机自启");
         _magnifierBox = CreateCheckBox("显示放大镜（取色仍可按 C 使用）", current.Magnifier, "启用放大镜");
         _snapBox = CreateCheckBox("边缘与窗口吸附（拖拽/调整选区时；按住 Alt 临时禁用）", current.Snap, "启用边缘吸附");
@@ -226,9 +280,9 @@ internal sealed class SettingsWindow : Window
             Background = AppTheme.SurfaceMutedBrush,
             BorderBrush = AppTheme.BorderBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(4),
             Padding = new Thickness(12, 10, 12, 10),
-            Margin = new Thickness(0, 8, 0, 0),
+            Margin = new Thickness(0, 10, 0, 0),
             Child = _fontPreviewText,
             SnapsToDevicePixels = true,
         };
@@ -237,7 +291,7 @@ internal sealed class SettingsWindow : Window
         {
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent,
-            MaxHeight = 270,
+            MaxHeight = 250,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             FocusVisualStyle = null,
         };
@@ -259,23 +313,24 @@ internal sealed class SettingsWindow : Window
         {
             Width = 330,
             Background = AppTheme.SurfaceBrush,
-            BorderBrush = AppTheme.BorderBrush,
+            BorderBrush = AppTheme.BorderStrongBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(4),
-            Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Direction = 270, Opacity = 0.16, Color = Colors.Black },
+            Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Direction = 270, Opacity = 0.18, Color = Colors.Black },
             Child = _fontList,
         };
 
-        // ---- 底部 ----
+        // ---- 底部固定操作区 ----
         _errorText = new TextBlock
         {
             FontFamily = AppTheme.FontFamily,
             Foreground = AppTheme.DangerBrush,
             FontWeight = FontWeights.Medium,
+            FontSize = 12.5,
             TextWrapping = TextWrapping.Wrap,
             LineHeight = 19,
-            Margin = new Thickness(2, 0, 2, 10),
+            Margin = new Thickness(0, 0, 0, 6),
             Visibility = Visibility.Collapsed,
         };
         AutomationProperties.SetName(_errorText, "设置错误信息");
@@ -291,7 +346,30 @@ internal sealed class SettingsWindow : Window
         AutomationProperties.SetName(_cancelButton, "取消设置");
         _cancelButton.Click += (_, _) => Close();
 
-        Content = BuildLayout(current, autostartEnabledActual);
+        _navButtons = new Button[PageMeta.Length];
+        _pageViews = new UIElement[PageMeta.Length];
+        _pageTitle = new TextBlock
+        {
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 24,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = AppTheme.TextBrush,
+        };
+        _pageSubtitle = new TextBlock
+        {
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            Foreground = AppTheme.MutedBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 19,
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+
+        Grid layout = BuildLayout(current);
+        _backdropRoot = new Border { Child = layout };
+        Content = _backdropRoot;
+        Win11Window.Prepare(this, _backdropRoot, mica: true, resizeBorderThickness: 0);
+        Icon = AppIcon.Get(32);
 
         _hotkeyBox.TextChanged += (_, _) =>
         {
@@ -304,6 +382,7 @@ internal sealed class SettingsWindow : Window
         PreviewKeyDown += OnWindowPreviewKeyDown;
         Loaded += (_, _) =>
         {
+            SelectPage(SettingsPage.Hotkey, focusPrimary: false);
             _hotkeyBox.Focus();
             _hotkeyBox.CaretIndex = _hotkeyBox.Text.Length;
         };
@@ -319,71 +398,220 @@ internal sealed class SettingsWindow : Window
         ValidateHotkey();
     }
 
-    // ------------------------------------------------------------------ 布局
+    // ------------------------------------------------------------------ 布局（方案 A）
 
-    private UIElement BuildLayout(AppSettings current, bool autostartEnabledActual)
+    private Grid BuildLayout(AppSettings current)
     {
-        var root = new StackPanel { Margin = new Thickness(24, 20, 24, 18) };
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Win11Window.TitleBarHeight) });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        // 顶部标题区
-        var header = new Grid { Margin = new Thickness(0, 0, 0, 18) };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid titleBar = Win11Window.CreateTitleBar(this, Title, "关闭设置窗口");
+        Grid.SetRow(titleBar, 0);
+        root.Children.Add(titleBar);
 
-        var logo = new Border
+        var body = new Grid();
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(NavWidthDip) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        Grid nav = BuildNavigation(out StackPanel navItems);
+        navItems.Children.Add(CreateNavButton(0, PageMeta[0].NavName, PageMeta[0].IconPath));
+        navItems.Children.Add(CreateNavButton(1, PageMeta[1].NavName, PageMeta[1].IconPath));
+        navItems.Children.Add(CreateNavButton(2, PageMeta[2].NavName, PageMeta[2].IconPath));
+        navItems.Children.Add(CreateNavButton(3, PageMeta[3].NavName, PageMeta[3].IconPath));
+        navItems.Children.Add(CreateNavButton(4, PageMeta[4].NavName, PageMeta[4].IconPath));
+        var navBorder = new Border
         {
-            Width = 44,
-            Height = 44,
-            CornerRadius = new CornerRadius(12),
-            Background = new LinearGradientBrush(Color.FromRgb(0x3B, 0x82, 0xF6), Color.FromRgb(0x1D, 0x4E, 0xD8), new Point(0, 0), new Point(1, 1)),
-            Child = new Viewbox
-            {
-                Width = 24,
-                Height = 24,
-                Child = AppTheme.CreateIcon("M5.5 3.5 H8.5 M11.5 3.5 H14.5 V6.5 M14.5 11.5 V14.5 H11.5 M8.5 14.5 H5.5 V11.5 M5.5 9 H14.5 M9 6.5 V11.5 M7 9 H11", 18, Brushes.White, 1.9),
-            },
-            VerticalAlignment = VerticalAlignment.Center,
+            Background = AppTheme.FrozenBrush(0x66, 0xFF, 0xFF, 0xFF),
+            BorderBrush = AppTheme.BorderBrush,
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Child = nav,
         };
-        Grid.SetColumn(logo, 0);
-        header.Children.Add(logo);
+        Grid.SetColumn(navBorder, 0);
+        body.Children.Add(navBorder);
 
-        var titleStack = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        titleStack.Children.Add(new TextBlock
+        // 右侧：固定标题 + 可滚动页面 + 固定底部操作栏
+        var right = new Grid();
+        right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var header = new StackPanel { Margin = new Thickness(28, 20, 28, 12) };
+        header.Children.Add(_pageTitle);
+        header.Children.Add(_pageSubtitle);
+        Grid.SetRow(header, 0);
+        right.Children.Add(header);
+
+        var pageHost = new Grid { Margin = new Thickness(0) };
+        _pageViews[0] = CreatePageScroll(BuildHotkeyPage(current));
+        _pageViews[1] = CreatePageScroll(BuildSavePage());
+        _pageViews[2] = CreatePageScroll(BuildSwitchesPage());
+        _pageViews[3] = CreatePageScroll(BuildAppearancePage());
+        _pageViews[4] = CreatePageScroll(BuildAboutPage());
+        for (int i = 0; i < _pageViews.Length; i++)
         {
-            Text = AppBrand.WindowTitle("设置"),
+            _pageViews[i].Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
+            pageHost.Children.Add(_pageViews[i]);
+        }
+
+        Grid.SetRow(pageHost, 1);
+        right.Children.Add(pageHost);
+
+        var footerBorder = new Border
+        {
+            Background = Brushes.Transparent,
+            BorderBrush = AppTheme.BorderBrush,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(28, 10, 26, 14),
+        };
+        var footer = new StackPanel();
+        footer.Children.Add(_errorText);
+        var footerRow = new Grid();
+        footerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var footerHint = new TextBlock
+        {
+            Text = "修改后点「保存」统一生效；切换左侧栏目不会丢失未保存的修改。",
             FontFamily = AppTheme.FontFamily,
-            FontSize = 22,
+            FontSize = 11.5,
+            Foreground = AppTheme.MutedBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 12, 0),
+            LineHeight = 17,
+        };
+        Grid.SetColumn(footerHint, 0);
+        footerRow.Children.Add(footerHint);
+        var buttonRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttonRow.Children.Add(_cancelButton);
+        buttonRow.Children.Add(_saveButton);
+        Grid.SetColumn(buttonRow, 1);
+        footerRow.Children.Add(buttonRow);
+        footer.Children.Add(footerRow);
+        footerBorder.Child = footer;
+        Grid.SetRow(footerBorder, 2);
+        right.Children.Add(footerBorder);
+
+        Grid.SetColumn(right, 1);
+        body.Children.Add(right);
+        Grid.SetRow(body, 1);
+        root.Children.Add(body);
+
+        return root;
+    }
+
+    private Button CreateNavButton(int index, string automationName, string iconPath)
+    {
+        Button button = AppTheme.CreateNavigationButton(PageMeta[index].Title, iconPath, automationName);
+        button.Click += (_, _) =>
+        {
+            if (_recording)
+            {
+                StopRecording(restoreOriginal: false);
+            }
+
+            SelectPage((SettingsPage)index, focusPrimary: false);
+        };
+        _navButtons[index] = button;
+        return button;
+    }
+
+    private Grid BuildNavigation(out StackPanel navItems)
+    {
+        var nav = new Grid();
+        nav.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        nav.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        nav.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 4, 10, 16) };
+        Image? iconImage = AppIcon.CreateImage(30);
+        if (iconImage is not null)
+        {
+            iconImage.Margin = new Thickness(0, 0, 10, 0);
+            iconImage.VerticalAlignment = VerticalAlignment.Center;
+            brand.Children.Add(iconImage);
+        }
+        else
+        {
+            var logo = new Border
+            {
+                Width = 30,
+                Height = 30,
+                CornerRadius = new CornerRadius(7),
+                Background = new LinearGradientBrush(Color.FromRgb(0x0B, 0x3E, 0x8C), Color.FromRgb(0x1E, 0x9F, 0xD8), new Point(0, 0), new Point(1, 1)),
+                Margin = new Thickness(0, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = AppTheme.CreateIcon("M4 6 V4 H6 M10 4 H12 V6 M12 10 V12 H10 M6 12 H4 V10 M6 8 H10", 16, Brushes.White, 1.6),
+            };
+            brand.Children.Add(logo);
+        }
+
+        brand.Children.Add(new TextBlock
+        {
+            Text = AppBrand.Name,
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 14.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = AppTheme.TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
         });
-        titleStack.Children.Add(new TextBlock
-        {
-            Text = "点击“保存”后立即生效并写入 settings.json；点击“取消”或关闭窗口不修改任何设置。",
-            FontFamily = AppTheme.FontFamily,
-            FontSize = 12.5,
-            Foreground = AppTheme.MutedBrush,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 4, 0, 0),
-        });
-        Grid.SetColumn(titleStack, 1);
-        header.Children.Add(titleStack);
-        root.Children.Add(header);
+        Grid.SetRow(brand, 0);
+        nav.Children.Add(brand);
 
-        // 1) 截图与热键
+        navItems = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
+        Grid.SetRow(navItems, 1);
+        nav.Children.Add(navItems);
+
+        string version = GetVersion();
+        var versionText = new TextBlock
+        {
+            Text = $"{AppBrand.Name} v{version}",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 11.5,
+            Foreground = AppTheme.MutedBrush,
+            Margin = new Thickness(18, 0, 10, 16),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        AutomationProperties.SetName(versionText, $"版本 {version}");
+        Grid.SetRow(versionText, 2);
+        nav.Children.Add(versionText);
+
+        return nav;
+    }
+
+    private static ScrollViewer CreatePageScroll(UIElement content) => new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        Focusable = false,
+        Padding = new Thickness(28, 0, 28, 12),
+        Content = content,
+    };
+
+    private UIElement BuildHotkeyPage(AppSettings current)
+    {
         var hotkeyRow = new WrapPanel { Orientation = Orientation.Horizontal };
         _hotkeyBox.Margin = new Thickness(0, 0, 8, 0);
         hotkeyRow.Children.Add(_hotkeyBox);
         hotkeyRow.Children.Add(_recordButton);
-        var hotkeyStack = new StackPanel();
-        hotkeyStack.Children.Add(hotkeyRow);
-        hotkeyStack.Children.Add(_hotkeyWarningBorder);
-        hotkeyStack.Children.Add(_hotkeyStatus);
-        hotkeyStack.Children.Add(CreateHint(
-            $"当前生效热键：{current.Hotkey}（{(_initialHotkeyRegistered ? "已成功注册" : "当前未注册")}）。输入或录制新热键时会立即检测占用；被占用或格式无效时红色提醒并禁止保存，原热键保持不变。保存时若注册失败也会回滚并提示。",
-            marginTop: 8));
-        root.Children.Add(AppTheme.CreateCard(BuildSection("截图与热键", null, hotkeyStack)));
 
-        // 2) 保存
+        var stack = new StackPanel();
+        stack.Children.Add(CreateFieldLabel("当前热键"));
+        stack.Children.Add(hotkeyRow);
+        stack.Children.Add(_hotkeyWarningBorder);
+        stack.Children.Add(_hotkeyStatus);
+        stack.Children.Add(CreateHint(
+            $"当前生效热键：{current.Hotkey}（{(_initialHotkeyRegistered ? "已成功注册" : "当前未注册")}）。输入或录制新热键时会立即检测占用；被占用或格式无效时红色提醒并禁止保存，原热键保持不变。保存时若注册失败也会回滚并提示。",
+            marginTop: 10));
+        stack.Children.Add(CreateHint("支持 Ctrl / Alt / Shift / Win 与主键组成，例如 Alt+A、Ctrl+Shift+F9；录制时按 Esc 取消。", marginTop: 2));
+
+        var card = AppTheme.CreateCard(stack, padding: 20, marginBottom: 0);
+        return card;
+    }
+
+    private UIElement BuildSavePage()
+    {
         var dirGrid = new Grid();
         dirGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         dirGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -398,17 +626,28 @@ internal sealed class SettingsWindow : Window
 
         Grid.SetColumn(dirButtons, 1);
         dirGrid.Children.Add(dirButtons);
-        var saveStack = new StackPanel();
-        saveStack.Children.Add(dirGrid);
-        saveStack.Children.Add(_saveDirInfo);
-        root.Children.Add(AppTheme.CreateCard(BuildSection("保存", "保存目录用于截图 / 长截图 / 贴图的另存为对话框。", saveStack)));
+        var stack = new StackPanel();
+        stack.Children.Add(CreateFieldLabel("保存目录"));
+        stack.Children.Add(dirGrid);
+        stack.Children.Add(_saveDirInfo);
+        stack.Children.Add(CreateHint("更改… 选择文件夹；恢复默认清空自定义目录。保存后立即用于后续截图、长截图与贴图另存为。", marginTop: 8));
 
-        // 3) 功能开关
-        var thresholdRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        return AppTheme.CreateCard(stack, padding: 20, marginBottom: 0);
+    }
+
+    private UIElement BuildSwitchesPage()
+    {
+        var stack = new StackPanel();
+        stack.Children.Add(CreateSwitchRow(_autostartBox, "写入当前用户启动项（HKCU\\…\\Run\\XhaiScreenCapture），登录后带 --autostart 静默常驻托盘；关闭时仅删除本应用的值。"));
+        stack.Children.Add(CreateSwitchRow(_magnifierBox, "关闭后截图时不显示放大镜面板；按 C 仍可复制光标像素色值。"));
+        stack.Children.Add(CreateSwitchRow(_snapBox, "拖拽/调整选区时自动吸附屏幕边缘与窗口边缘；按住 Alt 可临时禁用吸附。"));
+
+        var thresholdRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(52, 2, 0, 0) };
         thresholdRow.Children.Add(new TextBlock
         {
             Text = "吸附阈值（物理像素，1–32）：",
             FontFamily = AppTheme.FontFamily,
+            FontSize = 13,
             Foreground = AppTheme.TextBrush,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 8, 0),
@@ -423,98 +662,139 @@ internal sealed class SettingsWindow : Window
             Margin = new Thickness(8, 0, 0, 0),
             FontSize = 12,
         });
-        var switches = new StackPanel();
-        switches.Children.Add(_autostartBox);
-        switches.Children.Add(CreateHint("写入当前用户启动项（HKCU\\…\\Run\\XhaiScreenCapture），登录后带 --autostart 静默常驻托盘；关闭时仅删除本应用的值。", marginTop: 0, marginBottom: 8, small: true));
-        switches.Children.Add(_magnifierBox);
-        switches.Children.Add(_snapBox);
-        switches.Children.Add(thresholdRow);
-        root.Children.Add(AppTheme.CreateCard(BuildSection("功能开关", null, switches)));
+        stack.Children.Add(thresholdRow);
+        stack.Children.Add(CreateHint("吸附阈值越大越容易吸附；仅在开启“边缘与窗口吸附”时可编辑。", marginTop: 8));
 
-        // 4) 界面与外观
+        return AppTheme.CreateCard(stack, padding: 20, marginBottom: 0);
+    }
+
+    private UIElement BuildAppearancePage()
+    {
         var fontRow = new WrapPanel { Orientation = Orientation.Horizontal };
         _fontBox.Margin = new Thickness(0, 0, 6, 0);
         _fontDropButton.Margin = new Thickness(0, 0, 8, 0);
         fontRow.Children.Add(_fontBox);
         fontRow.Children.Add(_fontDropButton);
-        Button resetFontButton = AppTheme.CreateButton("恢复默认（幼圆）", AppButtonKind.Secondary, 138, 34);
-        AutomationProperties.SetName(resetFontButton, "恢复默认（幼圆）");
+        Button resetFontButton = AppTheme.CreateButton($"恢复默认（{AppBrand.DefaultUiFont}）", AppButtonKind.Secondary, 138, 34);
+        AutomationProperties.SetName(resetFontButton, $"恢复默认（{AppBrand.DefaultUiFont}）");
         AppTheme.SetToolTip(resetFontButton, $"恢复默认界面字体：{AppBrand.DefaultUiFont}");
         resetFontButton.Click += (_, _) => ResetFontToDefault();
         fontRow.Children.Add(resetFontButton);
 
         var appearance = new StackPanel();
-        appearance.Children.Add(new TextBlock
-        {
-            Text = "界面字体",
-            FontFamily = AppTheme.FontFamily,
-            FontSize = 13,
-            FontWeight = FontWeights.Medium,
-            Foreground = AppTheme.TextBrush,
-            Margin = new Thickness(0, 0, 0, 6),
-        });
+        appearance.Children.Add(CreateFieldLabel("界面字体"));
         appearance.Children.Add(fontRow);
         appearance.Children.Add(_fontHint);
         appearance.Children.Add(_fontPreviewBorder);
+        appearance.Children.Add(CreateHint(
+            "界面字体应用于设置页、OCR 结果面板、长截图 HUD、工具栏文字/提示与消息框；托盘原生菜单跟随系统字体。默认等线，本机缺失时自动回退并提示。",
+            marginTop: 10));
         appearance.Children.Add(new Border
         {
             Height = 1,
             Background = AppTheme.BorderBrush,
-            Margin = new Thickness(0, 12, 0, 10),
+            Margin = new Thickness(0, 16, 0, 14),
         });
-        appearance.Children.Add(_toolbarLabelsBox);
-        appearance.Children.Add(CreateHint("默认关闭：工具栏仅显示图标，悬停显示名称与快捷键；打开后在图标旁同时显示文字标签，窄选区下自动换行。", marginTop: 0, small: true));
-        root.Children.Add(AppTheme.CreateCard(BuildSection("界面与外观", "界面字体应用于设置页、OCR 结果面板、长截图 HUD、工具栏文字/提示与消息框；托盘原生菜单跟随系统字体。", appearance)));
+        appearance.Children.Add(CreateSwitchRow(_toolbarLabelsBox, "默认关闭：工具栏仅显示图标，悬停显示名称与快捷键；打开后在图标旁同时显示文字标签，窄选区下自动换行。"));
 
-        // 5) 关于
-        string version = typeof(SettingsWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-            is [System.Reflection.AssemblyInformationalVersionAttribute info] && !string.IsNullOrWhiteSpace(info.InformationalVersion)
-            ? info.InformationalVersion.Split('+')[0]
-            : AppBrand.Version;
-        var about = new StackPanel();
-        about.Children.Add(new TextBlock
+        return AppTheme.CreateCard(appearance, padding: 20, marginBottom: 0);
+    }
+
+    private UIElement BuildAboutPage()
+    {
+        string version = GetVersion();
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        FrameworkElement iconElement;
+        Image? iconImage = AppIcon.CreateImage(64);
+        if (iconImage is not null)
+        {
+            iconImage.VerticalAlignment = VerticalAlignment.Top;
+            iconElement = iconImage;
+        }
+        else
+        {
+            iconElement = new Border
+            {
+                Width = 64,
+                Height = 64,
+                CornerRadius = new CornerRadius(14),
+                Background = new LinearGradientBrush(Color.FromRgb(0x0B, 0x3E, 0x8C), Color.FromRgb(0x1E, 0x9F, 0xD8), new Point(0, 0), new Point(1, 1)),
+                VerticalAlignment = VerticalAlignment.Top,
+                Child = AppTheme.CreateIcon("M5 7 V5 H7 M13 5 H15 V7 M15 13 V15 H13 M7 15 H5 V13 M7 10 H13 M10 7 V13", 24, Brushes.White, 2),
+            };
+        }
+
+        Grid.SetColumn(iconElement, 0);
+        grid.Children.Add(iconElement);
+
+        var stack = new StackPanel { Margin = new Thickness(18, 0, 0, 0) };
+        stack.Children.Add(new TextBlock
         {
             Text = $"{AppBrand.Name} v{version}",
             FontFamily = AppTheme.FontFamily,
             FontWeight = FontWeights.SemiBold,
-            FontSize = 14,
+            FontSize = 18,
             Foreground = AppTheme.TextBrush,
-            Margin = new Thickness(0, 0, 0, 4),
         });
-        about.Children.Add(CreateHint(
-            "Windows 桌面截图工具（C# WPF · .NET 10 · 仅 Windows）。默认热键 Alt+A；截图时按 C 复制光标像素色值（#RRGGBB）；长截图 L、贴图 P、提取文字 O。项目代号 xhai-screen-capture。",
-            marginTop: 0,
-            small: true));
-        root.Children.Add(AppTheme.CreateCard(BuildSection("关于", null, about)));
-
-        root.Children.Add(_errorText);
-
-        var buttonRow = new StackPanel
+        stack.Children.Add(new TextBlock
         {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 4, 0, 0),
-        };
-        buttonRow.Children.Add(_cancelButton);
-        buttonRow.Children.Add(_saveButton);
-        root.Children.Add(buttonRow);
+            Text = "Windows 桌面截图工具（C# WPF · .NET 10 · 仅 Windows）",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            Foreground = AppTheme.MutedBrush,
+            Margin = new Thickness(0, 6, 0, 0),
+        });
+        stack.Children.Add(CreateHint(
+            "功能简介：默认热键 Alt+A；截图时按 C 复制光标像素色值（#RRGGBB）；长截图 L、贴图 P、提取文字 O（Windows OCR）。",
+            marginTop: 16));
+        stack.Children.Add(CreateHint("项目代号：xhai-screen-capture", marginTop: 6, marginBottom: 0));
+        Grid.SetColumn(stack, 1);
+        grid.Children.Add(stack);
 
-        return new ScrollViewer
-        {
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Focusable = false,
-            Content = root,
-        };
+        var card = AppTheme.CreateCard(grid, padding: 22, marginBottom: 0);
+        AutomationProperties.SetName(card, "关于信息");
+        return card;
     }
 
-    private static StackPanel BuildSection(string title, string? subtitle, UIElement content)
+    private static TextBlock CreateFieldLabel(string text) => new()
     {
-        var stack = new StackPanel();
-        stack.Children.Add(AppTheme.CreateSectionHeader(title, subtitle));
-        stack.Children.Add(content);
+        Text = text,
+        FontFamily = AppTheme.FontFamily,
+        FontSize = 13,
+        FontWeight = FontWeights.Medium,
+        Foreground = AppTheme.TextBrush,
+        Margin = new Thickness(0, 0, 0, 7),
+    };
+
+    private static UIElement CreateSwitchRow(CheckBox box, string hint)
+    {
+        box.Margin = new Thickness(0, 0, 0, 0);
+        var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+        stack.Children.Add(box);
+        stack.Children.Add(CreateHint(hint, marginTop: 5, marginBottom: 0, small: true, indent: 52));
         return stack;
     }
+
+    private static StackPanel CreateHint(string text, double marginTop = 5, double marginBottom = 4, bool small = false, double indent = 0, double marginLeft = 0, double marginRight = 0) => new()
+    {
+        Margin = new Thickness(0, marginTop, 0, marginBottom),
+        Children =
+        {
+            new TextBlock
+            {
+                Text = text,
+                FontFamily = AppTheme.FontFamily,
+                Foreground = AppTheme.MutedBrush,
+                FontSize = small ? 12 : 12.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(indent + marginLeft, 0, marginRight, 0),
+                LineHeight = 18,
+            },
+        },
+    };
 
     private IEnumerable<UIElement> BuildDirectoryButtons()
     {
@@ -545,24 +825,58 @@ internal sealed class SettingsWindow : Window
         {
             Content = text,
             IsChecked = isChecked,
-            Margin = new Thickness(0, 3, 0, 7),
             VerticalContentAlignment = VerticalAlignment.Center,
         };
-        AppTheme.StyleCheckBox(box);
+        AppTheme.StyleToggleSwitch(box);
         AutomationProperties.SetName(box, automationName);
         return box;
     }
 
-    private static TextBlock CreateHint(string text, double marginTop = 5, double marginBottom = 4, bool small = false) => new()
+    private static string GetVersion() =>
+        typeof(SettingsWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            is [System.Reflection.AssemblyInformationalVersionAttribute info] && !string.IsNullOrWhiteSpace(info.InformationalVersion)
+            ? info.InformationalVersion.Split('+')[0]
+            : AppBrand.Version;
+
+    // ------------------------------------------------------------------ 分类切换
+
+    private void SelectPage(SettingsPage page, bool focusPrimary)
     {
-        Text = text,
-        FontFamily = AppTheme.FontFamily,
-        Foreground = AppTheme.MutedBrush,
-        FontSize = small ? 12 : 12.5,
-        TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(0, marginTop, 0, marginBottom),
-        LineHeight = 18,
-    };
+        if (page != SettingsPage.Appearance && _fontPopup.IsOpen)
+        {
+            _fontPopup.IsOpen = false;
+        }
+
+        int selected = (int)page;
+        for (int i = 0; i < _pageViews.Length; i++)
+        {
+            _pageViews[i].Visibility = i == selected ? Visibility.Visible : Visibility.Collapsed;
+            AppTheme.SetNavigationActive(_navButtons[i], i == selected);
+        }
+
+        _pageTitle.Text = PageMeta[selected].Title;
+        _pageSubtitle.Text = PageMeta[selected].Subtitle;
+        AutomationProperties.SetName(_pageTitle, $"页面标题 {PageMeta[selected].Title}");
+
+        if (focusPrimary)
+        {
+            switch (page)
+            {
+                case SettingsPage.Hotkey:
+                    _hotkeyBox.Focus();
+                    break;
+                case SettingsPage.Save:
+                    _saveDirBox.Focus();
+                    break;
+                case SettingsPage.Switches:
+                    _thresholdBox.Focus();
+                    break;
+                case SettingsPage.Appearance:
+                    _fontBox.Focus();
+                    break;
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ 热键状态 / 实时探测
 
@@ -851,7 +1165,6 @@ internal sealed class SettingsWindow : Window
             };
             _fontList.Items.Add(new ListBoxItem { Content = empty, IsHitTestVisible = false, Focusable = false, BorderThickness = new Thickness(0), Padding = new Thickness(0), Template = BuildFontItemTemplate() });
         }
-
     }
 
     private void SelectCurrentInFontList()
@@ -869,7 +1182,6 @@ internal sealed class SettingsWindow : Window
                 break;
             }
         }
-
     }
 
     private static bool MatchesFontFilter(UiFontEntry entry, string filter)
@@ -1026,7 +1338,7 @@ internal sealed class SettingsWindow : Window
         var template = new ControlTemplate(typeof(ListBoxItem));
         var border = new FrameworkElementFactory(typeof(Border)) { Name = "border" };
         border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
         border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
         border.SetValue(Border.MarginProperty, new Thickness(0, 1, 0, 1));
         border.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
@@ -1101,6 +1413,7 @@ internal sealed class SettingsWindow : Window
         if (!HotkeyGesture.TryParse(hotkeyText, out HotkeyGesture gesture, out string hotkeyError))
         {
             string message = $"热键无效：{hotkeyError} 未保存任何更改，原热键保持不变。";
+            SelectPage(SettingsPage.Hotkey, focusPrimary: false);
             SetHotkeyStatus(message, StatusTone.Danger);
             ShowHotkeyBanner($"热键无效：{hotkeyError}", danger: true);
             ShowError(message);
@@ -1112,6 +1425,7 @@ internal sealed class SettingsWindow : Window
         if (!_hotkeyAvailable)
         {
             string message = $"热键 {gesture.ToDisplayString()} 不可用（被占用），已禁止保存该热键；请更换其他热键。原热键保持不变，未保存任何更改。";
+            SelectPage(SettingsPage.Hotkey, focusPrimary: false);
             ShowError(message);
             _hotkeyBox.Focus();
             return;
@@ -1121,6 +1435,7 @@ internal sealed class SettingsWindow : Window
             threshold < AppSettings.MinSnapThresholdPx || threshold > AppSettings.MaxSnapThresholdPx)
         {
             string message = $"吸附阈值需为 {AppSettings.MinSnapThresholdPx}–{AppSettings.MaxSnapThresholdPx} 的整数（物理像素），未保存任何更改。";
+            SelectPage(SettingsPage.Switches, focusPrimary: false);
             ShowError(message);
             _thresholdBox.Focus();
             return;
@@ -1131,6 +1446,7 @@ internal sealed class SettingsWindow : Window
         if (!SettingsCodec.TryNormalizeUiFont(uiFontCandidate, out string uiFont))
         {
             string message = $"界面字体无效（为空、超过 {AppSettings.MaxUiFontLength} 个字符或包含控制字符），未保存任何更改。";
+            SelectPage(SettingsPage.Appearance, focusPrimary: false);
             ShowError(message);
             _fontBox.Focus();
             return;

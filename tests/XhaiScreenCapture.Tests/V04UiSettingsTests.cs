@@ -10,15 +10,15 @@ public class V04BrandAndSettingsTests
     public void Brand_And_Defaults_MatchV04Specification()
     {
         Assert.Equal("便捷截屏小工具", AppBrand.Name);
-        Assert.Equal("0.6.0", AppBrand.Version);
+        Assert.Equal("0.7.0", AppBrand.Version);
         Assert.Equal("xhai-screen-capture", AppBrand.ProjectName);
         Assert.Equal("设置 - 便捷截屏小工具", AppBrand.WindowTitle("设置"));
-        Assert.Equal("便捷截屏小工具 v0.6.0", AppBrand.AboutTitle);
-        Assert.Equal("幼圆", AppBrand.DefaultUiFont);
+        Assert.Equal("便捷截屏小工具 v0.7.0", AppBrand.AboutTitle);
+        Assert.Equal("等线", AppBrand.DefaultUiFont);
 
         AppSettings defaults = AppSettings.Default;
-        Assert.Equal("幼圆", defaults.UiFont);
-        Assert.Equal("幼圆", AppSettings.DefaultUiFont);
+        Assert.Equal("等线", defaults.UiFont);
+        Assert.Equal("等线", AppSettings.DefaultUiFont);
         Assert.False(defaults.ToolbarLabels);
     }
 
@@ -41,7 +41,7 @@ public class V04BrandAndSettingsTests
         Assert.Empty(result.Warnings);
         Assert.Equal("Ctrl+Shift+F9", result.Settings.Hotkey);
         Assert.Equal(12, result.Settings.SnapThresholdPx);
-        Assert.Equal("幼圆", result.Settings.UiFont);
+        Assert.Equal("等线", result.Settings.UiFont);
         Assert.False(result.Settings.ToolbarLabels);
     }
 
@@ -88,7 +88,7 @@ public class V04BrandAndSettingsTests
         string withExtra = json.Insert(1, " \"toolbarLabels\": true,");
         SettingsParseResult result = SettingsCodec.Parse(withExtra);
 
-        Assert.Equal("幼圆", result.Settings.UiFont);
+        Assert.Equal("等线", result.Settings.UiFont);
         Assert.True(result.Settings.ToolbarLabels);
         Assert.Contains(result.Warnings, w => w.Contains("uiFont", StringComparison.Ordinal));
     }
@@ -98,11 +98,11 @@ public class V04BrandAndSettingsTests
     {
         string tooLong = new string('字', AppSettings.MaxUiFontLength + 1);
         SettingsParseResult longResult = SettingsCodec.Parse($$"""{ "uiFont": "{{tooLong}}" }""");
-        Assert.Equal("幼圆", longResult.Settings.UiFont);
+        Assert.Equal("等线", longResult.Settings.UiFont);
         Assert.Contains(longResult.Warnings, w => w.Contains("uiFont", StringComparison.Ordinal));
 
         SettingsParseResult controlResult = SettingsCodec.Parse("""{ "uiFont": "楷\u0001体" }""");
-        Assert.Equal("幼圆", controlResult.Settings.UiFont);
+        Assert.Equal("等线", controlResult.Settings.UiFont);
         Assert.Contains(controlResult.Warnings, w => w.Contains("uiFont", StringComparison.Ordinal));
     }
 
@@ -123,7 +123,7 @@ public class V04BrandAndSettingsTests
     {
         string json = SettingsCodec.Serialize(new AppSettings { UiFont = invalid });
 
-        Assert.Contains("\"uiFont\": \"幼圆\"", json);
+        Assert.Contains("\"uiFont\": \"等线\"", json);
         Assert.Contains("\"toolbarLabels\": false", json);
     }
 
@@ -133,7 +133,7 @@ public class V04BrandAndSettingsTests
         string json = SettingsCodec.Serialize(AppSettings.Default);
 
         Assert.Contains("\"toolbarLabels\": false", json);
-        Assert.Contains("\"uiFont\": \"幼圆\"", json);
+        Assert.Contains("\"uiFont\": \"等线\"", json);
         Assert.Equal(AppSettings.Default, SettingsCodec.Parse(json).Settings);
     }
 }
@@ -170,15 +170,34 @@ public class UiFontResolverTests
     }
 
     [Fact]
-    public void Resolve_DefaultRequestAndNull_UseYouYuanRequest()
+    public void Resolve_DefaultRequestAndNull_UseDengXianRequest()
     {
         UiFontResolution nullResult = UiFontResolver.Resolve(null, new[] { YaHei });
         Assert.Equal(UiFontResolver.DefaultRequested, nullResult.Requested);
-        Assert.Equal("本机未安装「幼圆」，当前使用 微软雅黑", nullResult.Notice);
+        Assert.Equal("等线", nullResult.Requested);
+        Assert.Equal("本机未安装「等线」，当前使用 微软雅黑", nullResult.Notice);
 
         UiFontResolution blankResult = UiFontResolver.Resolve("   ", new[] { YaHei });
         Assert.Equal(UiFontResolver.DefaultRequested, blankResult.Requested);
         Assert.True(blankResult.IsFallback);
+    }
+
+    [Fact]
+    public void Resolve_DefaultDengXianInstalled_ResolvesWithoutFallback()
+    {
+        var catalog = new[] { YaHei, DengXian, Segoe };
+
+        UiFontResolution nullResult = UiFontResolver.Resolve(null, catalog);
+        Assert.Equal("等线", nullResult.Requested);
+        Assert.False(nullResult.IsFallback);
+        Assert.True(nullResult.RequestedInstalled);
+        Assert.Equal("DengXian", nullResult.EffectiveSource);
+        Assert.Equal("等线", nullResult.EffectiveDisplayName);
+        Assert.Null(nullResult.Notice);
+
+        UiFontResolution blankResult = UiFontResolver.Resolve("   ", catalog);
+        Assert.Equal("DengXian", blankResult.EffectiveSource);
+        Assert.False(blankResult.IsFallback);
     }
 
     [Theory]

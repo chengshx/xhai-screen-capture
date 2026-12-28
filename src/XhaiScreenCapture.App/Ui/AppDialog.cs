@@ -3,7 +3,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using XhaiScreenCapture.Core.Branding;
 
 namespace XhaiScreenCapture.App.Ui;
@@ -15,7 +14,9 @@ internal enum AppDialogKind
     Error,
 }
 
-/// <summary>统一主题的消息对话框（替代系统 MessageBox，使用当前界面字体与主题色）。</summary>
+/// <summary>
+/// v0.7 统一主题消息对话框（Win11 Fluent Mica 窗体 + 自定义标题栏，替代系统 MessageBox，使用当前界面字体与主题色）。
+/// </summary>
 internal static class AppDialog
 {
     public static void Show(string message, string? title = null, AppDialogKind kind = AppDialogKind.Info, Window? owner = null)
@@ -61,36 +62,31 @@ internal static class AppDialog
         var window = new Window
         {
             Title = title,
-            WindowStyle = WindowStyle.None,
-            AllowsTransparency = true,
-            Background = Brushes.Transparent,
-            ResizeMode = ResizeMode.NoResize,
+            Width = 460,
             SizeToContent = SizeToContent.Height,
-            Width = 450,
+            ResizeMode = ResizeMode.NoResize,
             ShowInTaskbar = false,
             Topmost = true,
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
             FontFamily = AppTheme.FontFamily,
+            FontSize = 13,
             Foreground = AppTheme.TextBrush,
             UseLayoutRounding = true,
             SnapsToDevicePixels = true,
         };
+        window.Icon = AppIcon.Get(32);
 
-        var outer = new Grid { Margin = new Thickness(20) };
-        var card = new Border
-        {
-            Background = AppTheme.SurfaceBrush,
-            BorderBrush = AppTheme.BorderBrush,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(24, 22, 24, 20),
-            Effect = new DropShadowEffect { BlurRadius = 26, ShadowDepth = 4, Direction = 270, Opacity = 0.18, Color = Colors.Black },
-        };
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Win11Window.TitleBarHeight) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var stack = new StackPanel();
-        var header = new Grid();
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid titleBar = Win11Window.CreateTitleBar(window, title, "关闭对话框");
+        Grid.SetRow(titleBar, 0);
+        layout.Children.Add(titleBar);
+
+        var content = new Grid { Margin = new Thickness(22, 8, 22, 18) };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var iconBadge = new Border
         {
@@ -98,8 +94,8 @@ internal static class AppDialog
             Height = 38,
             CornerRadius = new CornerRadius(19),
             Background = AppTheme.FrozenBrush(0xFF, softColor),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new System.Windows.Controls.Viewbox
+            VerticalAlignment = VerticalAlignment.Top,
+            Child = new Viewbox
             {
                 Width = 20,
                 Height = 20,
@@ -107,32 +103,18 @@ internal static class AppDialog
             },
         };
         Grid.SetColumn(iconBadge, 0);
-        header.Children.Add(iconBadge);
+        content.Children.Add(iconBadge);
 
-        var titleText = new TextBlock
-        {
-            Text = title,
-            FontFamily = AppTheme.FontFamily,
-            FontSize = 15.5,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = AppTheme.TextBrush,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(12, 0, 0, 0),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        Grid.SetColumn(titleText, 1);
-        header.Children.Add(titleText);
-        stack.Children.Add(header);
-
+        var stack = new StackPanel { Margin = new Thickness(14, 0, 0, 0) };
         var messageText = new TextBlock
         {
             Text = message,
             FontFamily = AppTheme.FontFamily,
             FontSize = 13.5,
-            Foreground = AppTheme.TextSecondaryBrush,
+            Foreground = AppTheme.TextBrush,
             TextWrapping = TextWrapping.Wrap,
             LineHeight = 22,
-            Margin = new Thickness(2, 16, 2, 0),
+            VerticalAlignment = VerticalAlignment.Top,
         };
         AutomationProperties.SetName(messageText, message);
         stack.Children.Add(messageText);
@@ -151,24 +133,20 @@ internal static class AppDialog
         buttonRow.Children.Add(okButton);
         stack.Children.Add(buttonRow);
 
-        card.Child = stack;
-        outer.Children.Add(card);
-        window.Content = outer;
+        Grid.SetColumn(stack, 1);
+        content.Children.Add(stack);
+        Grid.SetRow(content, 1);
+        layout.Children.Add(content);
 
-        card.MouseLeftButtonDown += (_, e) =>
+        var backdrop = new Border
         {
-            if (e.ButtonState == MouseButtonState.Pressed)
-            {
-                try
-                {
-                    window.DragMove();
-                }
-                catch
-                {
-                    // 忽略拖动失败。
-                }
-            }
+            BorderBrush = AppTheme.BorderBrush,
+            BorderThickness = new Thickness(1),
+            Child = layout,
         };
+        window.Content = backdrop;
+        Win11Window.Prepare(window, backdrop, mica: true, resizeBorderThickness: 0);
+
         window.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)

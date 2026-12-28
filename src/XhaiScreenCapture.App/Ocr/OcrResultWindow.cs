@@ -38,22 +38,22 @@ internal sealed class OcrResultWindow : Window
         _image = image;
 
         Title = AppBrand.WindowTitle("文字识别结果");
-        Width = 660;
-        Height = 500;
-        MinWidth = 500;
-        MinHeight = 360;
+        Width = 700;
+        Height = 520;
+        MinWidth = 560;
+        MinHeight = 400;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ShowInTaskbar = false;
         Topmost = true;
         ResizeMode = ResizeMode.CanResize;
-        Background = AppTheme.WindowBackgroundBrush;
         FontFamily = AppTheme.FontFamily;
         FontSize = 13;
         Foreground = AppTheme.TextBrush;
         UseLayoutRounding = true;
         SnapsToDevicePixels = true;
+        Icon = AppIcon.Get(32);
 
-        var root = new Grid { Margin = new Thickness(22, 20, 22, 18) };
+        var root = new Grid { Margin = new Thickness(22, 8, 22, 18) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -108,7 +108,7 @@ internal sealed class OcrResultWindow : Window
             Background = AppTheme.SurfaceBrush,
             BorderBrush = AppTheme.BorderBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(14, 12, 14, 14),
             SnapsToDevicePixels = true,
         };
@@ -155,7 +155,7 @@ internal sealed class OcrResultWindow : Window
             Background = AppTheme.SurfaceMutedBrush,
             BorderBrush = AppTheme.BorderBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(4),
             Padding = new Thickness(10, 7, 10, 7),
             Margin = new Thickness(0, 0, 0, 10),
             Child = statusPanel,
@@ -226,7 +226,24 @@ internal sealed class OcrResultWindow : Window
 
         Grid.SetRow(footer, 2);
         root.Children.Add(footer);
-        Content = root;
+
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Win11Window.TitleBarHeight) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid titleBar = Win11Window.CreateTitleBar(this, Title, "关闭 OCR 结果窗口");
+        Grid.SetRow(titleBar, 0);
+        layout.Children.Add(titleBar);
+        Grid.SetRow(root, 1);
+        layout.Children.Add(root);
+
+        var backdrop = new Border
+        {
+            BorderBrush = AppTheme.BorderBrush,
+            BorderThickness = new Thickness(1),
+            Child = layout,
+        };
+        Content = backdrop;
+        Win11Window.Prepare(this, backdrop, mica: true, resizeBorderThickness: 6);
 
         Loaded += async (_, _) => await RunRecognitionAsync();
         Closed += (_, _) => _closed = true;

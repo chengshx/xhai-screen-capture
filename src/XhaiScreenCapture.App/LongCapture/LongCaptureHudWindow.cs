@@ -34,18 +34,20 @@ internal sealed class LongCaptureHudWindow : Window
     public const double HudWidthDip = 700;
     public const double HudHeightDip = 108;
 
-    private static readonly Brush PanelBackground = AppTheme.FrozenBrush(0xF5, 0x11, 0x18, 0x27);
-    private static readonly Brush PanelBorder = AppTheme.FrozenBrush(0xFF, 0x33, 0x41, 0x55);
+    // v0.7 Win11 深色 Fluent 浮层：面板 #202020、按钮 #2B2B2B、细描边 #3A3A3A、强调色 #60CDFF。
+    private static readonly Brush PanelBackground = AppTheme.FrozenBrush(0xF5, 0x20, 0x20, 0x20);
+    private static readonly Brush PanelBorder = AppTheme.FrozenBrush(0xFF, 0x3A, 0x3A, 0x3A);
     private static readonly Brush TextBrush = AppTheme.OnDarkTextBrush;
     private static readonly Brush MutedBrush = AppTheme.OnDarkMutedBrush;
-    private static readonly Brush InfoBrush = AppTheme.FrozenBrush(0xFF, 0x7D, 0xD3, 0xFC);
-    private static readonly Brush WarnBrush = AppTheme.FrozenBrush(0xFF, 0xFB, 0xBF, 0x24);
-    private static readonly Brush ErrorBrush = AppTheme.FrozenBrush(0xFF, 0xF8, 0x71, 0x71);
-    private static readonly Brush AccentBrush = AppTheme.AccentBrush;
-    private static readonly Brush ButtonBackground = AppTheme.FrozenBrush(0x1F, 0xFF, 0xFF, 0xFF);
-    private static readonly Brush ButtonHover = AppTheme.FrozenBrush(0x33, 0xFF, 0xFF, 0xFF);
-    private static readonly Brush ButtonPressed = AppTheme.FrozenBrush(0x4D, 0xFF, 0xFF, 0xFF);
-    private static readonly Brush ButtonBorder = AppTheme.FrozenBrush(0x2E, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush InfoBrush = AppTheme.FrozenBrush(0xFF, 0x60, 0xCD, 0xFF);
+    private static readonly Brush WarnBrush = AppTheme.FrozenBrush(0xFF, 0xFC, 0xE1, 0x00);
+    private static readonly Brush ErrorBrush = AppTheme.FrozenBrush(0xFF, 0xFF, 0x99, 0xA4);
+    private static readonly Brush AccentBrush = AppTheme.FrozenBrush(0xFF, 0x60, 0xCD, 0xFF);
+    private static readonly Brush OnAccentBrush = AppTheme.FrozenBrush(0xFF, 0x00, 0x1A, 0x2B);
+    private static readonly Brush ButtonBackground = AppTheme.FrozenBrush(0xFF, 0x2B, 0x2B, 0x2B);
+    private static readonly Brush ButtonHover = AppTheme.FrozenBrush(0x1A, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush ButtonPressed = AppTheme.FrozenBrush(0x2E, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush ButtonBorder = AppTheme.FrozenBrush(0xFF, 0x3A, 0x3A, 0x3A);
     private static readonly ControlTemplate ButtonTemplate = BuildButtonTemplate();
 
     private readonly LongCaptureController _controller;
@@ -180,7 +182,7 @@ internal sealed class LongCaptureHudWindow : Window
             Background = PanelBackground,
             BorderBrush = PanelBorder,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(14, 11, 14, 11),
             Child = grid,
             Focusable = true,
@@ -224,7 +226,7 @@ internal sealed class LongCaptureHudWindow : Window
         _autoButton.Content = enabled ? "停止滚动" : "自动滚动";
         _autoButton.Background = enabled ? AccentBrush : ButtonBackground;
         _autoButton.BorderBrush = enabled ? AccentBrush : ButtonBorder;
-        _autoButton.Foreground = enabled ? Brushes.White : TextBrush;
+        _autoButton.Foreground = enabled ? OnAccentBrush : TextBrush;
     }
 
     public void FocusRoot()
@@ -331,7 +333,7 @@ internal sealed class LongCaptureHudWindow : Window
             FontSize = 12.5,
             FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
             Focusable = false,
-            Foreground = TextBrush,
+            Foreground = primary ? OnAccentBrush : TextBrush,
             Background = primary ? AccentBrush : ButtonBackground,
             BorderBrush = primary ? AccentBrush : ButtonBorder,
             BorderThickness = new Thickness(1),
@@ -347,12 +349,13 @@ internal sealed class LongCaptureHudWindow : Window
     private static ControlTemplate BuildButtonTemplate()
     {
         var template = new ControlTemplate(typeof(Button));
+        var root = new FrameworkElementFactory(typeof(Grid));
         var border = new FrameworkElementFactory(typeof(Border)) { Name = "border" };
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
         border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
         border.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
         border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
         border.SetValue(Border.SnapsToDevicePixelsProperty, true);
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
         presenter.SetBinding(ContentPresenter.ContentProperty, new Binding(nameof(ContentControl.Content)) { RelativeSource = RelativeSource.TemplatedParent });
@@ -360,16 +363,22 @@ internal sealed class LongCaptureHudWindow : Window
         presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
         presenter.SetValue(ContentPresenter.RecognizesAccessKeyProperty, false);
         border.AppendChild(presenter);
-        template.VisualTree = border;
+        root.AppendChild(border);
+        var overlay = new FrameworkElementFactory(typeof(Border)) { Name = "overlay" };
+        overlay.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        overlay.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+        overlay.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        root.AppendChild(overlay);
+        template.VisualTree = root;
 
         var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Border.BackgroundProperty, ButtonHover) { TargetName = "border" });
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, ButtonHover) { TargetName = "overlay" });
         template.Triggers.Add(hover);
         var pressed = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
-        pressed.Setters.Add(new Setter(Border.BackgroundProperty, ButtonPressed) { TargetName = "border" });
+        pressed.Setters.Add(new Setter(Border.BackgroundProperty, ButtonPressed) { TargetName = "overlay" });
         template.Triggers.Add(pressed);
         var disabled = new Trigger { Property = IsEnabledProperty, Value = false };
-        disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45) { TargetName = "border" });
+        disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.4) { TargetName = "border" });
         template.Triggers.Add(disabled);
         return template;
     }

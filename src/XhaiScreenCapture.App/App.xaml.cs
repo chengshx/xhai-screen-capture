@@ -69,7 +69,7 @@ public partial class XhaiApp : System.Windows.Application
             if (!_silentStartup)
             {
                 AppDialog.Show(
-                    $"{AppBrand.Name}已在运行。\n\n按热键开始截图，或右键任务栏托盘图标选择“截图 / 设置… / 退出”。",
+                    $"{AppBrand.Name}已在运行。\n\n按热键开始截图，或双击任务栏托盘图标打开设置，右键托盘图标选择“截图 / 设置… / 退出”。",
                     AppBrand.Name,
                     AppDialogKind.Info);
             }

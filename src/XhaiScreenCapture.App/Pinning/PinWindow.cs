@@ -11,6 +11,7 @@ using Microsoft.Win32;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.App.Output;
+using XhaiScreenCapture.App.Ui;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Pinning;
@@ -25,9 +26,10 @@ namespace XhaiScreenCapture.App.Pinning;
 /// </summary>
 internal sealed class PinWindow : Window
 {
-    private static readonly Brush NormalBorderBrush = FrozenBrush(0xFF, 0x0A, 0x84, 0xFF);
-    private static readonly Brush SuccessBorderBrush = FrozenBrush(0xFF, 0x30, 0xD1, 0x58);
-    private static readonly Brush ErrorBorderBrush = FrozenBrush(0xFF, 0xFF, 0x45, 0x3A);
+    // v0.7 Win11 深色 Fluent 浮层：强调色 #60CDFF、成功 #6CCB5F、错误 #FF99A4。
+    private static readonly Brush NormalBorderBrush = FrozenBrush(0xFF, 0x60, 0xCD, 0xFF);
+    private static readonly Brush SuccessBorderBrush = FrozenBrush(0xFF, 0x6C, 0xCB, 0x5F);
+    private static readonly Brush ErrorBorderBrush = FrozenBrush(0xFF, 0xFF, 0x99, 0xA4);
 
     private readonly int _id;
     private readonly BitmapSource _image;
@@ -84,10 +86,10 @@ internal sealed class PinWindow : Window
 
         _frameBorder = new Border
         {
-            Background = new SolidColorBrush(Color.FromRgb(0x11, 0x13, 0x18)),
+            Background = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20)),
             BorderBrush = NormalBorderBrush,
             BorderThickness = new Thickness(1.5),
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(6),
             ClipToBounds = true,
             Child = imageControl,
             Focusable = true,
@@ -141,20 +143,26 @@ internal sealed class PinWindow : Window
     private ContextMenu BuildContextMenu()
     {
         var menu = new ContextMenu();
+        AppTheme.ApplyDarkContextMenuStyle(menu);
 
         var copyItem = new MenuItem { Header = "复制图像" };
+        AppTheme.StyleDarkMenuItem(copyItem);
         AutomationProperties.SetName(copyItem, "复制图像");
         copyItem.Click += (_, _) => CopyImage();
         menu.Items.Add(copyItem);
 
         var saveItem = new MenuItem { Header = "另存为 PNG…" };
+        AppTheme.StyleDarkMenuItem(saveItem);
         AutomationProperties.SetName(saveItem, "另存为 PNG");
         saveItem.Click += (_, _) => SaveAsPng();
         menu.Items.Add(saveItem);
 
-        menu.Items.Add(new Separator());
+        var separator = new Separator();
+        AppTheme.StyleDarkSeparator(separator);
+        menu.Items.Add(separator);
 
         var closeItem = new MenuItem { Header = "关闭" };
+        AppTheme.StyleDarkMenuItem(closeItem);
         AutomationProperties.SetName(closeItem, "关闭贴图");
         closeItem.Click += (_, _) => Close();
         menu.Items.Add(closeItem);

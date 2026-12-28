@@ -16,10 +16,11 @@ public sealed record UiFontResolution(
 
 /// <summary>
 /// 界面字体解析纯逻辑（不依赖 WPF）：
-/// - 默认请求值为「幼圆」；匹配时同时认中文名「幼圆」与英文名「YouYuan」「SimYou」及其它已安装本地化名/族名（忽略大小写）；
+/// - 默认请求值为「等线」（v0.7 起；匹配时认中文名/英文族名及其它已安装本地化名/族名，忽略大小写）；
+/// - 保留对「幼圆 / YouYuan / SimYou」的兼容匹配（旧 settings.json 保存的幼圆仍按原逻辑解析与回退）；
 /// - 请求字体不存在时回退到安全默认（优先「微软雅黑 / Microsoft YaHei」，其次 Microsoft YaHei UI、Segoe UI、任意已安装字体），
-///   并给出「本机未安装「幼圆」，当前使用 微软雅黑」提示；
-/// - 空值按默认「幼圆」处理；以后安装幼圆/YouYuan 后目录出现对应字体即自动生效。
+///   并给出「本机未安装「{请求字体}」，当前使用 微软雅黑」提示；
+/// - 空值按默认「等线」处理；以后安装对应字体后目录出现即自动生效。
 /// </summary>
 public static class UiFontResolver
 {
@@ -75,7 +76,7 @@ public static class UiFontResolver
 
     private static UiFontEntry? FindInstalled(string wanted, IReadOnlyList<UiFontEntry> catalog)
     {
-        // 请求的是默认族别名（幼圆 / YouYuan / SimYou）时，任何以其中任一别名注册的已安装字体都算匹配。
+        // 请求的是旧默认族别名（幼圆 / YouYuan / SimYou）时，任何以其中任一别名注册的已安装字体都算匹配（兼容旧配置）。
         bool wantsDefaultFamily = IsDefaultFamilyName(wanted);
 
         foreach (UiFontEntry entry in catalog)

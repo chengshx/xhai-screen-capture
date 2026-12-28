@@ -6,7 +6,7 @@ using XhaiScreenCapture.Core.Branding;
 namespace XhaiScreenCapture.App.Tray;
 
 /// <summary>
-/// 基于 Shell_NotifyIcon 的托盘图标：左键双击截图，右键菜单“截图 / 退出”，并支持气泡提示。
+/// 基于 Shell_NotifyIcon 的托盘图标（v0.7）：左键双击打开设置窗口，右键菜单“截图 / 设置… / 退出”，并支持气泡提示。
 /// </summary>
 internal sealed class TrayIcon : IDisposable
 {
@@ -118,8 +118,8 @@ internal sealed class TrayIcon : IDisposable
                 ShowContextMenu();
                 break;
             case NativeMethods.WM_LBUTTONDBLCLK:
-                AppLog.Info("tray-double-click");
-                _onCapture();
+                AppLog.Info("tray-double-click action=settings");
+                _onSettings();
                 break;
         }
     }

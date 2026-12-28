@@ -32,7 +32,7 @@ public sealed record AppSettings
     /// <summary>工具栏是否在图标旁显示文字标签（v0.4，默认关：纯图标 + 提示）。</summary>
     public bool ToolbarLabels { get; init; }
 
-    /// <summary>界面字体（v0.4，默认「幼圆」；本机未安装时运行时回退安全字体）。</summary>
+    /// <summary>界面字体（v0.4 引入，v0.7 起默认「等线」；本机未安装时运行时回退安全字体）。</summary>
     public string UiFont { get; init; } = DefaultUiFont;
 
     public static AppSettings Default => new();

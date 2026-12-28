@@ -22,15 +22,16 @@ namespace XhaiScreenCapture.App.Overlay;
 /// </summary>
 internal sealed class ToolbarControl : Border
 {
-    private static readonly Brush PanelBackground = FrozenBrush(0xF2, 0x11, 0x18, 0x27);
-    private static readonly Brush PanelBorder = FrozenBrush(0x40, 0xFF, 0xFF, 0xFF);
-    private static readonly Brush TextBrush = FrozenBrush(0xFF, 0xF1, 0xF5, 0xF9);
-    private static readonly Brush AccentBrush = FrozenBrush(0xFF, 0x25, 0x63, 0xEB);
-    private static readonly Brush WhiteBrush = Brushes.White;
+    // Win11 深色 Fluent 浮层（v0.7）：#202020 面板、#2B2B2B 表面、#3A3A3A 细描边、#60CDFF 强调色。
+    private static readonly Brush PanelBackground = FrozenBrush(0xF2, 0x20, 0x20, 0x20);
+    private static readonly Brush PanelBorder = FrozenBrush(0xFF, 0x3A, 0x3A, 0x3A);
+    private static readonly Brush TextBrush = FrozenBrush(0xFF, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush AccentBrush = FrozenBrush(0xFF, 0x60, 0xCD, 0xFF);
+    private static readonly Brush OnAccentBrush = FrozenBrush(0xFF, 0x00, 0x1A, 0x2B);
     private static readonly Brush HoverBrush = FrozenBrush(0x24, 0xFF, 0xFF, 0xFF);
-    private static readonly Brush PressedBrush = FrozenBrush(0x3D, 0xFF, 0xFF, 0xFF);
-    private static readonly Brush SelectedSwatchBackground = FrozenBrush(0x38, 0xFF, 0xFF, 0xFF);
-    private static readonly Brush SeparatorBrush = FrozenBrush(0x33, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush PressedBrush = FrozenBrush(0x36, 0xFF, 0xFF, 0xFF);
+    private static readonly Brush SelectedSwatchBackground = FrozenBrush(0xFF, 0x2B, 0x2B, 0x2B);
+    private static readonly Brush SeparatorBrush = FrozenBrush(0xFF, 0x3A, 0x3A, 0x3A);
 
     private static readonly ControlTemplate ButtonTemplate = BuildButtonTemplate(ToolbarLayout.ButtonCornerRadiusDip);
 
@@ -214,7 +215,7 @@ internal sealed class ToolbarControl : Border
         {
             bool active = color == activeColor;
             button.Background = active ? SelectedSwatchBackground : Brushes.Transparent;
-            button.BorderBrush = active ? WhiteBrush : Brushes.Transparent;
+            button.BorderBrush = active ? AccentBrush : Brushes.Transparent;
             button.BorderThickness = new Thickness(active ? ToolbarLayout.ActiveSwatchBorderDip : ToolbarLayout.DefaultSwatchBorderDip);
         }
 
@@ -336,7 +337,7 @@ internal sealed class ToolbarControl : Border
             MinWidth = ToolbarLayout.ButtonMinWidthDip,
             Padding = new Thickness(0),
             Margin = new Thickness(ToolbarLayout.ButtonHorizontalMarginDip, 0, ToolbarLayout.ButtonHorizontalMarginDip, 0),
-            Foreground = primary ? WhiteBrush : TextBrush,
+            Foreground = primary ? OnAccentBrush : TextBrush,
             Background = primary ? AccentBrush : Brushes.Transparent,
             BorderBrush = primary ? AccentBrush : Brushes.Transparent,
             BorderThickness = new Thickness(1),
@@ -415,7 +416,7 @@ internal sealed class ToolbarControl : Border
     {
         button.Background = active ? AccentBrush : Brushes.Transparent;
         button.BorderBrush = active ? AccentBrush : Brushes.Transparent;
-        button.Foreground = active ? WhiteBrush : TextBrush;
+        button.Foreground = active ? OnAccentBrush : TextBrush;
         button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
     }
 
@@ -434,6 +435,9 @@ internal sealed class ToolbarControl : Border
     {
         var template = new ControlTemplate(typeof(Button));
 
+        var root = new FrameworkElementFactory(typeof(Grid));
+        root.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
+
         var border = new FrameworkElementFactory(typeof(Border)) { Name = "border" };
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
         border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
@@ -451,14 +455,21 @@ internal sealed class ToolbarControl : Border
         presenter.SetValue(ContentPresenter.RecognizesAccessKeyProperty, false);
 
         border.AppendChild(presenter);
-        template.VisualTree = border;
+        root.AppendChild(border);
+
+        var overlay = new FrameworkElementFactory(typeof(Border)) { Name = "overlay" };
+        overlay.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        overlay.SetValue(Border.CornerRadiusProperty, new CornerRadius(cornerRadius));
+        overlay.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        root.AppendChild(overlay);
+        template.VisualTree = root;
 
         var hoverTrigger = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, HoverBrush) { TargetName = "border" });
+        hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, HoverBrush) { TargetName = "overlay" });
         template.Triggers.Add(hoverTrigger);
 
         var pressedTrigger = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
-        pressedTrigger.Setters.Add(new Setter(Border.BackgroundProperty, PressedBrush) { TargetName = "border" });
+        pressedTrigger.Setters.Add(new Setter(Border.BackgroundProperty, PressedBrush) { TargetName = "overlay" });
         template.Triggers.Add(pressedTrigger);
 
         var disabledTrigger = new Trigger { Property = IsEnabledProperty, Value = false };
