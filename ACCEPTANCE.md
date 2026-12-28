@@ -1,11 +1,11 @@
-# 便捷截屏小工具（xhai-screen-capture）v0.7 验收报告
+# 便捷截屏小工具（xhai-screen-capture）v0.8 验收报告
 
-- 日期：2026-12-28
+- 日期：2026-12-29
 - 工程：`E:\ProjectDisk\xhai-screen-capture`（git 仓库）
-- 历史提交：v0.1 `e994f44`/`9d544b4`；v0.2 `447c31f`/`ca8d898`；v0.3 `021187d`/`79bcbf8`；v0.4 `d7df1fb`/`16004c0`；v0.5 `145a015`/`8e76b9c`；v0.6 `f9f433b`/`0efb4f2`
-- **v0.7 功能提交：`9cc2f96`**（`feat: 便捷截屏小工具 v0.7（设置窗口方案 A、Win11 风格、新图标、默认等线、托盘双击打开设置）`）
-- v0.7 文档提交：本文件与 `README.md` 所在提交，最终 HEAD 见 `git log -1` / 完成消息。
-- 结论：v0.7 六项需求全部完成并实机验收——①设置窗口方案 A（900×600 DIP 固定尺寸、左侧 198 DIP 导航 5 分类、右侧内容、固定取消/保存、跨页保留、热键占用警示与禁用保存）；②默认界面字体改为「等线」（旧配置 `幼圆` 不强制迁移）；③托盘双击改为打开设置（不再截图），右键菜单「截图」与 Alt+A 仍正常；④科技感多尺寸新 `app.ico`（16–256 共 9 帧）已用于 exe/窗口/托盘/安装包/快捷方式/卸载项；⑤Win11 Fluent 窗体（DWM 圆角、Mica、自定义标题栏）与浅色控件/深色浮层系统一；⑥版本 0.7.0、单文件发布与简体中文安装包已产出，真实 AppId 0.7.0 对 `F:\xhai-screen-capture` 的 v0.6.0 安装仅做只读检测（提示 0.6.0→0.7.0 → 点否零改动），测试 AppId 验证 0.6.0→0.7.0 向导升级、静默卸载/静默全新安装、安装版热键/OCR 与 v0.1–v0.6 回归。Debug/Release 均 0 警告 0 错误，**417/417** 测试通过（原 411 + v0.7 新增/更新 6）。
+- 历史提交：v0.1 `e994f44`/`9d544b4`；v0.2 `447c31f`/`ca8d898`；v0.3 `021187d`/`79bcbf8`；v0.4 `d7df1fb`/`16004c0`；v0.5 `145a015`/`8e76b9c`；v0.6 `f9f433b`/`0efb4f2`；v0.7 `9cc2f96`/`e804c70`
+- **v0.8 功能提交：`4d66631`**（`feat: 便捷截屏小工具 v0.8（设置风格 A、多边形截图、区域马赛克与新标注、文件名模板）`）
+- v0.8 文档提交：本文件与 `README.md` 所在提交，最终 HEAD 见 `git log -1` / 完成消息。
+- 结论：v0.8 全部需求及 3 条追加要求均完成并实机验收——①设置窗口按风格 A · 精致浅色重做（无重复标题、无左侧竖条、侧栏 12 DIP 简洁小图标略小于 13 DIP 文字；5 页、键帽热键、快捷键速查、胶囊开关、步进器、实时字体与文件名模板预览）；②多边形截图（G、逐点/Backspace/双击/Enter、Esc/右键取消、顶点拖动、透明 alpha 输出、标注多边形裁剪、长截图禁用提示）；③工具栏取消按钮以及「保存/完成/取消」成组置于右下侧；④区域马赛克 + 序号/直线/高亮笔；⑤工具栏默认显示中文名、schema v2 迁移、26 按钮/5 分隔线、最大宽 1460 DIP；⑥新增截图文件命名格式模板（占位符/校验/预览/回退/流水号/三类另存为应用）；⑦版本 0.8.0、单文件发布与简体中文安装包、真实 AppId 对 F:\ 只读检测点否零改动、测试 AppId 0.7.0→0.8.0 向导升级与静默升级/静默卸载/静默全新安装/安装版热键 OCR 回归。Debug/Release 0 警告 0 错误，**488/488** 测试通过（原 417 + 净增 71）。
 
 ## 1. 环境与基线
 
@@ -14,32 +14,34 @@
 | 操作系统 | Windows 11 Enterprise 10.0.26300（x64，交互控制台会话） |
 | .NET SDK | **10.0.405**（`C:\Users\Administrator\.dotnet`，运行时 10.0.16），App/Tests TFM `net10.0-windows10.0.19041.0` |
 | Inno Setup | 6.7.3（`C:\Program Files (x86)\Inno Setup 6\ISCC.exe`），`installer\ChineseSimplified.isl` |
-| 应用版本 | **0.7.0**（csproj `Version=0.7.0`、`FileVersion/AssemblyVersion=0.7.0.0`、`InformationalVersion=0.7.0`；`AppBrand.Version="0.7.0"`；关于 `便捷截屏小工具 v0.7.0`；日志 `app-start … version=0.7.0`） |
-| 发布 exe | `dist\win-x64\XhaiScreenCapture.exe`：**76,554,333 字节**（73.01 MB），SHA256 `77E6C9F885DEE48222DD219A277BB388F64194A9F6490E3A45E329AB986C79E6`，`FileVersion=0.7.0.0`、`ProductVersion=0.7.0`、`ProductName/FileDescription=便捷截屏小工具`；仅 1 个文件，最小环境冒烟通过 |
-| 安装包 | `dist\XhaiScreenCapture-Setup-0.7.0.exe`：**71,032,923 字节**（≈67.74 MiB），SHA256 `E7BB495F97049DB2EEF717E1090DEF04A4F65BADF3C8E05A322CBCDE95538F45`，`FileVersion=0.7.0`、`ProductVersion=0.7.0.0`、`FileDescription=便捷截屏小工具 0.7.0 安装程序` |
-| 用户既有安装 | `F:\xhai-screen-capture` 当前为 **v0.6.0**（`XhaiScreenCapture.exe` 76,332,107 字节 SHA256 `6E19DD40372F73C19CF6D90902C80D93D9C0EDC9287252B5708C17F80760DA21`、`unins000.exe` 4,392,278 字节 SHA256 `05AECBCAA659D832FAB5A72E3A18385B96535E55D9056ECC5317D82846DFA3BA`、`unins000.dat` 49,610 字节 SHA256 `D4E721820678C670BDBBD92C60C4A6B56143EB75219765C4E4E56BEB9B271AD4`）；卸载项 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{7C3E4B0F-5B0A-4A5E-9C2E-3D6F8A1B9C40}_is1`：`DisplayName=便捷截屏小工具 0.6.0`、`DisplayVersion=0.6.0`、`InstallLocation=F:\xhai-screen-capture\`；桌面 `E:\SystemDisk\Desktop\便捷截屏小工具.lnk`（777 字节 SHA256 `8FD02F55509CE5F86D2AEAD1DB4DFC8D859949A05AAD841347F35B3B5A44AC66`）与开始菜单 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\便捷截屏小工具.lnk`（777 字节 SHA256 `C82B9EDD161C8ACCA59FDE01237958BAC163C629A179208F67CAA1DDE127213B`）均指向 `F:\xhai-screen-capture\XhaiScreenCapture.exe` |
-| 显示器 | 1 台活动显示器 2560×1440 @ 100%（96 DPI，工作区 2560×1392）；任务栏托盘区域位于底部 |
+| 应用版本 | **0.8.0**（csproj `Version=0.8.0`、`FileVersion/AssemblyVersion=0.8.0.0`、`InformationalVersion=0.8.0`；`AppBrand.Version="0.8.0"`；关于 `便捷截屏小工具 v0.8.0`） |
+| 最终发布 exe | `dist\win-x64\XhaiScreenCapture.exe`：**76,573,186 字节**（73.03 MB），SHA256 `6C5C359BF29314C6D60D8F6FC72022998EE3BAE6DCC32581F1D855F5B5B6CF15`，`FileVersion=0.8.0.0`、`ProductVersion=0.8.0`、`ProductName/FileDescription=便捷截屏小工具`；仅 1 文件，最小环境冒烟通过 |
+| 最终安装包 | `dist\XhaiScreenCapture-Setup-0.8.0.exe`：**71,055,098 字节**（≈67.76 MiB），SHA256 `022240E2A9E0BB71983F4B21A261F5DB6EA2F0863A3D83060087635A9C20B219`，`FileVersion=0.8.0`、`ProductVersion=0.8.0.0` |
+| 用户既有安装 | `F:\xhai-screen-capture` 当前为 **v0.7.0**（`XhaiScreenCapture.exe` 76,554,333 字节 SHA256 `77E6C9F885DEE48222DD219A277BB388F64194A9F6490E3A45E329AB986C79E6`、`unins000.exe` 4,450,646 字节 SHA256 `E4623DD3CC48A4E38DE00D34841382CA423B62889C9099E1C541BA7CEB8F78D8`、`unins000.dat` 74,161 字节 SHA256 `A59C18990EA71653E4A4AEC0474BAD873F31DBEEBC780BD25664021E56105F0D`）；卸载项 `HKCU\...\Uninstall\{7C3E4B0F-5B0A-4A5E-9C2E-3D6F8A1B9C40}_is1`：`便捷截屏小工具 0.7.0` / `0.7.0` / `F:\xhai-screen-capture\`；桌面/开始菜单 `便捷截屏小工具.lnk` SHA256 `2C5789518209F6B2E2872F13B7CC55038ED2CD23B21E52AF78389FDA6EE63F4B` / `6E1A17B4F0D3FFFBE4BC6EEB87CA1546F78C2B0ADA62980A2021448EA6D12117` |
+| 显示器 | 1 台活动显示器 2560×1440 @ 100%（96 DPI） |
 
-**基线说明**：测试前备份真实桌面/开始菜单 `便捷截屏小工具.lnk` 到 `orca-v07\backup\real-shortcuts\`、备份 `%APPDATA%\XhaiScreenCapture\settings.json` 到 `orca-v07\backup\settings.json`，并记录 `F:\` 文件哈希/卸载项/快捷方式哈希。测试 AppId 安装包安装时临时占用同名快捷方式，全部测试后恢复真实快捷方式并逐字节校验 SHA256 与基线一致；`settings.json` 已恢复为测试前原配置（`uiFont:"微软雅黑"`）。`F:\xhai-screen-capture` 全程未修改（仅只读检测点击「否」）。
+**基线说明**：测试前备份真实桌面/开始菜单快捷方式（`orca-v08\backup\real-shortcuts\`）与 `%APPDATA%\XhaiScreenCapture\settings.json`（`orca-v08\backup\settings.json`，原为 v0.7 旧 schema：`uiFont:"微软雅黑"`、`toolbarLabels:false`）。测试 AppId 安装包临时占用同名快捷方式，测试后逐字节恢复并校验哈希一致；`settings.json` 恢复测试前备份；`F:\` 全程未修改（真实 AppId 仅只读检测点否）。
 
 ## 2. 构建、测试与产物
 
-### 2.1 构建与测试（最终代码，功能提交 `9cc2f96`）
+### 2.1 构建与测试（最终代码，功能提交 `4d66631`）
 
 ```text
 > dotnet build XhaiScreenCapture.sln -c Debug
 已成功生成。 0 个警告 0 个错误
 > dotnet test tests/XhaiScreenCapture.Tests/XhaiScreenCapture.Tests.csproj -c Debug --no-build
-已通过! - 失败: 0，通过: 417，已跳过: 0，总计: 417
+已通过! - 失败: 0，通过: 488，已跳过: 0，总计: 488
 > dotnet build XhaiScreenCapture.sln -c Release
 已成功生成。 0 个警告 0 个错误
 > dotnet test tests/XhaiScreenCapture.Tests/XhaiScreenCapture.Tests.csproj -c Release --no-build
-已通过! - 失败: 0，通过: 417，已跳过: 0，总计: 417
+已通过! - 失败: 0，通过: 488，已跳过: 0，总计: 488
 ```
 
-- 原 411 个测试全部保留通过（v0.6 `ToolbarLayoutTests` 15 个、`ToolbarPlacementTests` 等未改）。
-- `V04UiSettingsTests.cs` 随版本/新默认更新断言：版本 `0.7.0`、`AboutTitle = 便捷截屏小工具 v0.7.0`、`AppBrand.DefaultUiFont/AppSettings.Default.UiFont/AppSettings.DefaultUiFont = "等线"`、v0.3 旧文件缺失字段默认等线、非法/空/超长/控制字符 `uiFont` 回退 `"等线"`、序列化默认/非法模型写 `"等线"`；保留 `幼圆 / YouYuan / youyuan / SimYou` 已安装兼容匹配、旧默认族别名及 `本机未安装「幼圆」，当前使用 微软雅黑` 提示测试；新增 `Resolve_DefaultDengXianInstalled_ResolvesWithoutFallback`（null/空白请求在含 DengXian 字体表命中 `DengXian`/`等线`、无 fallback）。
-- 新增 `V07DefaultsTests.cs`（5 个）：版本/关于标题与 `TrayTooltip`（含「双击打开设置」「右键菜单」）/`TrayTooltipUnavailable`（双击托盘/设置）；`AppSettings.Default.UiFont == "等线"` 且与 `AppBrand.DefaultUiFont`、`UiFontResolver.DefaultRequested` 一致；旧 `settings.json` 的 `"幼圆"` 解析无警告且保留不迁移；默认等线在含 DengXian 字体表命中；缺失等线回退微软雅黑并给出精确提示。合计原 411 + 6 = **417**。
+- 原 417 个测试全部保留并按 v0.8 语义更新：`V04UiSettingsTests`/`V07DefaultsTests` 版本断言 `0.8.0`、`toolbarLabels` 默认 true、`SettingsVersion=2`；`V06ToolbarLayoutTests` 更新 `ButtonCount=26`、`SeparatorCount=5`、纯图标估算 1402 DIP、带标签估算 2376 DIP、最大宽下限 1460 DIP、多 DPI `ComputeMaxWidth` 与 658 选区标签 2 行放置（3 组屏）。
+- 新增测试共 **71 个用例**（417 → 488）：
+  - `V06ToolbarLayoutTests` 净增 4 个（默认标签/估算/右下操作组相关布局断言）。
+  - `V08FeaturesTests.cs` 27 个：`PolygonGeometryTests` 5（外接矩形、射线法含凹多边形/边界、面积/合法性、菱形/方形 alpha 掩码、掩码应用与异常）；`PolygonCaptureStateTests` 3（状态机添加/夹紧/重复忽略/撤销/闭合/共线拒绝/闭合后拒绝、顶点移动/平移/命中/取消）；`V08AnnotationModelTests` 3（新工具模型、高亮透明度 0.40 与加粗档位、序号从 1 递增及撤销复用）；`V08SettingsMigrationTests` 7（默认 schema2/labels true、旧 v0.7 无 `settingsVersion` 迁移 toolbarLabels→true 且保留其它字段、旧 schema 迁移、当前 schema 显式 false 保留、非法版本警告迁移）；`V08ExportAndRenderingTests` 5（菱形/三角形多边形透明输出与外部标注裁剪、直线/高亮/序号渲染、区域马赛克与整帧像素化一致、区域+笔刷马赛克共存）。
+  - `V08FileNameTemplateTests.cs` 44 个：默认模板三种类型、10 组自定义占位符（含 `{seq}`/复合/中文）、`.png` 不重复与去空白、22 组非法模板（空/空白/仅点号/非法字符/未知或未闭合占位符/尾点尾空格/控制字符）拒绝与回退、模板/生成名超长保护、流水号 Peek/Next/FormatWithNextSequence、SettingsCodec 缺失默认/自定义往返/9 组非法值回退警告/序列化非法模型回退/默认写出。
 
 ### 2.2 发布与安装包编译
 
@@ -47,97 +49,99 @@
 > powershell -NoProfile -ExecutionPolicy Bypass -File publish.ps1
 [publish] 输出文件数: 1
 [publish]   XhaiScreenCapture.exe  73.0 MB
-[publish] XhaiScreenCapture.exe 大小: 73.01 MB (76554333 bytes)
-[publish] SHA256: 77E6C9F885DEE48222DD219A277BB388F64194A9F6490E3A45E329AB986C79E6
+[publish] XhaiScreenCapture.exe 大小: 73.03 MB (76573186 bytes)
+[publish] SHA256: 6C5C359BF29314C6D60D8F6FC72022998EE3BAE6DCC32581F1D855F5B5B6CF15
 [publish] 冒烟验证：进程在最小环境下已启动并被主动结束（通过）
 [publish] 完成
 
 > "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\xhai-screen-capture.iss
-Successful compile (5.640 sec). Resulting Setup program filename is:
-E:\ProjectDisk\xhai-screen-capture\dist\XhaiScreenCapture-Setup-0.7.0.exe
+Successful compile (6.891 sec). Resulting Setup program filename is:
+E:\ProjectDisk\xhai-screen-capture\dist\XhaiScreenCapture-Setup-0.8.0.exe
 ```
 
-- 安装器 `installer/xhai-screen-capture.iss` 升级检测/就地升级/静默升级/快捷方式/Run 更新/数据策略与 v0.5 保持同一实现，只更新版本宏（`MyAppVersion 0.7.0`、`VersionInfo 0.7.0.0/0.7.0`）、`SetupIconFile` 指向新 `app.ico`、输出名 `XhaiScreenCapture-Setup-0.7.0.exe`。
-- 发布 exe 内嵌图标/WPF 资源图标均为新 `app.ico`；发布验证 `FileDescription/ProductName=便捷截屏小工具`、`FileVersion=0.7.0.0`、`ProductVersion=0.7.0`；Setup 同版本信息与图标。
-- `dist\` 中保留旧 0.6.0 安装包仅用于本轮对照，新产物为 `dist\win-x64\XhaiScreenCapture.exe` 与 `dist\XhaiScreenCapture-Setup-0.7.0.exe`（`dist/` 在 `.gitignore`）。
+- 安装脚本升级检测/就地升级/静默升级/快捷方式/Run/数据策略保持 v0.5 实现，仅更新版本宏到 0.8.0 并指向新 exe/新图标；Setup 版本信息与最终产物上方已列。
+- 最终发布 exe 经 `ExtractAssociatedIcon`/版本信息验证为 `0.8.0.0`/`0.8.0`、新图标。
 
-## 3. 实际运行验证
+## 3. 实际运行验证（最终发布 exe）
 
-主要实机验收使用最终自包含 `dist\win-x64\XhaiScreenCapture.exe`；日志与截图证据位于 `C:\Users\Administrator\AppData\Local\Temp\orca-v07\`（完整应用日志副本 `app.log.final-evidence.log`）与工具目录 `...\orca-v07-tools\`。测试期间桌面存在其他并发进程（GameViewer 远程窗口等），自动化输入以日志/重跑确认，不涉及本项目修改。
+主要验收使用最终自包含 `dist\win-x64\XhaiScreenCapture.exe`；证据位于 `C:\Users\Administrator\AppData\Local\Temp\orca-v08\`（截图、日志、备份、测试包、预览）与 `...\orca-v08-tools\`；完整应用日志副本 `orca-v08\app.log.final-evidence.log`。
 
-### 3.1 方案 A 设置窗口（900×600 DIP）
+### 3.1 风格 A 设置窗口（含追加要求：小导航图标、文件名模板）
 
-- 托盘双击打开后窗口实测 `rect=830,396,900,600`（2560×1440 @100%，1280×720 可完整显示）；标题 `设置 - 便捷截屏小工具`；左侧 198 DIP 导航（新图标 + 便捷截屏小工具 + 5 项「截图与热键/保存/功能开关/界面与外观/关于」+ 底部 `便捷截屏小工具 v0.7.0`）；右侧标题/说明/卡片；底部固定提示 + 「取消」「保存」。5 页截图：`final_settings_hotkey.png`、`final_settings_save.png`、`final_settings_functions.png`、`final_settings_appearance.png`、`final_settings_about.png`。
-- 默认选中「截图与热键」：热键框 `Alt+A`、状态「当前热键 Alt+A 已正常注册。」。切换到「保存」输入 `D:\XhaiV07Cancel` → 「功能开关」Toggle 关闭「启用放大镜」→ 「界面与外观」字体改为 `楷体` → 切回「保存」值仍为 `D:\XhaiV07Cancel`、切回功能页仍 Off、切回外观页仍 `楷体`（跨页保留未保存修改）；点击「取消设置」→ 日志 `settings-window closed saved=False`，`%APPDATA%\XhaiScreenCapture` 中仍无 `settings.json`（不写盘）。
-- 保存全页生效：重新打开，设置保存目录 `C:\Users\Administrator\AppData\Local\Temp\orca-v07\saved-shots`、吸附阈值 `12`、字体先改 `楷体` 后点击 **`恢复默认（等线）`**（字体框回到 `等线`，按钮 UIA 名及码点 `6062 590D 9ED8 8BA4 FF08 7B49 7EBF FF09` 验证）、Toggle 打开「工具栏显示文字标签」→ 点击「保存设置」；`settings.json` 写入全部字段（`saveDirectory`/`snapThresholdPx:12`/`toolbarLabels:true`/`uiFont:"等线"`），日志 `settings applied hotkey=Alt+A registered=True saveDirectory=… autostart=False magnifier=True snap=True threshold=12 toolbarLabels=True uiFont="等线" warning=none`、`settings-window closed saved=True`、`tray-balloon … 设置已保存并立即生效`。下一次 Alt+A 覆盖层日志 `options(… threshold=12 saveDir=…\,toolbarLabels=True,uiFont="DengXian")`，拖拽吸附 `snap applied gesture=drag y=610 kind=WindowEdge dist=12`；工具栏显示文字标签 2 行（`overlay_labels.png`）。随后通过设置页恢复默认（保存目录清空、阈值 8、标签 Off）并保存，`settings.json` 回到默认字段。
-- 热键占用实时探测：辅助进程占用 `Ctrl+Shift+F10`（`RegisterHotKey` ok=True）后输入该组合 → 红色警示条「热键 Ctrl+Shift+F10 已被其他程序占用（错误 1409：热键已被占用），请更换其他热键」、状态「保存已禁用：请更换可用热键；原热键保持不变，未保存任何更改。」、`保存设置 enabled=False`（`hk_occupied.png`/`hk_occupied_crop.png`）；释放占用后重新输入 → 日志 `hotkey probe gesture=Ctrl+Shift+F10 available=True err=0`、警示隐藏、`保存设置 enabled=True`；恢复 `Alt+A` 保存正常。录制/输入/保存回滚/阈值与字体校验逻辑沿用 v0.4 事务实现。
-- UIA 名称核对：`热键输入框`、`录制热键`、`保存目录输入框`、`更改保存目录`、`恢复默认目录`、`吸附阈值`、`开机自启`、`启用放大镜`、`启用边缘吸附`、`保存设置`、`取消设置`、`设置错误信息`、`界面字体选择框`、`展开字体列表`、`恢复默认（等线）`、`工具栏显示文字标签` 全部存在；新增 `设置分类 截图与热键 / 保存 / 功能开关 / 界面与外观 / 关于`、`页面标题 …`、`关闭设置窗口`、`版本 0.7.0`；ToggleSwitch 仍暴露 UIA TogglePattern（`settings-ui.ps1 -Action toggle/state` 验证 On/Off）。
+- 清空 `settings.json` 启动日志：`settings loaded existed=False usedDefaults=True warnings=0`、`ui-font requested="等线" effective="DengXian" display="等线" fallback=False installed=True`、`host-framework-dependent=False`、`app-start … version=0.8.0`；`win11-window title="设置 - 便捷截屏小工具" corner_hr=0x00000000 border_hr=0x00000000 mica=False style=A`。
+- 5 页截图 `final2_settings_p1.png`～`p5.png`：浅蓝渐变 + 辉光、白色圆角卡片/阴影、蓝青渐变主按钮；标题仅自绘标题栏一处（新图标+标题+关闭），侧栏 206 DIP 仅「首选项」+ 5 项 + 底部 `v0.8.0` 胶囊；**导航项改为 12 DIP 简洁小图标（略小于 13 DIP 文字），无彩色大色块、无左侧竖条**，选中为浅蓝渐变底 + 粗体；页头图标块/标题/说明、键帽 `Alt + A`、状态胶囊、快捷键速查（含 G 多边形截图、Backspace 多边形撤销）、保存页命名模板卡（默认模板 + 占位符提示 + 截图/长截图/贴图三行预览）、功能开关图标行/胶囊开关/阈值步进器、界面与外观集成 Aa 字体输入/恢复默认（等线）/当前使用胶囊/预览/标签开关、关于 hero v0.8.0 + 特性标签。
+- 跨页保留/取消：保存页输入 `D:\XhaiV08Cancel`、功能页「启用放大镜」Off、外观页字体 `楷体`，切回各页值保持；点击取消 → `settings-window closed saved=False`，`%APPDATA%\XhaiScreenCapture\settings.json` 不存在（不写盘）。
+- 热键占用：后台占用 `Ctrl+Shift+F10`，输入该组合 → 红色警示条「热键 Ctrl+Shift+F10 已被其他程序占用（错误 1409：热键已被占用），请更换其他热键」、红色胶囊「被占用 · 无法注册」、状态行红字、`保存设置 enabled=False`（`final_settings_occupied.png`）；释放后重输 → `available=True`、保存恢复 enabled；恢复 `Alt+A` 正常。录制热键、键帽点击聚焦内联编辑（实测点击键帽显示文本框 `Alt+A`）、恢复默认（等线）、阈值步进器（8→9→8）与关闭吸附时阈值/步进器禁用均验证。
+- 保存全页：保存目录临时目录、阈值 12、字体改 `楷体` 后点 `恢复默认（等线）` 回等线、默认 `toolbarLabels=true` → 保存写盘 `settingsVersion:2`、`hotkey:"Alt+A"`、`threshold:12`、`toolbarLabels:true`、`uiFont:"等线"`、`fileNameTemplate` 默认；日志 `settings applied … fileNameTemplate=…`。
+- **文件名模板**：默认模板卡实时显示 `截图_20261229_005549.png` / `长截图_...` / `贴图_...`（`final2_settings_p2.png`）；输入 `{type}-{yyyyMMdd}-{HHmmss}-{seq}` 状态胶囊「自定义模板」、三行预览为 `截图-20261229-004650-1.png` 等（`final2_template_custom.png`）；输入 `bad/name` → 红色「模板无效」+「包含非法文件名字符「/」…保存时会拒绝」、预览 `—`（`settings_p2_template_invalid.png`），点击保存被拒绝且未写盘；有效自定义模板保存后 JSON 写入 `"fileNameTemplate": "{type}-{yyyyMMdd}-{HHmmss}-{seq}"`（最终发布版 `final2_template_custom` 验证）。
+- 旧配置迁移：写入无 `settingsVersion`、`toolbarLabels:false` 的旧 v0.7 JSON 启动 → 加载无警告；设置页工具栏标签开关状态 On；保存后写出 `settingsVersion:2, toolbarLabels:true`，旧 `uiFont:"微软雅黑"` 原样保留（最终发布版 `toggled [工具栏显示文字标签]=On` 与 JSON 验证）；`fileNameTemplate` 缺省由单测覆盖默认/非法回退警告。
 
-### 3.2 默认界面字体「等线」与旧配置兼容
+### 3.2 文件名模板应用到三类另存为
 
-- 删除 `settings.json` 后用发布 exe 启动：日志 `settings loaded … existed=False usedDefaults=True warnings=0`、`ui-font requested="等线" effective="DengXian" display="等线" fallback=False installed=True`、`host-framework-dependent=False`；设置页字体框显示 `等线`、状态 `当前使用：等线（DengXian）`（`final_settings_appearance.png`），预览框与设置/OCR/HUD/消息框/覆盖层文字均使用等线（覆盖层日志 `uiFont="DengXian"`）。
-- 「恢复默认（等线）」按钮文案与 UIA 名验证（见 3.1），点击后字体框回 `等线` 且不强制保存直到点击保存。
-- 旧配置不迁移：写入旧 `settings.json`（`"uiFont": "幼圆"`，其余默认）启动 → `settings loaded existed=True usedDefaults=False warnings=0`、`ui-font requested="幼圆" effective="Microsoft YaHei" display="微软雅黑" fallback=True installed=False notice="本机未安装「幼圆」，当前使用 微软雅黑"`；设置页「界面与外观」字体框保持 `幼圆`，提示行实际文本为 `本机未安装「幼圆」，当前使用 微软雅黑`（`final_settings_old_youyuan.png`），未将配置强制迁移为等线。
+- 保存自定义模板 `{type}-{yyyyMMdd}-{HHmmss}-{seq}` 后打开三类另存为对话框并截图为证：
+  - 截图 Ctrl+S：`final2_save_dialog_name.png` 显示 `截图-20261229-005655-1.png`（模板、本地时间、流水号 1）。
+  - 长截图 HUD Ctrl+S：`long_dlg_phys_crop.png` 显示 `长截图-20261229-005008-3.png`。
+  - 贴图右键「另存为 PNG」：`pin_dlg_crop.png` 显示 `贴图-20261229-005323-5.png`。
+- 说明：`{seq}` 为进程内流水号（从 1 起，每次为截图/长截图/贴图打开另存为对话框消费一个，取消对话框也递增，重启重置）；设置页预览使用 Peek 不消费；时间取打开另存为时本地时间。应用调用点：`CaptureSession.RequestSave`、`LongCaptureController.RequestSave`、`PinWindow.SaveAsPng`，Core `CaptureNaming.TryNormalizeFileNameTemplate/FormatFileName/NextSequence` 有 44 个单测。
+- 取消对话框/取消会话后未产生多余输出；默认目录未留下本轮新文件（清理）。
 
-### 3.3 托盘双击改为打开设置
+### 3.3 多边形截图
 
-- 托盘图标 tooltip 实测为 `便捷截屏小工具 — Alt+A 截图，双击打开设置，右键菜单`（`tray-action.ps1` UIA 读取，证据 `tray_overflow_2x.png`）。
-- 模拟托盘左键双击 → 日志 `tray-double-click action=settings` 后紧跟 `settings-window open hotkey=Alt+A registered=True`；**未出现 `event=capture-start`**（不再截图）。设置已打开时再次双击 → 仅新增 `tray-double-click action=settings`，无第二次 `settings-window open`（置前不重复弹窗）。
-- 右键菜单实测仍为「截图 (Alt+A) / 设置… / 退出」（`traymenu0_crop.png`）；点击首项「截图」→ 日志 `tray-menu capture`、`event=capture-start trigger=tray`、覆盖层正常显示；关闭后再用 `input.ps1 -Action hotkey-alt-a` 触发 → `event=hotkey`、`event=capture-start trigger=hotkey`，选区/放大镜/标注/OCR 等全部正常。
+- 覆盖层打开：日志 `overlay-hint mode=idle text="拖拽框选 / 单击选窗 · G 多边形截图 · C 取色 · Esc 取消"`，UIA 实际文本核对一致（`final_overlay_hint.png`）；按 G → `polygon start monitor=… source=hook restarted=False hint="G 多边形截图"`、`polygon begin clearedSelection=False`，提示条 UIA/日志切换为 `多边形截图：左键添加顶点（n）· Backspace 撤销 · 双击/Enter 闭合 · Esc/右键取消`（`poly_edit4_crop.png` 显示顶点、连线、橡皮筋、光标、放大镜与暂时提亮内部）。
+- 逐点添加 4 点 → `Backspace`（`polygon vertex undo removed=True count=3`）→ 再添加 → `Enter` 闭合：`polygon closed vertices=4 bounds=(1150,370,550,190) area=85400 source=key`；`poly_closed_crop.png` 显示轮廓、顶点手柄、尺寸标签 `… · 多边形`、工具栏；双击闭合亦验证（`source=double-click`）；少于/共线顶点由单测拒绝。
+- 未闭合 Esc 取消（日志 `polygon cancel`，提示条回到 idle，会话保持）；右键取消同样验证；已有矩形选区按 G → `polygon begin clearedSelection=True`、`start … restarted=True`（清空原选区/标注重开）；闭合后拖动顶点 `polygon vertex moved index=0 vertex=(1100,320) bounds=(1100,320,550,220)`，复制输出随外接矩形更新为 550×220。
+- 多边形内绘制直线到边界外：预览裁剪在边缘（`poly_line_outside_crop.png`）；Enter 复制 → `session action=copy selection=… output=550x190 polygon=4 alpha=transparent`，剪贴板 PNG 格式保存 `final_poly_copy.png`：550×190、alpha0=18470、红色直线最大 x=527（恰为多边形右边界局部坐标）、外接矩形角透明、中心不透明；剪贴板 `Format17`（DIBV5）与 `PNG` 格式均在，PNG alpha 正确（`final_poly_copy.png`）；`Clipboard.GetImage()` 路径因 CF_BITMAP 物化为不透明灰底的限制已记录。
+- `Ctrl+S` 保存 PNG：打开保存对话框默认名 `截图-…`（当时默认/自定义模板按测试状态），接受保存到自定义保存目录，`session action=save … polygon=3 alpha=transparent`，文件 `final_poly_saved.png` 550×170、alpha0=47380、角透明、中心白；取消保存对话框留在覆盖层。默认目录测试文件已清理。
+- 多边形选区按 L：`longcapture disabled reason=polygon vertices=3`、`overlay-hint mode=notice text="长截图仅支持矩形选区；请取消当前多边形或重新框选矩形。"`、`overlay-notice`、托盘警告气泡；截图 `final_poly_long_disabled.png` 顶部提示条可见；未进入长截图。
+- 多边形核心单测覆盖 `PolygonGeometry`/`PolygonCapture`/`PolygonMask` 与导出透明/裁剪。
 
-### 3.4 新应用图标
+### 3.4 工具栏：取消按钮、保存/完成/取消右下操作组、默认中文标签与 UIA
 
-- `src/XhaiScreenCapture.App/Assets/app.ico`：**99,820 字节**，Pillow 验证含 9 帧 `(16,16) (20,20) (24,24) (32,32) (40,40) (48,48) (64,64) (128,128) (256,256)`，每帧可独立解码。
-- 设计概念：深蓝 `#071742` → 青蓝 `#00A8E8` 渐变圆角方形底 + 高光描边/径向辉光；白色发光取景框四角、青白渐变横向扫描线、中心深色镜片 + 青色内环 + 白色准星/中心点；16px 下取景框角标、镜头环与准星仍清晰。
-- 证据：`orca-v07\icon_preview.png`（浅/深背景 16–256 实际像素并排 + 16/20/24/32/48/64 放大细节）；`orca-v07\icon_in_apps.png`（`ExtractAssociatedIcon` 从发布 exe 与 Setup 提取 32×32 图标放大 + Win11 托盘溢出区 20px 托盘图标放大）；设置/关于页/自定义标题栏显示新图标 16/24/30/64 帧（`final_settings_about.png`、`final_dialog.png` 等）。
-- 使用检查：csproj `ApplicationIcon=Assets\app.ico` + WPF `<Resource Include="Assets\app.ico" />`（`AppIcon` 选帧）；`Window.Icon` 设置/OCR/AppDialog 设置 32 帧；托盘 `TrayIcon` 从当前 exe 提取；Inno `SetupIconFile=..\src\XhaiScreenCapture.App\Assets\app.ico`，快捷方式 `IconFilename={app}\XhaiScreenCapture.exe`，卸载项 `UninstallDisplayIcon={app}\XhaiScreenCapture.exe` -> 提取到的 Setup/安装快捷方式图标均为新图标（测试安装时快捷方式目标指向测试目录 exe）。
+- `overlay-buttons.ps1` 枚举最终发布版覆盖层 `buttons=26`，名称全部正确：`工具 矩形/椭圆/箭头/直线/画笔/高亮/序号/文字/马赛克/区域马赛克`、`颜色 红/黄/绿/蓝/白`、`线宽 细/中/粗`、`撤销 (Ctrl+Z)`、`重做 (Ctrl+Y)`、`保存 PNG (Ctrl+S)`、`完成并复制到剪贴板 (Enter)`、`长截图 (L)`、`贴图 (P)`、`提取文字 (O)`、`取消截图 (Esc)`；初始撤销/重做 `enabled=False`。
+- 默认标签模式 658/860 选区在 2560×1440：主工具栏左侧 2 行，**保存/完成/取消三按钮相邻成组位于最后一行最右侧（右下角）**（`final2_toolbar_group_crop.png` / `toolbar_group_labels_crop.png`），左侧细分隔线；标签为 图标+中文名（颜色色名/线宽粗细名）；纯图标模式单行，操作组在右端（`overlay_icons_only_crop.png`）；工具栏宽度按最大可用宽度 1460 DIP 铺开，两行高度 104 DIP，完整在屏；`ToolbarLayout`/`ToolbarPlacement` 单测覆盖 100%/125%/150% 与 658 选区。
+- 取消按钮：文字输入中点击 → `cancel-button text-edit-canceled`，仅取消文字，覆盖层/选区保持；再次点击 → `cancel-button clicked` + `session action=cancel` + 会话关闭，无输出；普通选区/Esc 语义保持一致。
+- 新增工具实际操作（发布版/调试版）：区域马赛克拖拽矩形、序号连续放置 1→2（`annotation tool=Counter number=1/2`）、直线拖拽、高亮拖拽（半透明宽笔迹）均正常（`final_new_tools.png` 显示像素化区域/红色序号/直线/粉色高亮）；撤销/重做日志 `action=undo applied=4 … action=redo applied=5`；Enter 复制 PNG 输出含对应红色/粉色像素（`final_new_tools_output.png`）；单测覆盖渲染/区域像素化一致性。
 
-### 3.5 Win11 窗体、Fluent 控件与深色浮层回归
+### 3.5 回归（OCR/长截图/贴图/托盘/图标/主题）
 
-- **Win11 窗体**：设置窗口、OCR 结果面板、`AppDialog` 均记录 `win11-window title="…" corner_hr=0x00000000 backdrop_hr=0x00000000 extend_hr=0x00000000 border_hr=0x00000000 mica=True`（DWM 圆角/Mica/ExtendFrame/边框色全部成功）。截图可见圆角与 Mica 模糊透出：`final_settings_about.png`（设置）、`final_ocr.png`（OCR，700×520 Mica 圆角自定义标题栏 + 新图标 + 关闭按钮）、`final_dialog.png`/`final_dialog_crop.png`（单实例消息框，点击「确定」后进程退出 `app-exit`）。标题栏拖动/关闭按钮逻辑复用 `Win11Window.CreateTitleBar`（按钮内点击不触发拖动），设置窗口固定 900×600，OCR 通过 `WindowChrome` 保留可调尺寸。
-- **Fluent 控件**：设置页浅色色板 `#F3F3F3`/`#FFFFFF`/`#E5E5E5`/`#1A1A1A`/`#5D5D5D`/`#005FB8`，主按钮强调蓝白字、次按钮白底细边+底部加深、输入框焦点强调线、胶囊 ToggleSwitch（40×20 轨道 + 12 DIP 滑块，开/关与悬停态见 `final_settings_functions.png`）、侧边导航选中 `#E8F1FB` 底 + 左侧 3 DIP 强调条；字体预览与 `恢复默认（等线）` 见 `final_settings_appearance.png`；关于页新图标/版本/简介见 `final_settings_about.png`。
-- **深色浮层**：覆盖层工具栏保持 v0.6 放大尺寸/布局/21 图标与 UIA 名称，配色改 Win11 深色 Fluent——`final_overlay_selected.png`（`#202020` 面板、`#3A3A3A` 描边、矩形/完成 `#60CDFF` 底 + 深色图标、选中颜色块 `#2B2B2B` + `#60CDFF` 环、选区/手柄/参考线 `#4CC2FF`、`#202020` 尺寸标签与放大镜）；`overlay_labels.png`（14 DIP 等线文字标签两行换行）；`annot_crop.png`（椭圆标注红色 + 撤销可用）；`final_hud.png`（长截图 HUD `#202020` 面板、`#2B2B2B` 按钮、`#60CDFF` 完成/强调条与提示，外围 `#4CC2FF` 提示框）；`final_pin_menu_crop.png`（贴图 `#60CDFF` 边框 + 深色圆角右键菜单 `#202020`/`#2B2B2B`/`#3A3A3A`，UIA「复制图像」「另存为 PNG」「关闭贴图」）。
-- **功能回归**：Alt+A 框选 OCR 目标（1020,312,860,286）→ `O` 识别 `ocr panel result=ok lines=4 chars=99 language=zh-Hans-CN`（`final_ocr.png`），UIA 名称核对包含窗口标题 `文字识别结果 - 便捷截屏小工具`、`OCR 结果文本`、`复制全部`、`关闭`、`关闭 OCR 结果窗口`；`OCR 状态` 实际码点 `004F 0043 0052 0020 72B6 6001`（即「OCR 状态」）；`复制全部` → 剪贴板 99 字符/4 行；Esc 关闭面板 `ocr panel closed overlay-resumed`，再 Esc 取消 `session action=cancel`。椭圆标注后 Enter → `session action=copy output=860x286`，剪贴板 `860x286` 多格式位图；工具栏全部 21 个 UIA 名称在覆盖层/OCR 窗口可见（撤销/重做正确禁用/启用）。贴图 P → `pin created id=1 bounds=(1100,350,300,170)`，右键复制图像 300×170、关闭 `pin closed id=1 remaining=0`。长截图 L → HUD 状态与自动滚动 3 次拼接帧，`longcapture complete mode=copy width=632 height=1132`，剪贴板 632×1132。
-- **Win10 兼容**：`Win11Window.ApplyDwm` 对 `DwmSetWindowAttribute`/`DwmExtendFrameIntoClientArea` 全部 try/catch，DWM 失败或非 Win11 时将根背景设为不透明 `#F3F3F3`（`mica=False`）且保留内容布局/标题栏，不依赖 Win11 API 崩溃；本机为 Win11 26300 无法实测 Win10，逻辑路径已覆盖。
+- OCR 风格 A 面板（`final_ocr_styleA.png`）：窗口标题 `文字识别结果 - 便捷截屏小工具`，Win11 圆角自定义标题栏、渐变底、白卡、绿色状态胶囊、复制全部渐变按钮；识别 4 行 99 字符，复制全部剪贴板 99 字符；UIA 名称保留（OCR 状态/进度/结果文本/复制全部/关闭等）；Esc 关闭恢复覆盖层、再 Esc 取消。
+- AppDialog 风格 A（`final_dialog_styleA.png`）：单实例提示消息框渐变底+白卡+渐变确定按钮，点击确定后第二实例 `app-exit`。
+- 长截图（`final_hud.png`）：HUD 深色面板 + 渐变完成按钮 + `#38BDF8` 选区框，自动滚动 3 次拼接到 1132px 完成复制 632×1132；多边形下禁用提示见 3.3。
+- 贴图（`final_pin_menu.png`）：贴图窗口透明背景 + `#38BDF8` 边框 + 深色 Win11 Fluent 右键菜单，复制图像/关闭正常。
+- 托盘：tooltip 仍为「便捷截屏小工具 — Alt+A 截图，双击打开设置，右键菜单」；双击打开设置（无 capture-start）；右键菜单首项「截图」→ `tray-menu capture`/`capture-start trigger=tray`；Alt+A `event=hotkey` 正常；新图标保持不变；截图底图/设置/OCR/消息框/覆盖层均正常。
+- 截图保存/取消/长截图/贴图默认文件名模板应用见 3.2；旧 settings（无 settingsVersion）迁移与 uiFont 保留见 3.1；等线默认字体/放大镜/吸附阈值/标签开关/保存目录全部沿用并回归。
 
 ### 3.6 安装器与升级链路
 
-- **真实 AppId 0.7.0 对 `F:\xhai-screen-capture`（v0.6.0）只读检测**：普通启动 `dist\XhaiScreenCapture-Setup-0.7.0.exe /LOG=orca-v07\real-060-readonly.log` → 弹窗「检测到已安装 便捷截屏小工具 0.6.0（位于 F:\xhai-screen-capture）。是否升级到 0.7.0？升级将保留您的设置、已保存的截图与开机自启配置。」（`final_setup_real_prompt_crop.png`）；日志 `upgrade-detect found=True view=HKCU64 version="0.6.0" known=1 location="F:\xhai-screen-capture" relation=-1` → 点击「否」→ `User chose No.`、`upgrade-decision user-declined-upgrade`、`InitializeSetup returned False` 退出。安装后复核 `F:\` 三文件 SHA256、真实桌面/开始菜单快捷方式 SHA256（`8FD02F55…AC66` / `C82B9EDD…213B`）与卸载项 0.6.0 全部未变；未创建默认安装目录/未新增快捷方式。
-- **测试 AppId `{B6F6F6F6-2222-4333-8444-555566667777}` 0.6.0→0.7.0 完整升级**：从 git 提交 `f9f433b` 以 `git archive` 导出 v0.6 源码到临时目录构建 0.6.0 单文件（76,332,010 字节，SHA256 `05C98E4EC75B4467B439EE685D6973564463D68635239075D31F2940F682D671`），用 v0.6 安装脚本仅替换测试 AppId/输出目录/Source 编译 `XhaiScreenCapture-TestSetup-0.6.0.exe`；静默装入 `orca-v07\upgrade-060\app`（日志 `install-old-060.log`：安装成功、测试卸载项 `DisplayVersion=0.6.0`、InstallLocation 临时目录、开始菜单快捷方式指向临时 exe）。预置测试标记：`settings.json`（SHA256 `CB4062C5DED69E5A86571C24BF130EA4D4218AD5EADF568D8F4B5F2938A2296C`）、`%LOCALAPPDATA%\XhaiScreenCapture\upgrade-preserve-marker.txt`（SHA256 `BD7FFEA177A3FFD9C801B057F2796228F3D66FA0C2236D91CAA98DFEA2723033`）、HKCU Run `XhaiScreenCapture` = `"…\upgrade-060\app\XhaiScreenCapture.exe" --autostart`。
-  - 运行测试 0.7.0 安装包（`upgrade-060-070-wizard2.log`）：弹窗「检测到已安装 便捷截屏小工具 0.6.0（位于 …\upgrade-060\app）。是否升级到 0.7.0？…」（`final_upgrade_060_070_prompt.png`）→ 点击「是」→ 中文升级向导欢迎页「欢迎使用 便捷截屏小工具 升级向导 / 检测到已安装 … 0.6.0 … 即将升级到 0.7.0；升级将保留…」（`final_upgrade_step1_crop.png`）→ 目录页预填旧目录（`final_upgrade_dir.png`，确认「文件夹已存在」选「是」）→ 任务页保留旧桌面快捷方式（`final_upgrade_tasks.png`）→ 准备安装（`final_upgrade_ready.png`）→ 完成页「完成 便捷截屏小工具 升级向导 / 已从 0.6.0 升级到 0.7.0。您的设置、已保存的截图与开机自启配置已保留。」（`final_upgrade_finish_crop.png`）并勾选「立即运行」自动启动安装版。
-  - 升级后验证：安装目录 exe 更新为 0.7.0（76,554,333 字节，SHA256 `77E6C9F8…79E6`）；卸载项 `DisplayName=便捷截屏小工具 0.7.0`、`DisplayVersion=0.7.0`、`InstallLocation` 保持旧临时目录；开始菜单与桌面 `便捷截屏小工具.lnk` 目标均指向旧临时目录新 exe（旧桌面快捷方式存在策略生效）；Run 值保持原 `--autostart`；`settings.json` 与日志目录标记文件 SHA256 与升级前完全一致（数据保留）；安装版进程从升级目录启动，日志 `settings loaded existed=True usedDefaults=False warnings=0`、`autostart registry-enabled=True`、`ui-font requested="等线" effective="DengXian"`、`hotkey register gesture=Alt+A ok=True`。
-  - 安装版热键/OCR 回归：Alt+A 唤起覆盖层框选 OCR 目标 → O 识别 4 行 99 字符（日志 `ocr recognized language=zh-Hans-CN … lines=4 chars=99`、`ocr panel result=ok`），`复制全部` 剪贴板 99 字符，Esc 关闭面板/取消会话正常。
-- **静默卸载/静默全新安装**：升级测试安装 `unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` → 退出码 0，清理安装目录 exe/unins、开始菜单/桌面快捷方式、测试卸载项与 Run 值，AppData 标记文件保留；随后测试 AppId 0.7.0 包以 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=…\fresh-070\app` 静默全新安装 → 退出码 0，注册项 `便捷截屏小工具 0.7.0`、InstallLocation 新目录、开始菜单指向新目录、默认未创建桌面快捷方式（`install-fresh-070.log`）；之后静默卸载清理。
-- **清理复核**：测试 AppId 卸载项数量 0；HKCU Run `XhaiScreenCapture` 为空（恢复测试前基线）；无 `XhaiScreenCapture.exe` 进程；真实桌面/开始菜单快捷方式从备份恢复，SHA256 校验与基线一致且目标指向 `F:\xhai-screen-capture\XhaiScreenCapture.exe`；真实 `F:\` 三文件哈希与卸载项 0.6.0 保持未变；测试日志目录标记与临时安装目录已删除；`settings.json` 已恢复测试前原内容（`uiFont:"微软雅黑"`，备份 `orca-v07\backup\settings.json`）。
+- **真实 AppId 0.8.0 最终安装包对 `F:\xhai-screen-capture`（v0.7.0）只读检测**：弹窗「检测到已安装 便捷截屏小工具 0.7.0（位于 F:\xhai-screen-capture）。是否升级到 0.8.0？…」→ 点击「否」→ 日志 `upgrade-detect found=True view=HKCU64 version="0.7.0" known=1 location="F:\xhai-screen-capture" relation=-1`、`User chose No.`、`upgrade-decision user-declined-upgrade`（`real-070-readonly-final.log`）；复核 `F:\` 三文件、真实快捷方式哈希与 0.7.0 卸载项全部未变。
+- **测试 AppId `{B6F6F6F6-2222-4333-8444-555566667777}` 0.7.0→0.8.0**：从提交 `e804c70` 导出 v0.7 源码构建临时 0.7.0 exe（SHA `5093D437…BC43`）并编译测试 0.7.0 包；静默装入临时目录并预置 settings.json（SHA `9A64D19C…D936`）/日志标记（`EE3C3203…E044`）/Run `--autostart`。早期 0.8.0 构建交互验证弹窗 0.7.0→0.8.0 → 是 → 升级向导（欢迎/目录预填/文件夹已存在确认/任务/准备/完成「已从 0.7.0 升级到 0.8.0…已保留」/自动启动），随后最终 0.8.0 测试包（重编译含最终 exe）静默升级复验：退出码 0，旧目录 exe 更新为最终 0.8.0 `6C5C359B…CF15`，卸载项 `便捷截屏小工具 0.8.0`/InstallLocation 旧目录、桌面/开始菜单快捷方式指向旧目录、Run 保留、settings.json 与日志标记 SHA 完全不变；安装版（升级程序启动）Alt+A 热键与 OCR 4 行 99 字符复制全部通过，日志 `settings loaded existed=True usedDefaults=False`、`autostart registry-enabled=True`、`host-framework-dependent=False`。
+- **静默卸载/全新静默安装**：升级安装卸载退出码 0，清理 exe/unins/快捷方式/卸载项/Run，保留 AppData 标记；测试 0.8.0 包 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=…\fresh-080\app` 静默全新安装退出码 0（卸载项/开始菜单指向新目录、默认无桌面快捷方式），再静默卸载完成。
+- **清理复核**：测试 AppId 卸载项 0；HKCU Run 空；无 Xhai 进程/测试目标窗口；临时安装目录删除；真实桌面/开始菜单快捷方式从备份恢复 SHA256 与基线一致（`2C578951…3F4B`/`6E1A17B4…2117`）；`settings.json` 恢复测试前备份；真实 `F:\` 0.7.0 三文件哈希与卸载项未变。
 
-## 4. 多屏 / 高 DPI 验证范围
-
-本机仅有 1 台活动 2560×1440 @100% 显示器（其余为未激活虚拟显示适配器），无法实机验证混合 DPI 多屏。已通过单测覆盖：多屏物理↔DIP/工具栏停靠/放大镜翻转/吸附/导出；`ToolbarLayout` 在 100%/125%/150% 下的最大宽度与 1180 下限；v0.7 设置/OCR/消息框以 DIP 布局并使用 900×600 固定 DIP 窗口、DWM/Mica 随系统缩放；本机 100% 实机验证。多屏混合 DPI 实机表现仍建议在真实多屏环境补充手测。
-
-## 5. 逐条对照
+## 4. 逐条对照（含追加要求）
 
 | 需求 | 实现/验证 | 结果 |
 | --- | --- | --- |
-| 设置窗口方案 A 900×600 固定 DIP，左 198 DIP 导航 + 右内容 + 底部取消/保存 | 重写 `SettingsWindow`，左侧 5 分类导航（`设置分类 …` UIA）、右侧页面、固定底部；实测 830,396,900,600、5 页切换、跨页保留、取消不写盘、保存统一生效 | 通过 |
-| 5 页内容与原有 UIA 名称 | 截图/热键、保存、功能开关 ToggleSwitch+阈值、界面与外观字体+标签、关于；全部原名称保留 + 导航/标题新增 | 通过 |
-| 热键占用警示与禁用保存（占用→释放→恢复） | 后台占用输入立即红条错误 1409、保存禁用；释放后 available=True、保存恢复；回滚逻辑沿用 v0.4 | 通过 |
-| 默认字体改等线，恢复默认（等线），旧配置不迁移 | `AppBrand.DefaultUiFont="等线"`、解析器默认 DengXian、按钮/UIA/关于/README 同步；清空配置启动等线；旧 `幼圆` 保留并提示回退；测试更新 | 通过 |
-| 托盘双击打开设置（不再截图），右键菜单/Alt+A 仍截图 | `TrayIcon` 双击调用 `_onSettings`；日志 `tray-double-click action=settings` 无 capture；重复双击置前；右键首项/Alt+A 日志验证 | 通过 |
-| 新科技感图标多尺寸用于 exe/窗口/托盘/安装包/快捷方式/卸载项 | 新 `app.ico` 9 帧 99,820 字节；`AppIcon`/Window.Icon/托盘提取/SetupIconFile/快捷方式图标；预览 `icon_preview.png`、`icon_in_apps.png` | 通过 |
-| Win11 窗体圆角/Mica/标题栏/不留旧边框 | `Win11Window` DWM attr 成功日志、截图设置/OCR/消息框 Mica 圆角自定义标题栏；Win10 fallback try/catch | 通过（Win10 仅代码路径） |
-| Win11 Fluent 色板/控件/胶囊开关/导航选中态 | `AppTheme` 新色板、按钮/输入框焦点线/ToggleSwitch/导航、深色 Tooltip/菜单；截图与 UIA 开关验证 | 通过 |
-| 深色浮层统一 Win11 深色 Fluent，保持工具栏 v0.6/21 图标/UIA | 工具栏颜色更新、尺寸/图标/UIA 不变；选区/放大镜/Toast/文字框/HUD/提示框/贴图菜单改色；回归截图与功能通过 | 通过 |
-| 版本 0.7.0 / 发布 / 安装包 / 升级检测 | csproj/AppBrand/iss/publish 0.7.0；417 测试；发布 exe 76,554,333 SHA `77E6…79E6`；Setup 71,032,923 SHA `E7BB…8F45`；真实只读检测点否零改动；测试 AppId 0.6→0.7 向导弹窗/就绪/完成、保留数据、静默卸载/全新静默安装、安装版热键/OCR | 通过 |
-| 文档与提交 | README/ACCEPTANCE 更新；功能提交 `9cc2f96` + 文档提交 | 完成 |
+| 设置窗口风格 A 5 页（无重复标题、无左侧竖条、浅蓝渐变/白卡/蓝青渐变/键帽/胶囊/步进器） | `SettingsWindow`/`AppTheme` 重写；5 页截图、功能验证、UIA 保留 | 通过 |
+| 追加：侧栏导航图标缩小（≈11–12 DIP 小于文字、无大色块、选中浅蓝底/无左竖条） | `AppTheme.CreateNavigationButton` 12 DIP 矢量小图标；截图 `final2_settings_p2.png` 等 | 通过 |
+| OCR 面板/AppDialog 风格 A；DWM 圆角自定义标题栏无 Mica；Win10 回退 | `OcrResultWindow`/`AppDialog`/`Win11Window` 重写；截图与日志 `mica=False style=A`；DWM try/catch | 通过（Win10 代码路径） |
+| 多边形截图：G 入口提示、逐点/Backspace/双击/Enter、Esc/右键取消、顶点拖动、标注裁剪、透明输出、PNG+剪贴板、长截图禁用 | Core `PolygonCapture`/`PolygonMask`、`OverlayWindow`/`CaptureSession`/`ExportComposer`/`ClipboardWriter`；实机与单测 | 通过 |
+| 工具栏「取消」按钮（X+中文、UIA `取消截图 (Esc)`、同 Esc 语义） | 取消按钮日志/行为/文字输入态验证 | 通过 |
+| 追加：保存/完成/取消一组放右侧/右下侧（顺序 保存、完成、取消，换行时最后一行右侧） | 工具栏 Grid 两列 + 操作组 StackPanel 右下对齐；截图 `final2_toolbar_group_crop.png`；布局单测 | 通过 |
+| 区域马赛克（矩形整块打码，保留涂抹马赛克） + 单测 | `RegionMosaicAnnotation`/渲染/导出；实机与单测 | 通过 |
+| 序号（1 递增/规则/撤销复用）、直线、高亮（40% 宽笔迹） + 图标/ToolTip/标签/UIA/撤销/导出 | 模型/渲染/工具栏/覆盖层；实机与单测 | 通过 |
+| 工具栏默认中文标签、settingsVersion 迁移、26 按钮换行不溢出不遮选区、关闭标签纯图标 | `AppSettings`/`SettingsCodec`/`ToolbarLayout`/`ToolbarControl`/`RepositionToolbar`；单测+实机 | 通过 |
+| 追加：截图文件命名格式配置（默认模板/占位符/三类实时预览/校验拒绝或回退/超长/旧配置默认非法回退警告/三类另存为应用/单测） | Core `CaptureNaming`、`AppSettings`/`SettingsCodec`、设置页模板卡、`CaptureSession`/`LongCaptureController`/`PinWindow`；44 单测+实机对话框截图 | 通过 |
+| 版本 0.8.0、发布/安装包、真实 F:\ 只读检测、测试 AppId 0.7→0.8 升级/卸载/全新安装、安装版热键/OCR | 上述 2.2/3.6；最终 exe 76,573,186 `6C5C…CF15`、Setup 71,055,098 `0222…B219` | 通过 |
+| 文档与提交 | README/ACCEPTANCE 更新；功能提交 `4d66631` + 文档提交 | 完成 |
 
-## 6. 问题、取舍与已知限制
+## 5. 取舍与已知限制
 
-- **Win11 Mica 与透明窗体**：WPF 的 `AllowsTransparency=true` 分层窗口无法使用系统 Mica，改用 `WindowStyle=None` + `WindowChrome` + 非分层窗口 + `DwmExtendFrameIntoClientArea` + `DWMWA_SYSTEMBACKDROP_TYPE`，根背景使用 `#CCF3F3F3` 半透明层透出云母；DWM 回退时根背景变不透明。窗体圆角由 DWM 完成，不自行裁剪内容。
-- **自定义标题栏**：沿用 `WindowChrome`（`CaptionHeight=0`）由标题栏 `DragMove()` 处理拖动，关闭按钮位于标题栏右侧（悬停红底白叉）；设置窗口固定不可调整，OCR 通过 `WindowChrome.ResizeBorderThickness` 保留缩放与双击最大化；`AppDialog` 保持 SizeToContent 高度与 Topmost。
-- **原生菜单/气泡**：托盘右键菜单与系统气泡为 Win32 原生控件，无法套用应用内 WPF 模板，在 Win11 上由系统绘制为 Win11 风格；应用内 ToolTip、贴图右键菜单、浮层全部使用深色 Fluent 模板。
-- **设置窗口固定尺寸**：900×600 固定 DIP 在 1280×720 及以上可完整显示；更小屏幕无法收缩窗口（页面内部可滚动），按需求采用固定方案。
-- **字体兼容**：本机已安装等线（DengXian），默认等线生效；旧 `settings.json` 保存的 `"幼圆"` 不迁移，本机缺失时回退 `Microsoft YaHei` 并提示；无法在本机实测安装幼圆后的真实渲染与其它机器字体差异，由 `UiFontResolver` 单元测试覆盖。
-- **多屏/高 DPI**：受单台 2560×1440@100% 显示器限制，混合 DPI 多屏仍仅由单元测试覆盖逻辑，未实机验证。
-- **安装器**：真实 AppId 对 `F:\` 仅只读检测点否；升级执行链路、静默卸载/全新静默安装与数据保留通过测试 AppId 端到端验证；`taskkill /IM XhaiScreenCapture.exe /F` 会结束所有同名进程；未做代码签名；不提供自动更新、暗色模式切换、多语言、云端 OCR、跨平台。
-- **验收环境噪声**：共享桌面存在其它并发应用/远程窗口；截图背景可见无关窗口，但本应用窗口/覆盖层/UIA/日志/剪贴板/安装器验证均按独立证据完成。
-- 证据目录：`C:\Users\Administrator\AppData\Local\Temp\orca-v07\`（截图、日志、备份、测试包、图标预览）与 `...\orca-v07-tools\`（验收脚本）；未纳入仓库。
+- **设置风格 A**：900×600 固定 DIP 不可缩放，更小屏幕依赖页内滚动；侧栏小图标为 12 DIP 矢量图标而非大色块；保存页内容较长时出现细滚动条（三行预览默认首屏可见）。
+- **多边形**：仅支持单显示器、非自交多边形裁剪，G 重新开始会丢弃原选区/标注；不参与吸附/缩放手柄；`{seq}` 等语义见下；贴图/OCR 基于外接矩形（OCR 不按多边形形状过滤图像）；透明粘贴依赖目标支持 DIBV5/PNG（`.NET WinForms Clipboard.GetImage()`/CF_BITMAP 路径可能不保留 alpha），PNG 保存/PNG 格式 alpha 正确；不实现多边形顶点插入/删除非末尾顶点/曲线边。
+- **标注**：序号按当前生效最大序号 + 1（撤销最高序号复用，重启/新会话重置），不持久化；高亮固定 40% 透明度、线宽 5/8/12 DIP，无独立透明度/混色设置；区域马赛克只支持矩形且块大小固定 10 物理像素；所有标注仍不能选中移动/编辑（除多边形顶点拖动与撤销/重做）。
+- **工具栏**：26 按钮 + 默认标签使工具栏宽度按最大可用宽度（下限 1460）铺开，窄选区时宽于内容；操作组固定在右下侧，主工具栏在左换行；纯图标模式单行（1418 旧估算更新为 1402）；无用户自定义图标/主题切换。
+- **文件名模板**：占位符仅支持 `{type}/{yyyy}/{MM}/{dd}/{HH}/{mm}/{ss}/{yyyyMMdd}/{HHmmss}/{seq}`；未知占位符/花括号/非法字符/尾点尾空格/超长拒绝；`{seq}` 进程内递增、重启重置、取消对话框也递增、设置预览不消费；不支持路径/子目录/日期算式格式；所有保存对话框仍允许用户改名/改路径。
+- **Win11/风格**：DWM 圆角/浅色细边在 Win11 生效，Win10 上 DWM 失败回退可用无圆角窗体；不再使用 Mica；浅色主题无暗色切换；托盘原生菜单/气泡和系统文件对话框由系统绘制。
+- **安装器**：真实 AppId 对 `F:\` 仅只读检测；升级执行通过测试 AppId 端到端验证；`taskkill /IM XhaiScreenCapture.exe /F` 会结束所有同名进程；未签名；无自动更新/暗色模式/多语言/跨平台/云端 OCR。
+- 证据目录：`C:\Users\Administrator\AppData\Local\Temp\orca-v08\` 与 `...\orca-v08-tools\`（未纳入仓库）。
