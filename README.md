@@ -1,4 +1,4 @@
-# 便捷截屏小工具（xhai-screen-capture）v0.4
+# 便捷截屏小工具（xhai-screen-capture）v0.5
 
 一个面向 Windows 的轻量桌面截图工具（中文名 **便捷截屏小工具**，项目代号 **xhai-screen-capture**）：C# + WPF，纯 Win32 P/Invoke 实现托盘、全局热键、窗口识别、屏幕捕获、输入过滤、长截图滚动拼接与开机自启；OCR 使用系统内置 `Windows.Media.Ocr`，**不引入任何第三方 NuGet 包**。目标体验参考 PC 微信截图（Alt+A）：一键冻结全屏、悬停选窗或拖拽框选、即时标注、放大镜取色、边缘/窗口吸附、长截图、贴图置顶、OCR 提取文字、Enter 复制、Ctrl+S 保存；并提供自包含单文件发布、简体中文安装向导与每用户安装程序。
 
@@ -7,10 +7,27 @@
 ## 名称与项目代号
 
 - **用户可见中文名**：`便捷截屏小工具`（托盘 tooltip、设置/OCR/长截图窗口标题、关于、消息框、单实例提示、安装向导、开始菜单/桌面快捷方式、卸载项、exe 的 ProductName/FileDescription 等）。
-- **项目代号与兼容标识（保持 v0.1–v0.3 不变，避免用户数据与自启失效）**：仓库/项目代号 `xhai-screen-capture`；可执行文件名 `XhaiScreenCapture.exe`；安装包文件名 `XhaiScreenCapture-Setup-0.4.0.exe`；安装目录 `%LOCALAPPDATA%\Programs\xhai-screen-capture`；设置/日志目录 `%APPDATA%\XhaiScreenCapture`、`%LOCALAPPDATA%\XhaiScreenCapture`；开机自启 Run 值名 `XhaiScreenCapture`。
-- **文案集中管理**：应用代码内所有用户可见名称/版本来自 Core `XhaiScreenCapture.Core.Branding.AppBrand`（`Name` / `Version` / `WindowTitle(...)` / `AboutTitle` / `TrayTooltip(...)` 等）；安装脚本 `installer/xhai-screen-capture.iss` 的 `#define MyAppName` 与安装/卸载文案同步为「便捷截屏小工具」；csproj 的 `Product/AssemblyTitle/Description`、`FileVersion=0.4.0.0` 同步。
+- **项目代号与兼容标识（保持 v0.1–v0.3 不变，避免用户数据与自启失效）**：仓库/项目代号 `xhai-screen-capture`；可执行文件名 `XhaiScreenCapture.exe`；安装包文件名 `XhaiScreenCapture-Setup-0.5.0.exe`；安装目录 `%LOCALAPPDATA%\Programs\xhai-screen-capture`；设置/日志目录 `%APPDATA%\XhaiScreenCapture`、`%LOCALAPPDATA%\XhaiScreenCapture`；开机自启 Run 值名 `XhaiScreenCapture`。
+- **文案集中管理**：应用代码内所有用户可见名称/版本来自 Core `XhaiScreenCapture.Core.Branding.AppBrand`（`Name` / `Version` / `WindowTitle(...)` / `AboutTitle` / `TrayTooltip(...)` 等）；安装脚本 `installer/xhai-screen-capture.iss` 的 `#define MyAppName` 与安装/卸载文案同步为「便捷截屏小工具」；csproj 的 `Product/AssemblyTitle/Description`、`FileVersion=0.5.0.0` 同步。
 
-## v0.4 新增
+## v0.5 新增（安装器升级流程）
+
+版本 `0.5.0`，应用本体功能不变（v0.4 全部功能与验收不回归），安装器升级体验重做：
+
+- **启动时检测已安装版本**：`InitializeSetup` 从卸载注册项 `{GUID}_is1`（`HKCU64`、`HKCU32`、`HKCU`、`HKLM64`、`HKLM32`、`HKLM` 各视图，按顺序取第一个存在的键）读取 `DisplayVersion`、`InstallLocation`；`InstallLocation` 为空时回退解析 `UninstallString` / `DisplayIcon`。读取不到 `DisplayVersion` 的旧版按“旧版本（未记录版本号）”处理；版本比较在 Inno Pascal 与 Core `AppVersionComparer` 中实现相同规则（1–4 段数字、`v` 前缀、`-`/`+` 后缀忽略）。
+- **升级/相同版本/更高版本/全新安装四种分支**：
+  - 已安装旧版本 `< 0.5.0`：简体中文弹窗「检测到已安装 便捷截屏小工具 0.3.0（位于 F:\xhai-screen-capture）。是否升级到 0.5.0？升级将保留您的设置、已保存的截图与开机自启配置。」（无版本号时显示「旧版本（未记录版本号）」）。「是(Y)」→ 进入升级向导（欢迎页标题「欢迎使用 便捷截屏小工具 升级向导」、完成页标题「完成 便捷截屏小工具 升级向导」并提示从旧版本升级到 0.5.0）；「否(N)」→ 直接退出，不做任何改动。
+  - 已安装相同版本 `0.5.0`：弹窗「检测到已安装相同版本 便捷截屏小工具 0.5.0（位于 …）。是否重新安装/修复？重新安装将保留您的设置、已保存的截图与开机自启配置。」是→沿用该目录重装（向导标题「重新安装向导」）；否→退出。
+  - 已安装更高版本：弹窗「检测到已安装更高版本 便捷截屏小工具 9.9.9（位于 …），当前安装包版本为 0.5.0。建议不要降级；是否仍要继续安装（降级）？」默认按钮为「否(N)」；否→退出；是→明确进入降级安装向导（标题「降级安装向导」）。**静默模式遇到更高版本直接中止（退出码 1），不静默覆盖**。
+  - 无已安装版本：保持 v0.4 全新安装流程，默认 `%LOCALAPPDATA%\Programs\xhai-screen-capture`，桌面快捷方式任务默认不勾选。
+- **就地升级（沿用旧安装目录）**：升级/重装/降级确认后默认沿用检测到的旧 `InstallLocation`（`UsePreviousAppDir=no` 防止 Inno 隐式选择其它目录）；目录页保留并预填旧目录，用户可修改（若显式传 `/DIR=` 则尊重命令行）；向导欢迎/完成页文案体现「升级 / 重新安装 / 降级」。
+- **升级执行**：`CurStepChanged(ssInstall)` 先 `taskkill /IM XhaiScreenCapture.exe /F` 结束运行中的旧版/新版进程；覆盖安装 exe/unins 文件并更新卸载项 `DisplayName=便捷截屏小工具 0.5.0`、`DisplayVersion=0.5.0`；删除旧名/旧快捷方式（当前用户开始菜单与桌面 `xhai 截图.lnk`、`便捷截屏小工具.lnk`），再由 `[Icons]` 重建 `便捷截屏小工具.lnk`。
+- **快捷方式策略**：升级前检测当前用户桌面是否存在旧版桌面快捷方式（`xhai 截图.lnk` 或 v0.4 的 `便捷截屏小工具.lnk`）——存在则自动勾选 `desktopicon` 任务（界面升级时显示已勾选，静默升级同样生效），升级后重建新的 `便捷截屏小工具.lnk`；不存在则保持任务默认不勾选、不创建桌面快捷方式。开始菜单快捷方式总是重建。用户可在任务页手动取消勾选以不创建桌面快捷方式。
+- **用户数据与自启**：升级不删除 `%APPDATA%\XhaiScreenCapture\settings.json`、日志与截图；同目录升级保持 `HKCU\...\Run\XhaiScreenCapture` 原值（继续有效）；若用户修改了安装目录（`/DIR` 或目录页改路径），升级脚本把已启用的自启 Run 值更新为 `"<新目录>\XhaiScreenCapture.exe" --autostart`（未启用不创建）；未改目录但 Run 值存在则原样保留。设置/日志在升级后哈希不变。
+- **静默升级**：`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` 检测到旧版本/相同版本时**不弹窗**直接就地升级/重装到旧目录（退出码 0，任务/快捷方式按上策略处理，自动结束旧进程）；无旧版时静默装默认目录；更高版本静默中止退出码 1、不改文件。
+- **版本与测试**：版本 `0.5.0`（csproj / 关于 / exe 版本信息 / 安装项 / 安装包文件名 `dist\XhaiScreenCapture-Setup-0.5.0.exe`）；新增 Core `XhaiScreenCapture.Core.Upgrade.AppVersionComparer`（版本解析/比较/关系判定/安装目录规范化）与 50 个单测，测试从 346 增至 **396**。Debug/Release 均 0 警告 0 错误。
+
+## 历史：v0.4 新增
 
 - **中文名「便捷截屏小工具」**：所有用户可见名称由 `AppBrand` 统一输出；窗口标题如「设置 - 便捷截屏小工具」「文字识别结果 - 便捷截屏小工具」「长截图 - 便捷截屏小工具」；关于显示「便捷截屏小工具 v0.4.0」；托盘 tooltip/气泡、单实例提示、启动失败提示、安装向导/快捷方式/卸载项/版本信息全部更新；exe/安装包/自启 Run 值/数据目录等兼容标识保持 ASCII 不变。
 - **简体中文安装向导**：`installer/ChineseSimplified.isl` 为 Inno Setup 官方 issrc 仓库的简体中文语言文件（版本 6.5.0+，适配本机 Inno 6.7.3；上游路径为 `Files/Languages/ChineseSimplified.isl`，并非旧文档所写的 `Unofficial` 子目录）；`.iss` 的 `[Languages]` 仅保留 `chinesesimplified`；欢迎、选择目录、附加任务、准备安装、正在安装、完成、退出确认、卸载确认/完成等全部中文；任务「创建桌面快捷方式」、立即运行「立即运行 便捷截屏小工具」、卸载确认与完成页显式说明数据保留策略。
@@ -28,7 +45,7 @@
 - **打包与安装程序**：新增 `publish.ps1` / `publish.cmd`（`dotnet publish -c Release -r win-x64 --self-contained true` 单文件压缩）输出 `dist\win-x64\XhaiScreenCapture.exe`；新增 Inno Setup 6 脚本 `installer\xhai-screen-capture.iss`，实际编译出 `dist\XhaiScreenCapture-Setup-0.3.0.exe`。每用户安装到 `%LOCALAPPDATA%\Programs\xhai-screen-capture`（无需管理员），创建开始菜单快捷方式与可选桌面快捷方式、可选立即运行、卸载器；卸载删除安装文件/快捷方式与 `HKCU\...\Run\XhaiScreenCapture` 自启值，**保留**用户设置/日志/截图。自包含版本开机自启直接写安装后 exe 路径（无 cmd 包装）；非自包含开发构建保留 v0.2 的 `cmd.exe` 包装 `DOTNET_ROOT` 逻辑。
 - **版本与测试**：版本 `0.3.0`；测试从 250 增至 **316** 个（v0.3 新增 66 个纯逻辑/渲染测试）。Debug/Release 均 0 警告 0 错误。
 
-## 功能（v0.4）
+## 功能（v0.5）
 
 ### 1. 常驻与唤起
 - 单实例：`Local\XhaiScreenCapture.SingleInstance` Mutex；普通重复启动弹出主题化提示框（标题「便捷截屏小工具」，正文「便捷截屏小工具已在运行。…」）后退出；`--autostart` 触发的重复实例静默退出。
@@ -163,7 +180,7 @@
   4. **界面与外观**：
      - **界面字体**：可编辑输入框（UIA 名「界面字体选择框」）+ 下拉按钮（UIA 名「展开字体列表」）+「恢复默认（幼圆）」按钮；点击下拉弹出已安装字体列表（`Fonts.SystemFontFamilies`，中文名优先，条目以自身字体显示名称与 `Aa 123` 样例），输入文字即时筛选（匹配显示名/族名/别名，不区分大小写），支持鼠标选择与键盘 ↓/↑/Enter/Esc；下方实时提示（未安装时如「本机未安装「幼圆」，当前使用 微软雅黑」，已安装时「当前使用：等线（DengXian）」）与预览框（用实际生效/所选字体显示「便捷截屏小工具 · 字体预览 Aa 0123 你好世界」）。
      - **工具栏显示文字标签**：复选框（UIA 名「工具栏显示文字标签」，默认未勾选），说明默认纯图标 + 悬停提示、开启后显示文字并在窄选区自动换行。
-  5. **关于**：`便捷截屏小工具 v0.4.0`（读取程序集 `InformationalVersion`）、平台与快捷键/项目代号说明。
+  5. **关于**：`便捷截屏小工具 v0.5.0`（读取程序集 `InformationalVersion`）、平台与快捷键/项目代号说明。
 - 明确「保存 / 取消」：`保存` 立即应用并写盘，`取消`/关闭窗口不修改任何设置。
   - 热键：保存时仍执行 `ApplySettingsCore` 校验与注册；与当前生效热键不同时先注销旧热键再注册新热键；**被占用/无效/保存瞬间竞争失败时提示具体原因（如错误 1409）、重新注册旧热键并保留原热键，窗口保持打开且不保存任何更改**；成功后旧热键失效、新热键立即生效。热键未变但当前未注册时，保存会重试注册；失败时按 v0.2 行为允许保存其它设置并给出警告（UI 通常在探测占用时已禁用保存）。
   - 开机自启：按设置页目标同步注册表；失败则回滚热键并阻止保存；`settings.json` 写入失败时回滚热键/自启。
@@ -218,23 +235,36 @@
 
 - **自包含单文件发布**（`publish.cmd` 或 `powershell -ExecutionPolicy Bypass -File publish.ps1`）：
   - 执行 `dotnet publish src\XhaiScreenCapture.App\XhaiScreenCapture.App.csproj -c Release -r win-x64 --self-contained true`，附加 `PublishSingleFile=true`、`IncludeNativeLibrariesForSelfExtract=true`、`EnableCompressionInSingleFile=true`、`DebugType=None`、`DebugSymbols=false`，输出目录 `dist\win-x64`（`dist/` 已加入 `.gitignore`）。
-  - 输出仅 1 个文件 `dist\win-x64\XhaiScreenCapture.exe`：**72.79 MB**（76,330,721 字节；SHA256 `ED3564E986BEF66230FCCFD61709180E896E3271F42C0D93CC1469C5040795BB`）。脚本校验不存在 `runtimeconfig.json`/`deps.json`/`pdb`，并在清空 `DOTNET_ROOT`、`PATH` 仅保留 `C:\Windows\System32;C:\Windows` 的环境下启动冒烟（启动后结束进程）；日志 `host-framework-dependent=False`、`app-start name="便捷截屏小工具" version=0.4.0`。
+  - 输出仅 1 个文件 `dist\win-x64\XhaiScreenCapture.exe`：**72.80 MB**（76,331,598 字节；SHA256 `D6D84E2A6F33D15403D1DD1AF3C74FB640CDD7B88B0ACE84170FCE40DDAC58C4`）。脚本校验不存在 `runtimeconfig.json`/`deps.json`/`pdb`，并在清空 `DOTNET_ROOT`、`PATH` 仅保留 `C:\Windows\System32;C:\Windows` 的环境下启动冒烟；日志 `host-framework-dependent=False`、`app-start name="便捷截屏小工具" version=0.5.0`；exe `FileDescription/ProductName=便捷截屏小工具`、`FileVersion=0.5.0.0`、`ProductVersion=0.5.0`。
 - **Inno Setup 6 简体中文安装程序**（`installer\xhai-screen-capture.iss` + `installer\ChineseSimplified.isl`）：
-  - 语言文件：官方 `jrsoftware/issrc` 仓库 `Files/Languages/ChineseSimplified.isl`（文件头 `Inno Setup version 6.5.0+ Chinese Simplified messages`，维护者 Kira；上游实际路径不在 `Unofficial/` 子目录），随仓库提交在 `installer/ChineseSimplified.isl`；`.iss` 仅配置 `Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"`，所有页面/提示/按钮/任务/卸载文案为简体中文。
-  - 编译：`"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\xhai-screen-capture.iss` → `dist\XhaiScreenCapture-Setup-0.4.0.exe`（**70,790,716 字节 ≈ 67.51 MiB**，SHA256 `F6AAB3A2E6055E39F3EAF78C8A68CA76F636F12C52FF4B65697975E50DBD5C98`）。
-  - 安装配置：`AppName=便捷截屏小工具`、`AppVerName=便捷截屏小工具 0.4.0`、`AppId` 保持 v0.3 同一 GUID（升级兼容）；`PrivilegesRequired=lowest`、`DefaultDirName={localappdata}\Programs\xhai-screen-capture`（始终默认 `%LOCALAPPDATA%\Programs\xhai-screen-capture`，**每用户安装、无需管理员**；显式 `UsePreviousAppDir=no` 避免历史上其它目录安装把本次默认路径带走）；`DisableWelcomePage=no`、`DisableDirPage=no` 确保欢迎/选择目录/任务/准备/完成完整向导；`UsePreviousTasks=no` 保证「创建桌面快捷方式」默认未勾选（`unchecked`）；`VersionInfoVersion=0.4.0.0`、`SetupIconFile=app.ico`、`UninstallDisplayIcon={app}\XhaiScreenCapture.exe`、`UninstallDisplayName=便捷截屏小工具 0.4.0`。
-  - 向导页面（简体中文实测）：欢迎页「欢迎使用 便捷截屏小工具 安装向导」；选择目录页「选择目标位置 / 您想将 便捷截屏小工具 安装在哪里？」默认路径 `C:\Users\<用户>\AppData\Local\Programs\xhai-screen-capture`、按钮「浏览(B)…」「上一步(P)」「下一步(N)」「取消」；附加任务页「选择附加任务 / 附加快捷方式：创建桌面快捷方式(&D)」默认未勾选；准备安装页「准备安装 / 目标位置」；完成页「完成 便捷截屏小工具 安装向导」+ 复选框「立即运行 便捷截屏小工具」（默认勾选，静默安装跳过）；退出确认「安装程序尚未完成。如果现在退出，将不会安装该程序。…现在退出安装程序吗？」（是(Y)/否(N)）。
-  - 安装内容：`XhaiScreenCapture.exe` 76,330,721 字节（SHA256 与发布 exe 一致）+ `unins000.exe` 4,392,278 字节 + `unins000.dat` 5,089 字节，安装后合计 **80,728,088 字节 ≈ 76.99 MiB**；开始菜单快捷方式 `便捷截屏小工具`（用户 Programs）；可选桌面快捷方式 `便捷截屏小工具`（任务 `desktopicon`）；卸载项显示 `便捷截屏小工具 0.4.0`、图标 `{app}\XhaiScreenCapture.exe`、版本 0.4.0；exe `FileDescription=便捷截屏小工具`、`ProductName=便捷截屏小工具`、`FileVersion=0.4.0.0`。
-  - 卸载：`unins000.exe`；`[Code] InitializeUninstall` 先 `taskkill /IM XhaiScreenCapture.exe /F` 结束运行中实例并 `RegDeleteValue(HKCU, Software\Microsoft\Windows\CurrentVersion\Run, 'XhaiScreenCapture')` 清理自启值；`[Messages]` 自定义简体中文 `ConfirmUninstall` 与 `UninstalledAll` 明确说明「卸载将删除程序文件、开始菜单与桌面快捷方式，并清除本应用写入的开机自启项；您的个人设置（settings.json）、日志（app.log）与已保存的截图会被保留，不会被删除」。升级同目录安装时 `CurStepChanged(ssInstall)` 仅在旧安装目录 == 新 `{app}` 时清理 v0.3 旧名称快捷方式 `xhai 截图.lnk`；安装到其它目录不会动旧目录的快捷方式。
-  - **数据策略**：卸载保留 `%APPDATA%\XhaiScreenCapture\settings.json`、`%LOCALAPPDATA%\XhaiScreenCapture\app.log` 与用户保存的截图（默认 `图片\Screenshots` 或自定义目录）不删除；重新安装后设置继续有效（包括 `uiFont`、`toolbarLabels`、热键）。如需彻底清除请手动删除上述目录/文件。
-  - **代码签名**：未签名。Windows SmartScreen 可能在首次运行安装包时提示「已保护你的电脑 / 未知发布者」，需选择「更多信息 → 仍要运行」；企业分发可自行用受信证书签名。
-  - 静默安装/卸载示例：
+  - 语言文件：官方 `jrsoftware/issrc` 仓库 `Files/Languages/ChineseSimplified.isl`（6.5.0+ 消息），随仓库提交；`.iss` 仅配置简体中文。
+  - 编译：`"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\xhai-screen-capture.iss` → `dist\XhaiScreenCapture-Setup-0.5.0.exe`（**70,794,358 字节 ≈ 67.51 MiB**，SHA256 `ABD10DE021BCF7B36DFD62D80F4959E48B9D6F97457E719CE9BF92BFE665DC79`）。
+  - 基本配置：`AppName=便捷截屏小工具`、`AppVerName=便捷截屏小工具 0.5.0`、`AppId` 保持 `{7C3E4B0F-5B0A-4A5E-9C2E-3D6F8A1B9C40}`（与 v0.3/v0.4 相同，升级识别与卸载项复用）；`PrivilegesRequired=lowest`（每用户安装无需管理员）；`DefaultDirName={localappdata}\Programs\xhai-screen-capture`；`UsePreviousAppDir=no`、`UsePreviousTasks=no`、`DisableWelcomePage=no`、`DisableDirPage=no`；`VersionInfoVersion=0.5.0.0`、`UninstallDisplayName=便捷截屏小工具 0.5.0`、`UninstallDisplayIcon={app}\XhaiScreenCapture.exe`、`SetupIconFile=app.ico`；`[Run]` 完成页「立即运行 便捷截屏小工具」（`postinstall skipifsilent`）；`[Messages]` 中文卸载确认/完成提示数据保留策略；`[Code]` 实现下方升级逻辑。
+  - **升级检测与分支（`[Code]`）**：
+    - `InitializeSetup`：查询 `HKCU64`→`HKCU32`→`HKCU`→`HKLM64`→`HKLM32`→`HKLM` 下 `Software\Microsoft\Windows\CurrentVersion\Uninstall\{GUID}_is1`，读取 `DisplayVersion` 与 `InstallLocation`（为空时依次解析 `UninstallString` 引号/空格前路径的目录、`DisplayIcon` 去 `,index` 的目录并规范化）。日志：`upgrade-detect found=True view=… version="…" known=… location="…" relation=…`。
+    - 旧版（`relation=-1`，含无法解析版本号 `known=0`）：非静默弹简体中文 `MsgBox` 是/否；否→`upgrade-decision user-declined-upgrade` 并退出；是→`user-upgrade`，升级模式。静默（`WizardSilent`，含 `/SILENT`、`/VERYSILENT`）→无弹窗 `silent-upgrade` 直接升级。
+    - 同版（`relation=0`）：非静默弹重装/修复提示，是→`user-reinstall`，否→`user-declined-reinstall`；静默→`silent-reinstall`。
+    - 更高版本（`relation=1`）：静默→`silent-abort-higher-version` 返回 `False`（退出码 1），不写任何文件/注册表；非静默弹「建议不要降级…是否仍要继续安装（降级）？」`mbError` + `MB_YESNO or MB_DEFBUTTON2`（默认否）；否→`user-declined-downgrade` 退出；是→`user-accepted-downgrade` 进入降级向导。
+    - 无键：`upgrade-detect found=False`，全新安装默认流程。
+  - **升级向导与执行**：
+    - `InitializeWizard`：记录旧桌面快捷方式是否存在（`{autodesktop}\xhai 截图.lnk` 或 `{autodesktop}\便捷截屏小工具.lnk`）；非显式 `/DIR=` 时把 `WizardForm.DirEdit.Text` 预填为旧 `InstallLocation`；按模式改写欢迎页/完成页标题与说明（「升级向导 / 重新安装向导 / 降级安装向导」）。
+    - `CurPageChanged(wpSelectTasks)`：若旧安装有桌面快捷方式，勾选 `TasksList` 最后一个条目 `desktopicon`（`TasksList` 在 `InitializeWizard` 阶段为空，首个分组标题占一项，故用 `Items.Count-1`；修复了初版运行期 `List index out of bounds`）。旧安装无桌面快捷方式时保持默认不勾选。
+    - `CurPageChanged(wpFinished)`：按升级/重装/降级写入完成页正文（「已从 0.3.0 升级到 0.5.0。您的设置、已保存的截图与开机自启配置已保留。」等）。
+    - `CurStepChanged(ssInstall)`（仅升级/重装/降级模式）：记录 `app="…" tasksCount=…`；`taskkill /IM XhaiScreenCapture.exe /F` 结束运行中实例；删除当前用户开始菜单与桌面的旧名/同名快捷方式 `xhai 截图.lnk`、`便捷截屏小工具.lnk`，随后 `[Icons]` 创建新的 `便捷截屏小工具.lnk`；若旧安装目录 ≠ 新 `{app}` 且 `HKCU\...\Run\XhaiScreenCapture` 存在，改写为 `"<新目录>\XhaiScreenCapture.exe" --autostart`（日志 `upgrade-run-updated`），未启用则不创建；同目录升级记 `upgrade-run-kept`，保持原 Run 值。`/DIR=` 显式改目录时旧目录文件不自动删除（卸载项指向新目录，旧目录需手动清理）。
+  - **静默行为**：`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`（或 `/SILENT`）下旧版/同版直接无弹窗升级/重装到旧目录并退出码 0；无旧版时静默安装默认目录（桌面任务默认未勾选，开始菜单创建）；更高版本静默退出码 1 且不改动任何文件/注册表。
+  - **卸载**：`unins000.exe`；`InitializeUninstall` 先 `taskkill` 再删除 HKCU Run 自启值；标准卸载清理安装目录、开始菜单/桌面 `便捷截屏小工具.lnk`、卸载项；保留 settings.json/app.log/截图；中文卸载确认/完成提示数据策略。
+  - **数据策略**：升级/重装/卸载均保留 `%APPDATA%\XhaiScreenCapture\settings.json`、`%LOCALAPPDATA%\XhaiScreenCapture\app.log` 与用户截图（`图片\Screenshots` 或自定义目录）。
+  - **代码签名**：未签名；SmartScreen 预期「更多信息 → 仍要运行」。
+  - 静默安装/升级/卸载示例：
 ```powershell
-# 默认目录静默安装（不创建桌面快捷方式、不自动启动）
-.\dist\XhaiScreenCapture-Setup-0.4.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+# 无旧版：默认目录静默全新安装（不创建桌面快捷方式、不自动启动）
+.\dist\XhaiScreenCapture-Setup-0.5.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 
-# 指定目录 + 创建桌面快捷方式
-.\dist\XhaiScreenCapture-Setup-0.4.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\path\to\dir" /TASKS=desktopicon
+# 已装旧版/同版：静默就地升级/重装到旧安装目录（无弹窗；更高版本静默中止退出码 1）
+.\dist\XhaiScreenCapture-Setup-0.5.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+
+# 指定目录 + 创建桌面快捷方式（显式 /DIR 时升级会改到该目录并更新已启用的 Run 值）
+.\dist\XhaiScreenCapture-Setup-0.5.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\path\to\dir" /TASKS=desktopicon
 
 # 静默卸载（开始菜单/桌面快捷方式、安装目录、HKCU Run 自启值都会被清理；设置/日志/截图保留）
 & "$env:LOCALAPPDATA\Programs\xhai-screen-capture\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
@@ -282,7 +312,7 @@
 dotnet build XhaiScreenCapture.sln -c Release
 dotnet test XhaiScreenCapture.sln -c Release
 ```
-默认配置（Debug）同样通过：`dotnet build` 与 `-c Release` 均 0 警告 0 错误；`dotnet test`（Debug/Release）**346 个测试**全部通过（v0.1 原有 113 + v0.2 新增 137 + v0.3 新增 66 + v0.4 新增 30）。
+默认配置（Debug）同样通过：`dotnet build` 与 `-c Release` 均 0 警告 0 错误；`dotnet test`（Debug/Release）**396 个测试**全部通过（v0.1 原有 113 + v0.2 新增 137 + v0.3 新增 66 + v0.4 新增 30 + v0.5 新增 50）。
 
 ### 运行
 ```powershell
@@ -309,7 +339,7 @@ XhaiScreenCapture.exe --hotkey "Ctrl+Shift+F9"
 命令行 `--hotkey` 仅覆盖本次运行，不写入设置；在设置页保存后会以保存值为准。语法：`Ctrl/Alt/Shift/Win`（不区分大小写）+ `A–Z`、`0–9`、`F1–F24`、`PrintScreen`、`Insert`、`Delete`、`Home`、`End`、`PageUp`、`PageDown`、`Space`、`Pause`、`Up/Down/Left/Right`；普通字母/数字至少搭配一个修饰键；`F1–F24` 与 `PrintScreen` 可单独使用。
 
 ### 日志
-`%LOCALAPPDATA%\XhaiScreenCapture\app.log`：启动（v0.4 为 `app-start name="便捷截屏小工具" version=0.4.0 pid=…`，含 `silent` 标志；`host-framework-dependent`）、DPI 感知、设置加载/警告、`ui-font requested=… effective=… display=… fallback=… installed=…`（回退时含 `notice`）、自启注册表状态、热键注册结果、显示器列表、延迟拆解（`captured_ms` / `shown_ms` / `first-frame_ms`）、会话选项（`options(magnifier=…,snap=…,threshold=…,saveDir=…,toolbarLabels=…,uiFont="…",fallback=…)`）、选区/吸附（`snap-targets`、`snap applied`）/缩放、标注、取色（`action=pick-color`）、设置应用/窗口开关（`settings applied … toolbarLabels=… uiFont="…"`）、自启开关（`command-kind=self-contained|framework-dependent`）、显示配置变化、复制/保存/取消；v0.3 新增长截图（`longcapture start/frame outcome/auto/auto-tick/complete/cancel/resume-overlay`、`session action=long-copy|long-save`）、贴图（`session action=pin`、`pin created/action=zoom|drag|opacity|copy|save|esc-close`、`pin closed`、`event=pinned`）、OCR（`ocr start`、`ocr available-languages`、`ocr recognized`、`ocr panel result=ok|no-text|failed`、`ocr action=copy-all`、`ocr panel closed overlay-resumed`）；v0.4 新增热键探测/录制（`hotkey probe gesture=… available=… err=… sameAsInitial=… initialRegistered=…`、`hotkey recorded gesture=…`）与界面字体日志。
+`%LOCALAPPDATA%\XhaiScreenCapture\app.log`：启动（v0.5 为 `app-start name="便捷截屏小工具" version=0.5.0 pid=…`，含 `silent` 标志；`host-framework-dependent`）、DPI 感知、设置加载/警告、`ui-font requested=… effective=… display=… fallback=… installed=…`（回退时含 `notice`）、自启注册表状态、热键注册结果、显示器列表、延迟拆解（`captured_ms` / `shown_ms` / `first-frame_ms`）、会话选项（`options(magnifier=…,snap=…,threshold=…,saveDir=…,toolbarLabels=…,uiFont="…",fallback=…)`）、选区/吸附（`snap-targets`、`snap applied`）/缩放、标注、取色（`action=pick-color`）、设置应用/窗口开关（`settings applied … toolbarLabels=… uiFont="…"`）、自启开关（`command-kind=self-contained|framework-dependent`）、显示配置变化、复制/保存/取消；v0.3 新增长截图（`longcapture start/frame outcome/auto/auto-tick/complete/cancel/resume-overlay`、`session action=long-copy|long-save`）、贴图（`session action=pin`、`pin created/action=zoom|drag|opacity|copy|save|esc-close`、`pin closed`、`event=pinned`）、OCR（`ocr start`、`ocr available-languages`、`ocr recognized`、`ocr panel result=ok|no-text|failed`、`ocr action=copy-all`、`ocr panel closed overlay-resumed`）；v0.4 新增热键探测/录制（`hotkey probe gesture=… available=… err=… sameAsInitial=… initialRegistered=…`、`hotkey recorded gesture=…`）与界面字体日志。
 ## 工程结构
 
 ```
@@ -317,7 +347,7 @@ XhaiScreenCapture.sln
 run.cmd                          # 启动脚本（自动处理用户级 DOTNET_ROOT）
 publish.cmd / publish.ps1        # 自包含单文件发布到 dist\win-x64
 installer/
-  xhai-screen-capture.iss        # Inno Setup 6 简体中文每用户安装脚本（输出 dist\XhaiScreenCapture-Setup-0.4.0.exe）
+  xhai-screen-capture.iss        # Inno Setup 6 简体中文安装脚本（升级检测/就地升级/静默升级；输出 dist\XhaiScreenCapture-Setup-0.5.0.exe）
   ChineseSimplified.isl          # Inno Setup 官方简体中文语言文件（jrsoftware/issrc Files/Languages/）
 dist/                            # 发布产物（.gitignore；publish 与 ISCC 生成）
 src/
@@ -336,6 +366,7 @@ src/
     Ocr/                         # OcrGeometry（OcrScale/OcrRect/MapRectToOriginal、OcrText）、OcrLineComposer
     Branding/                    # AppBrand（中文名「便捷截屏小工具」/版本/标题与 tooltip 文案集中管理）
     Ui/                          # UiFontResolver（界面字体解析/幼圆别名/回退与提示纯逻辑）
+    Upgrade/                     # AppVersionComparer（安装器版本解析/关系判定/安装目录规范化纯逻辑）
   XhaiScreenCapture.App/         # WPF 应用，net10.0-windows10.0.19041.0（WinExe）
     Interop/                     # NativeMethods（P/Invoke）、MonitorEnumerator、KeyboardFilter（WH_KEYBOARD_LL）、
                                  # MouseWheelMonitor（WH_MOUSE_LL 观察滚轮）、WheelSender（PostMessage WM_MOUSEWHEEL）
@@ -366,7 +397,8 @@ tests/
     V02SettingsAndAutostartTests.cs # 设置序列化/默认值/损坏容错、SettingsStore、自启命令、虚拟键热键
     V03ScrollStitchTests.cs      # ScrollStitcher 位移/拼接/重复帧/无重叠/最大高度与字节上限/鲁棒性
     V03PinOcrTests.cs            # PinZoom / OcrScale / OcrText / Pin 与长截图命名 / OcrLineComposer
-    V04UiSettingsTests.cs        # AppBrand/v0.4 默认值、uiFont/toolbarLabels 编解码与容错、UiFontResolver 解析/回退
+    V04UiSettingsTests.cs        # AppBrand 默认值（版本断言更新到 0.5.0）、uiFont/toolbarLabels 编解码与容错、UiFontResolver 解析/回退
+    V05VersionTests.cs           # AppVersionComparer：版本解析、旧/同/新关系、未知版本、目录规范化与比较
 ```
 
 ### 核心设计要点
@@ -381,11 +413,12 @@ tests/
 - **宿主类型与自启**：`AutostartManager.IsFrameworkDependentHost()` 通过 `AppContext.GetData("FX_DEPS_FILE")` 与程序目录 `runtimeconfig.json` 判断；自包含单文件直接写 exe；框架依赖按需用 cmd 包装 `DOTNET_ROOT`。
 - **品牌/主题/字体（v0.4）**：`AppBrand` 集中管理中文名与版本；`AppTheme` 提供统一色板、模板与动态 `FontFamily`；`UiFontResolver`（Core 纯逻辑）负责「幼圆/YouYuan/SimYou」识别、缺失回退与提示，`UiFontCatalog` 枚举本机字体并在 App 启动/保存设置时调用 `UiFontService.Apply` 切换全局字体并写日志；`AppDialog` 替代系统 MessageBox 获得一致主题与字体。
 - **图标工具栏与热键探测（v0.4）**：`ToolbarControl` 用矢量 `Path` 图标 + ToolTip/AutomationProperties.Name，`toolbarLabels` 控制文字标签，`WrapPanel` + `RepositionToolbar` 最大宽度约束换行；`HotkeyProbe` 用线程队列 `RegisterHotKey(NULL, 0x584A, …)` 探测后立即注销，设置页实时反馈并禁用保存被占用/无效热键，最终保存仍走 `ApplySettingsCore` 的事务与回滚。
+- **安装器升级（v0.5）**：`AppVersionComparer` 纯逻辑定义版本解析/关系/目录规范化规则（单测覆盖），Inno `[Code]` 用相同 Pascal 规则从 HKCU/HKLM 32/64 视图读取卸载项并分支；`InitializeWizard`/`CurPageChanged`/`CurStepChanged` 负责预填旧目录、按旧桌面快捷方式勾选任务、升级向导文案、结束进程、清理旧快捷方式、更新跨目录 Run 值与重建新快捷方式。
 - **扩展点**：新增标注类型在 `Annotation`、`AnnotationRenderer.DrawOne`、`ToolbarControl`、`OverlayWindow.BeginAnnotation` 扩展；新增设置项在 `AppSettings`/`SettingsCodec`/`SettingsWindow`/`CaptureOptions` 扩展；捕获源可替换 `ScreenCapturer`；自启命令生成在 Core `AutostartCommand` 内可单测。
 
 ## 测试
 
-`tests/XhaiScreenCapture.Tests`（xUnit 2.9.3，**346 个测试**，Debug 与 Release 均全部通过）：
+`tests/XhaiScreenCapture.Tests`（xUnit 2.9.3，**396 个测试**，Debug 与 Release 均全部通过）：
 
 - v0.1 原有 113 个：矩形/布局/混合 DPI 三屏换算、选区交互、工具栏三态停靠、标注模型/历史/箭头几何、马赛克像素化、热键解析、命名、真实 WPF 渲染的导出合成（逐像素裁剪、6 种标注、裁剪、马赛克对齐、文字、150% 线宽、PNG）。
 - v0.2 新增 137 个：`PixelSamplerTests`、`MagnifierLayoutTests`、`SnapTargetSetTests`、`SnapDragTests`、`SnapResizeTests`、`SettingsCodecTests`、`SettingsStoreTests`、`SaveDirectoryTests`、`AutostartCommandTests`、`HotkeyVirtualKeyTests`（详见 v0.2 验收与测试文件）。
@@ -396,22 +429,32 @@ tests/
   - `OcrLineComposer`：中文不插空格/中英混排保留空格；被拆开的英文单词合并/真实词空格保留；0.14×字高阈值（`fox`+`jumps` 含下伸部词框与 `Th`+`e` 拼合）；句读/括号贴紧；CJK-CJK 大间隙不加空格、CJK-Latin 按间隙；全角标点不插空格；空/零高度输入；字符分类。
   - `CaptureNaming`：`贴图_yyyyMMdd_HHmmss.png` 命名规则（长截图 `长截图_*.png` 由保存实测与代码覆盖）。
 - v0.4 新增 30 个（`V04UiSettingsTests.cs`）：
-  - `AppBrand` / 默认值：中文名 `便捷截屏小工具`、版本 `0.4.0`、`WindowTitle("设置") == "设置 - 便捷截屏小工具"`、`AboutTitle == "便捷截屏小工具 v0.4.0"`、`UiFont` 默认 `"幼圆"`、`ToolbarLabels` 默认 `false`。
+  - `AppBrand` / 默认值：中文名 `便捷截屏小工具`、版本断言（v0.4 时 `0.4.0`，v0.5 起更新为 `0.5.0`）、`WindowTitle("设置") == "设置 - 便捷截屏小工具"`、`AboutTitle` 对应版本、`UiFont` 默认 `"幼圆"`、`ToolbarLabels` 默认 `false`。
   - `SettingsCodec` 新字段：v0.3 旧文件缺失 `uiFont`/`toolbarLabels` 时默认且无警告；v0.4 字段完整往返/规范化（`"  等线  "`→`"等线"`）；字段名大小写不敏感；`uiFont` 类型错误/null/空串/纯空白/超长（>128）/含控制字符均回退 `"幼圆"` 并产生 `uiFont` 警告且保留有效字段；`toolbarLabels` 非布尔回退 `false` 并警告；序列化对非法模型 `uiFont` 归一为 `"幼圆"` 并总是写出两个新字段。
   - `UiFontResolver`：默认/空请求按 `"幼圆"`；未安装幼圆回退 `Microsoft YaHei`（显示「微软雅黑」）且 `Notice == "本机未安装「幼圆」，当前使用 微软雅黑"`；已安装 `YouYuan` 时分别以 `幼圆`/`YouYuan`/`youyuan`/`SimYou` 请求均命中；已安装条目仅含英文族名也能按默认族别名命中；本机显示名/英文 Source/大小写不敏感匹配（等线/DengXian/楷体）；自定义缺失字体按请求值生成提示；回退优先级 `Microsoft YaHei → Microsoft YaHei UI → Segoe UI → 首个已安装 → 内置默认`；空目录/null 目录回退；`IsDefaultFamilyName` 别名与空值。
+- v0.5 新增 50 个（`V05VersionTests.cs`）：
+  - `TryParse`（9 有效 + 11 无效）：`0.5.0`/`0.3`/`v0.3.0`/`V1.2.3.4`/带空白/`-beta`/`+build`/大版本号；空/null/非数字/空段/超过 4 段/负数/`v`/超 int 范围返回 false。
+  - `Classify`（0.5.0 为当前版本）：`0.3.0`/`0.4.0`/`0.4.9.9` → Older；`0.5`/`0.5.0`/`0.5.0.0`/`v0.5.0` → Same；`0.5.1`/`0.6.0`/`1.0.0`/`9.9.9` → Newer；null/空/空白/`unknown`/`0.x` → Older 且 `installedVersionKnown=false`；新版本号非法抛 `ArgumentException`。
+  - `NormalizeDirectoryPath` / `AreSameDirectory`：去空白/引号、`/`→`\`、去尾部多余反斜杠（保留盘符根 `C:\`）、UNC 路径、空/引号 null；大小写不敏感与尾斜杠相等；不同路径/缺失返回 false。
 
-## 本机验收记录（v0.4，2026-12-28）
+## 本机验收记录（v0.5，2026-12-28）
 
-- 环境：Windows 11 Enterprise 10.0.26300；.NET SDK **10.0.405**（`C:\Users\Administrator\.dotnet`，运行时 10.0.16）；显示器 **1 台**：`\\.\DISPLAY1` 2560×1440 @ 100%（96 DPI，工作区 2560×1392）；Inno Setup **6.7.3**；OCR 可用语言 `en-US`、`zh-Hans-CN`，`max-dimension=10000`；本机 WPF `Fonts.SystemFontFamilies` 110 个字体族，**未安装 幼圆/YouYuan/SimYou**（有微软雅黑、等线、楷体、宋体、黑体、仿宋、思源黑体等）。
-- 构建：`dotnet build`（Debug）与 `dotnet build -c Release` 均 **0 警告 / 0 错误**；Debug、Release 测试各 **346 / 346 通过**（原 316 + v0.4 新增 30）。
-- 最终构建 / 最终发布 / 安装版实际运行验收摘要（详细证据与逐条对照见 `ACCEPTANCE.md`）：
-  - **中文名**：启动日志 `app-start name="便捷截屏小工具" version=0.4.0`；托盘 tooltip「便捷截屏小工具 — Alt+A 截图，右键菜单」；设置窗口标题「设置 - 便捷截屏小工具」、关于「便捷截屏小工具 v0.4.0」；OCR 面板窗口名「文字识别结果 - 便捷截屏小工具」；长截图 HUD/提示框窗口标题「长截图 - 便捷截屏小工具」「长截图提示框 - 便捷截屏小工具」；单实例提示为自定义主题消息框（标题「便捷截屏小工具」，内容「便捷截屏小工具已在运行…」）；发布 exe `FileDescription=便捷截屏小工具`、`ProductName=便捷截屏小工具`、`FileVersion=0.4.0.0`；安装向导标题「安装 - 便捷截屏小工具 0.4.0」、快捷方式「便捷截屏小工具.lnk」、卸载项「便捷截屏小工具 0.4.0」。
-  - **简体中文安装向导**：普通启动向导逐页截图与中文确认：欢迎页「欢迎使用 便捷截屏小工具 安装向导」；选择目录页「选择目标位置」默认 `C:\Users\Administrator\AppData\Local\Programs\xhai-screen-capture`；附加任务页「选择附加任务 / 附加快捷方式：创建桌面快捷方式(&D)」默认未勾选；准备安装页「准备安装」；完成页「完成 便捷截屏小工具 安装向导」+「立即运行 便捷截屏小工具」；退出确认（是(Y)/否(N)）与卸载确认/完成对话框均简体中文，卸载确认含数据保留策略；`installer/ChineseSimplified.isl` 来自官方 `jrsoftware/issrc` `Files/Languages/ChineseSimplified.isl`。
-  - **UI 主题与热键占用**：设置页为 5 个分组卡片（截图与热键/保存/功能开关/界面与外观/关于）、圆角输入框/按钮/复选框、品牌标题区；统一主题应用于设置页、OCR 面板、HUD、消息框、文字输入框。热键占用实测：辅助进程占用 `Alt+A` 启动 → `hotkey register gesture=Alt+A ok=False err=1409` + 气泡警告；打开设置 → 红色警示条「当前热键 Alt+A 被占用，无法注册，请更换」、`hotkey probe gesture=Alt+A available=False err=1409`、`保存设置` 禁用；输入被占用的 `Ctrl+Alt+X` → 红色警示「热键 Ctrl+Alt+X 已被其他程序占用（错误 1409：热键已被占用），请更换其他热键」+ 保存禁用；输入自由 `Ctrl+Alt+B` → 绿色「热键 Ctrl+Alt+B 可用，点击“保存”后生效。」+ 保存启用；随后在保存前用辅助进程抢占 `Ctrl+Alt+B` 点保存 → `settings apply failed reason=hotkey-occupied attempted=Ctrl+Alt+B old=Alt+A err=1409 rolledBack=False`、窗口保持、红色「热键 Ctrl+Alt+B 注册失败（错误 1409：热键已被占用）。已保留原热键 Alt+A，未保存任何更改。」、无 `settings.json`；释放后保存 `Ctrl+Alt+B` 成功并热键触发；释放 `Alt+A` 后恢复 `Alt+A` 成功并触发（首帧 80.1ms）。
-  - **图标工具栏**：仅图标模式（`toolbarLabels=false`）21 个矢量图标单行显示，UIA 名称全部保留（工具/颜色/线宽/撤销/重做/保存/完成/长截图/贴图/提取文字）；ToolTip 悬停「长截图 (L)」显示暗色圆角提示；开启 `toolbarLabels=true` 后 658px 选区下工具栏自动换为两行并显示文字标签（矩形/椭圆/…/提取文字），未溢出屏幕；通过图标按钮点击实测：长截图（进入 HUD→自动滚动 5 tick→完成复制 640×1380）、贴图（创建 `xhai-pin-1` 300×200→悬停 Esc 关闭）、提取文字（OCR 4 行 99 字符）、撤销/重做（`history=1 → undo=0 → redo=1`）、完成复制（300×200）、保存 PNG（弹出保存对话框，Esc 取消后覆盖层保持）、颜色绿+线宽粗+矩形（`width=Thick color=#34C759`）、文字输入「V04」提交。
-  - **界面字体**：默认启动日志 `ui-font requested="幼圆" effective="Microsoft YaHei" display="微软雅黑" fallback=True installed=False notice="本机未安装「幼圆」，当前使用 微软雅黑"`；设置页字体框显示「幼圆」、提示「本机未安装「幼圆」，当前使用 微软雅黑」、预览使用微软雅黑；字体下拉列出本机字体（每项以自身字体显示中文名 + `Aa 123`），输入筛选「等线」后列表仅匹配项，Enter/点击选中 → 提示「当前使用：等线（DengXian）」、预览切换等线；保存后 `ui-font requested="等线" effective="DengXian" display="等线" fallback=False installed=True`，`settings.json` 写入 `"uiFont": "等线"`；重启自包含 exe → `settings loaded existed=True usedDefaults=False` + `ui-font requested="等线" effective="DengXian"`，设置页与 OCR 结果面板截图肉眼可见改为等线；点击「恢复默认（幼圆）」→ 框值回「幼圆」、提示回退信息、保存日志 `requested="幼圆" … fallback=True`。
-  - **回归 / 发布 / 安装**：v0.3 全量回归：安装版/自包含 exe 上长截图手动滚轮 640×540 色带 0 误差且主题强调色/旧强调色像素采样 0；OCR 4 行 99 字符与复制一致；贴图、取色、吸附、放大镜、标注、撤销重做、保存、设置、自启（安装版自启 Run 值 `"C:\Users\Administrator\AppData\Local\Programs\xhai-screen-capture\XhaiScreenCapture.exe" --autostart`，`command-kind=self-contained`）通过；原有 316 测试全过。`publish.ps1` 输出单文件 `dist\win-x64\XhaiScreenCapture.exe` **72.79 MB**（76,330,721 字节；SHA256 `ED3564E986BEF66230FCCFD61709180E896E3271F42C0D93CC1469C5040795BB`），最小环境冒烟通过且 `host-framework-dependent=False`；`ISCC.exe` 编译出 `dist\XhaiScreenCapture-Setup-0.4.0.exe` **70,790,716 字节 ≈ 67.51 MiB**（SHA256 `F6AAB3A2E6055E39F3EAF78C8A68CA76F636F12C52FF4B65697975E50DBD5C98`）；静默安装退出码 0，安装后 80,728,088 字节（≈76.99 MiB，exe 哈希与发布一致），开始菜单新快捷方式指向安装目录、桌面新快捷方式默认不创建；`/DIR=<自定义目录> /TASKS=desktopicon` 创建桌面快捷方式于重定向桌面 `E:\SystemDisk\Desktop\便捷截屏小工具.lnk`（指向自定义目录），静默卸载后目录与两处快捷方式均删除；交互卸载提示及完成对话框中文、自启 Run 值删除、运行中进程结束、`settings.json`/`app.log` 保留；安装版热键唤起与 OCR 回归通过。
-  - 证据文件与日志位于 `C:\Users\Administrator\AppData\Local\Temp\orca-v04\` 与 `...\orca-v04-tools\`（未纳入仓库）；逐条对照见 `ACCEPTANCE.md`。
+- 环境：Windows 11 Enterprise 10.0.26300；.NET SDK **10.0.405**（`C:\Users\Administrator\.dotnet`，运行时 10.0.16）；显示器 **1 台** 2560×1440 @ 100%；Inno Setup **6.7.3**；OCR `[en-US, zh-Hans-CN]`；本机 `F:\xhai-screen-capture` 存在用户既有 v0.3.0 安装（exe SHA256 `6D79F107…25A7`，`unins000.exe`/`unins000.dat` 与桌面/开始菜单 `xhai 截图.lnk`），本轮全程只读检测未改动它。
+- 构建：`dotnet build`（Debug）与 `dotnet build -c Release` 均 **0 警告 / 0 错误**；Debug、Release 测试各 **396 / 396 通过**（原 346 + v0.5 新增 50）。
+- 最终产物：`dist\win-x64\XhaiScreenCapture.exe` **76,331,598 字节**（SHA256 `D6D84E2A6F33D15403D1DD1AF3C74FB640CDD7B88B0ACE84170FCE40DDAC58C4`，FileVersion 0.5.0.0/ProductVersion 0.5.0）；`dist\XhaiScreenCapture-Setup-0.5.0.exe` **70,794,358 字节（≈67.51 MiB）**，SHA256 `ABD10DE021BCF7B36DFD62D80F4959E48B9D6F97457E719CE9BF92BFE665DC79`。
+- 安装器升级矩阵实测（真实 AppId 只读 + 测试 AppId `{A5E5E5E5-1111-4222-8333-444455556666}` 临时安装包 E2E；日志/截图在 `C:\Users\Administrator\AppData\Local\Temp\orca-v05-tools\`）：
+  - **真实 AppId 对 F:\ v0.3 只读检测**：最终 0.5.0 安装包普通启动 → 中文弹窗「检测到已安装 便捷截屏小工具 0.3.0（位于 F:\xhai-screen-capture）。是否升级到 0.5.0？升级将保留您的设置、已保存的截图与开机自启配置。」（`final_real_prompt.png`，日志 `final-real-readonly.log`：`upgrade-detect found=True view=HKCU64 version="0.3.0" known=1 location="F:\xhai-screen-capture" relation=-1`）；点击否 → `upgrade-decision user-declined-upgrade`，安装进程退出；默认安装目录未创建，F:\ exe/unins 哈希、桌面/开始菜单 `xhai 截图.lnk` 哈希、卸载项 0.3.0 全部未变。未对真实 `F:\` 执行升级。
+  - **旧版→新版交互升级（测试 AppId，旧包模拟 v0.3.0 旧名/旧快捷方式）**：旧包静默装到临时目录（desktopicon）→ 新版普通启动 → 升级弹窗（`upgrade_prompt_same.png`，日志 relation=-1）→ 点是 → 欢迎页「欢迎使用 便捷截屏小工具 升级向导」+ 检测到 0.3.0 与保留设置/截图/自启说明（`upgrade_wizard_welcome2_crop.png`）→ 选择目录页预填旧目录（`upgrade_wizard_dir_crop.png`，确认已存在目录提示）→ 任务页「创建桌面快捷方式」自动勾选（`upgrade_wizard_tasks4_crop.png`，因旧桌面有 `xhai 截图.lnk`）→ 完成页「完成 便捷截屏小工具 升级向导」「已从 0.3.0 升级到 0.5.0…」（`final_upgrade_finish_crop.png`）；日志 `upgrade-wizard init dir="…old" explicitDir=0 desktopOld=1`、`upgrade-install app="…old"`、`upgrade-run-kept`。升级后旧目录 exe SHA256=`D6D84E…58C4`（0.5.0，FileVersion 0.5.0.0）、卸载项 `便捷截屏小工具 0.5.0`/InstallLocation 旧目录、旧 `xhai 截图.lnk` 已删除、新 `便捷截屏小工具.lnk` 在开始菜单与桌面创建且指向旧目录、Run 值原样保留 `${old}\XhaiScreenCapture.exe --autostart`、`settings.json` SHA256 与 `app.log`（含升级前 marker）保留、`settings loaded existed=True` + `ui-font requested="等线"` 证明用户设置生效；完成页默认「立即运行」启动安装版 0.5.0，`Alt+A` 热键唤起覆盖层成功（`event=hotkey`/`capture-start`/`first-frame_ms=203.2`）。
+  - **升级提示点否无改动**：同场景弹窗点击否 → `user-declined-upgrade`，退出；旧文件/快捷方式/卸载项不变。
+  - **同版本**：已装 0.5.0 时启动新版安装包 → 弹窗「检测到已安装相同版本 便捷截屏小工具 0.5.0（位于 …）。是否重新安装/修复？…」（`prompt_same_version_crop.png`，日志 relation=0）；点否 → `user-declined-reinstall` 退出且 exe 哈希不变；点是 → `user-reinstall`，欢迎页「重新安装向导」，沿用旧目录重装完成，卸载项仍 0.5.0。
+  - **更高版本**：把测试卸载项 `DisplayVersion` 改为 `9.9.9` → 弹窗「检测到已安装更高版本 便捷截屏小工具 9.9.9（位于 …），当前安装包版本为 0.5.0。建议不要降级；是否仍要继续安装（降级）？」默认焦点在「否(N)」（`prompt_higher_version_crop.png`，日志 relation=1）；点否 → `user-declined-downgrade`；再次启动点「是」→ `user-accepted-downgrade`，欢迎页显示「降级安装向导」与降级说明（`downgrade_welcome_crop.png`），取消未安装。静默模式（仍 9.9.9）执行 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` → 退出码 **1**、日志 `silent-abort-higher-version`、exe SHA256/mtime 与注册表 9.9.9 不变。
+  - **未知版本旧版**：测试卸载项仅写 `InstallLocation` 不写 `DisplayVersion` → 弹窗「检测到已安装 便捷截屏小工具 旧版本（未记录版本号）（位于 …）。是否升级到 0.5.0？…」（`prompt_unknown_version_crop.png`，`known=0 relation=-1`）；点否退出。
+  - **静默升级**：旧版（desktopicon）装到临时目录并启动旧版进程、设置 Run 值、准备自定义 `settings.json`（`uiFont=楷体`、`toolbarLabels=true`、`autostart=true`，SHA256 `fd369f…d2cb`）与含 marker 的 app.log → 运行新版 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`（无 `/DIR`）→ 退出码 0，日志 `silent-upgrade`、`upgrade-wizard init dir="old" explicitDir=0 desktopOld=1`、`upgrade-install app="old"`、`upgrade-run-kept`；旧版进程被 taskkill 结束（count=0）；旧目录 exe 更新为 0.5.0 哈希，卸载项 0.5.0；旧快捷方式删除，开始菜单与桌面新 `便捷截屏小工具.lnk` 指向旧目录；Run 值不变；`settings.json` 哈希与 app.log marker 保留。
+  - **无桌面旧版 + 改目录静默升级**：旧包仅开始菜单（无 desktopicon）装到 `dirA`，Run 指向 `dirA\XhaiScreenCapture.exe --autostart` → 新版静默 `/DIR=dirB`（显式目录）→ 退出码 0，日志 `explicitDir=1 desktopOld=0`、`upgrade-install app="…\dirB"`、`upgrade-run-updated oldLocation="…\dirA" newLocation="…\dirB" command=""…\dirB\XhaiScreenCapture.exe" --autostart"`；卸载项/开始菜单新快捷方式指向 dirB，桌面未创建新快捷方式（旧安装无桌面快捷方式保持默认不勾选），Run 更新为 dirB；旧 `xhai 截图.lnk` 清除；旧 dirA 文件保留（限制）。
+  - **无旧版全新安装（测试 AppId，无旧键）**：静默 `/VERYSILENT` → 日志 `upgrade-detect found=False`，退出码 0，文件安装到默认 `%LOCALAPPDATA%\Programs\xhai-screen-capture`（exe/unins），卸载项 0.5.0，开始菜单新快捷方式创建，桌面新快捷方式未创建。
+  - **视图覆盖**：测试键分别置于 `HKLM` 64 位路径与 `HKLM\Software\WOW6432Node` 32 位路径 → 日志 `view=HKLM64`、`view=HKLM32` 均能检测并弹升级提示（点击否退出）；`HKCU64` 为主测试路径；`HKCU32`/`HKCU`/`HKLM` 兜底查询在脚本中编译生效。
+  - **卸载清理**：升级后的测试安装通过 `unins000.exe /VERYSILENT` 卸载退出码 0，安装目录删除、新旧快捷方式删除、测试卸载项删除、Run 值删除、旧版任务终止；`settings.json`/`app.log` 保留。最终已清理：测试安装目录、测试快捷方式、测试 AppId 的 HKCU/HKLM 键、临时 `Run` 值、`%APPDATA%\XhaiScreenCapture`/`%LOCALAPPDATA%\XhaiScreenCapture` 测试数据、测试安装包；恢复并校验 `F:\xhai-screen-capture` 三文件哈希、桌面/开始菜单 `xhai 截图.lnk` 哈希与卸载项基线（未触碰用户真实安装）。
+- 证据：`C:\Users\Administrator\AppData\Local\Temp\orca-v05-tools\`（日志 `upgrade-same.log`、`upgrade-same2.log`、`upgrade-same3.log`、`same-version-no.log`、`same-version-yes.log`、`higher-version-no.log`、`higher-version-silent.log`、`unknown-version.log`、`hklm64-detect.log`、`hklm32-detect.log`、`silent-upgrade.log`、`silent-upgrade-dirchange.log`、`fresh-silent-install.log`、`final-upgrade.log`、`final-real-readonly.log`、`final2-real-readonly.log` 等；截图 `upgrade_prompt_same.png`、`upgrade_wizard_welcome2_crop.png`、`upgrade_wizard_dir_crop.png`、`upgrade_wizard_tasks4_crop.png`、`final_upgrade_finish_crop.png`、`prompt_same_version_crop.png`、`prompt_higher_version_crop.png`、`downgrade_welcome_crop.png`、`prompt_unknown_version_crop.png`、`final_real_prompt.png`、`final_real_prompt_crop.png`、`upgraded_app_overlay.png` 等）。逐条对照见 `ACCEPTANCE.md`。
 
 ### 多屏 / 高 DPI 验证范围说明
 本机只有一块处于活动状态的 2560×1440 @100% 显示器（其余为未激活的虚拟显示适配器），**无法在物理环境实测多显示器及 100%/125%/150% 混合缩放**。已完成的验证：
@@ -421,12 +464,13 @@ tests/
 4. v0.3 的长截图/贴图/OCR 均基于物理像素与所在屏 DPI 实现，但仅在本机单屏 100% 环境实测；混合 DPI 下的贴图跨屏缩放/长截图 HUD 停靠未实机验证。
 5. v0.4 的设置页/OCR/HUD/工具栏/字体均使用 DIP 与主题资源；设置窗口有 `MaxHeight=工作区-32` + 滚动，工具栏最大宽度按 `ScaleX` 换算并换行，但混合 DPI 多屏下的实际视觉与字体回退未实机验证。
 
-## 已知限制（v0.4）
+## 已知限制（v0.5）
 
 - **选区与标注（继承 v0.1/v0.2）**：选区限定在单个显示器内，不支持跨显示器选区；已确定选区只能手柄缩放/方向键微移，不能整体拖动；已提交标注不能再选中/移动/编辑（仅撤销/重做）；文字标注为单行、字号固定；文字工具激活时双击不触发复制退出，文字输入中 `Esc` 先取消文字、右键先结束文字输入；放大镜在文字输入/工具栏上隐藏；吸附仅作用于框选拖拽与手柄调整、候选为可见顶层窗口（含被部分遮挡窗口）；中文输入法兼容依赖 `WH_KEYBOARD_LL` 钩子，若被杀毒/安全软件拦截可能空闲态弹第三方 IME 候选窗；GDI `BitBlt` 不捕获鼠标光标、受 DRM/硬件保护内容可能黑屏、HDR/宽色域未做色调映射；非活动虚拟显示器不参与截图；托盘图标在 Explorer 崩溃重启后不自动重建；设置窗口模态且不置顶；`--autostart` 静默启动时热键被占用只写日志不弹气泡；单实例重复启动提示为普通 MessageBox 可能被其它置顶窗口遮挡。
 - **长截图**：仅支持纵向滚动拼接（不支持横向滚动长截图/整页 DOM 渲染）；要求选区视口内存在可滚动内容且相邻帧有足够重叠（默认最少重叠约 `clamp(h/20,8,40)` 行、上下固定区被跳过）；页面顶部/底部固定条高度超过自动跳过区域、或页面包含大面积动态变化/广告动画/横向滚动视差时可能匹配失败或出现错位；对无滚轮语义（只响应键盘/拖动滚动条/自定义手势）或不向光标下窗口投递 `WM_MOUSEWHEEL` 的应用，自动滚动无效，此时需使用可产生标准滚轮消息的应用或手动滚动仍无法触发截帧；部分应用在非前台状态下可能不响应 `PostMessage(WM_MOUSEWHEEL)`（必要时鼠标移入选区并手动滚动）；最大高度 30000px、成品缓冲 192 MiB、另受字节上限换算限制；到达上限/无重叠/重复帧只提示不崩溃，需用户完成或取消；UAC 安全桌面/受保护窗口无法截取或滚动。
 - **贴图**：仅支持滚轮以光标为锚点的等比缩放，不支持双击还原/适应屏幕/旋转/裁剪/标注；贴图窗口带 1.5 DIP 圆角高亮边框（无系统标题栏/边框），不是零装饰；`Ctrl+滚轮` 透明度为可选增强，范围 30%–100%；透明度/缩放/拖动状态不持久化，应用退出即销毁（`CloseAll`）；多张贴图不记忆，重启不恢复；贴图右键菜单为中文；跨混合 DPI 显示器的物理缩放未实机验证。
 - **OCR**：完全依赖 Windows 内置 OCR 语言包（`zh-Hans-CN`/`en-US`；未安装时给出明确错误并不可用，不联网、不使用第三方 OCR）；识别准确率受字体/字号/抗锯齿/背景/倾斜影响——Windows OCR 对无衬线字体的小写 `l` 与大写 `I` 易混淆（如 `Hello`→`HeIIo`）、极小或 GDI+ Hinting 文本可能误识别、偶发漏掉 `·` 等小标点，这是引擎限制；本工具不对图像做超分辨率/放大（仅在超过 `MaxImageDimension=10000` 时缩小并映射坐标），不保留原图坐标叠加显示，不支持手写体/竖排/表格结构还原；结果面板为模态窗口，识别期间覆盖层快捷键被拦截；OCR 只识别选区冻结原图，不识别标注。
 - **界面主题 / 字体 / 工具栏（v0.4）**：本机未安装「幼圆 / YouYuan / SimYou」，默认 `uiFont: "幼圆"` 实际回退到 `Microsoft YaHei`（界面显示微软雅黑）并在设置页提示；无法在本机实测“安装幼圆后自动生效”的真实渲染（由 `UiFontResolver` 单元测试用合成字体表覆盖）。可用字体列表来自 `Fonts.SystemFontFamilies`（本机 110 族；与 GDI `InstalledFontCollection` 的 182 项统计口径不同），不含未安装/损坏字体；选择了仅有西文字形的字体时中文由 WPF 回退链显示（`Microsoft YaHei UI/Microsoft YaHei/Segoe UI`），非严格单字体；Windows 系统文件对话框、系统标题栏、托盘原生菜单跟随系统主题/字体，不随 `uiFont` 变化。热键占用探测只覆盖当前交互桌面会话的 `RegisterHotKey` 冲突，不检测其它桌面/服务会话或需要管理员权限的注册；探测存在极短的“探测后到保存前被抢占”竞争窗口，此时由保存事务回滚兜底。工具栏 21 个按钮在窄屏/开启文字标签时自动换行（多行），图标为线性矢量 `Path`，未提供用户自定义图标/主题色切换/暗色/亮色主题切换；`toolbarLabels` 仅影响覆盖层截图工具栏，不影响设置页/OCR/HUD 按钮。设置窗口的模态/不置顶特性保留，超矮屏幕通过滚动查看全部设置。
-- **打包与安装**：安装包与 exe **未做代码签名**，首次运行可能触发 Windows SmartScreen/未知发布者提示；仅提供每用户安装（默认 `%LOCALAPPDATA%\Programs\xhai-screen-capture`），不提供全机/所有用户安装与 MSI；安装向导为简体中文，应用界面为中文单语；不提供自动更新；`UsePreviousAppDir=no` 使升级/重装始终默认安装到上述默认目录，先前安装在自定义目录（含旧版本）的副本不会被自动迁移/卸载，需用户自行卸载旧副本（仅当旧安装目录与新目录相同才自动清理 v0.3 旧名称快捷方式）；单文件自解压依赖 `IncludeNativeLibrariesForSelfExtract`，首次启动会向临时目录 `.net` 自解压（由 .NET 宿主管理，卸载不清理系统临时目录）；自包含发布体积约 72.8 MB、安装包约 67.5 MB；干净环境验证通过清空 `DOTNET_ROOT` + 最小 `PATH` 在本机模拟，未在未安装 .NET/未装语言包的独立全新虚拟机中实测；卸载保留用户设置/日志/截图（按策略不删除，需手动清理）；自启 Run 值绑定安装路径，移动/重装到其他目录后需在设置中重新开关自启；中文语言文件来自上游 issrc `main`（6.5.0+ 消息，Inno 6.7.3 编译与向导页面实测正常），若未来 Inno 版本新增消息键可能显示默认英文。
-- **非目标（未实现，仅保留扩展点）**：代码签名、自动更新、多语言界面、云端 OCR、跨平台。
+- **安装器升级（v0.5）**：升级检测只识别 `{GUID}_is1` 卸载注册项（HKCU/HKLM、32/64 位视图）；若旧安装只损坏/删除了卸载项或更换过 AppId，则按无旧版全新安装处理，不会自动覆盖旧文件。读不到 `DisplayVersion` 的旧键按「旧版本（未记录版本号）」视为可升级；`DisplayVersion` 本身无法解析（如非数字）也按旧版处理。静默模式对旧版/同版直接升级或重装（不询问），更高版本静默中止并返回退出码 1；交互模式遇到更高版本默认按钮为「否」，用户明确选择「是」仍可降级安装。升级时通过 `taskkill /IM XhaiScreenCapture.exe /F` 结束所有同名进程（可能同时结束用户其它目录中运行的实例）。默认沿用旧安装目录；若用户在目录页改路径或传 `/DIR=`，新版本装到新目录、Run 值更新、旧快捷方式清理，但旧目录内旧版本文件不会自动删除，需手动清理。旧桌面快捷方式策略：仅当升级前当前用户桌面存在 `xhai 截图.lnk` 或 `便捷截屏小工具.lnk` 时自动勾选 `desktopicon` 并重建新快捷方式；否则保持默认不勾选；用户在任务页手动取消勾选则升级后不创建桌面快捷方式；只清理当前用户开始菜单/桌面标准位置的旧快捷方式，不清理用户自行复制到其它位置或固定到任务栏的旧快捷方式（任务栏固定项可能因目标 exe 被替换而失效/需重新固定）。升级保留设置/日志/截图（不删除/覆盖）；同目录升级保持 Run 值，改目录仅当 Run 值已存在时更新，未启用自启不会创建；不知晓旧版是否通过 cmd 包装等非标准 Run 值，遇改目录会统一改写为 `"<新目录>\XhaiScreenCapture.exe" --autostart`。只支持 Inno 安装的旧版本；HKLM 机器级安装检测到后可提示升级，但每用户安装器（`PrivilegesRequired=lowest`）可能无权限写入原 HKLM 目录，需要管理员权限或改目录。实际 AppId 对用户真实 `F:\xhai-screen-capture` 仅做了只读检测与「否」退出验证，未执行真实就地升级；升级执行路径通过测试 AppId 临时安装包端到端验证。
+- **打包与安装**：安装包与 exe **未做代码签名**，首次运行可能触发 Windows SmartScreen/未知发布者提示；仅提供每用户安装（默认 `%LOCALAPPDATA%\Programs\xhai-screen-capture`），不提供全机/所有用户安装与 MSI；安装向导为简体中文，应用界面为中文单语；不提供自动更新/在线检查更新；单文件自解压依赖 `IncludeNativeLibrariesForSelfExtract`，首次启动会向临时目录 `.net` 自解压（由 .NET 宿主管理，卸载不清理系统临时目录）；自包含发布体积约 72.8 MB、安装包约 67.5 MB；干净环境验证通过清空 `DOTNET_ROOT` + 最小 `PATH` 在本机模拟，未在未安装 .NET/未装语言包的独立全新虚拟机中实测；卸载保留用户设置/日志/截图（按策略不删除，需手动清理）；自启 Run 值绑定安装路径；中文语言文件来自上游 issrc `main`（6.5.0+ 消息，Inno 6.7.3 编译与向导页面实测正常），若未来 Inno 版本新增消息键可能显示默认英文。
+- **非目标（未实现，仅保留扩展点）**：代码签名、在线自动更新检查/应用内更新提示、多语言界面、云端 OCR、跨平台。
