@@ -72,7 +72,7 @@ internal sealed class SettingsWindow : Window
         (
             "设置分类 保存",
             "保存",
-            "保存目录用于截图 / 长截图 / 贴图的另存为对话框；清空即使用默认目录。",
+            "保存目录、保存格式与图片质量、文件名模板；保存后立即用于截图 / 长截图 / 贴图另存为、自动保存与快捷动作。",
             "M1.8 4.5 A1 1 0 0 1 2.8 3.5 H5.8 L7.2 5 H13.2 A1 1 0 0 1 14.2 6 V11.8 A1 1 0 0 1 13.2 12.8 H2.8 A1 1 0 0 1 1.8 11.8 Z"
         ),
         (
@@ -94,6 +94,30 @@ internal sealed class SettingsWindow : Window
             "M8 1.5 A6.5 6.5 0 1 1 7.99 1.5 Z M8 7.2 V11.6 M8 4.8 V5.1"
         ),
     };
+
+    /// <summary>v0.18 快捷动作热键紧凑行（键帽 + 隐藏输入框 + 录制/清空 + 状态胶囊 + 警示条）。</summary>
+    private sealed class QuickHotkeyRow
+    {
+        public HotkeySlot Slot;
+        public string CommandName = string.Empty;
+        public string LogName = string.Empty;
+        public TextBox Box = null!;
+        public StackPanel KeycapPanel = null!;
+        public Grid Host = null!;
+        public Button RecordButton = null!;
+        public Button ClearButton = null!;
+        public Border StatusPill = null!;
+        public Border StatusPillDot = null!;
+        public TextBlock StatusPillText = null!;
+        public Border WarningBorder = null!;
+        public System.Windows.Shapes.Path WarningIcon = null!;
+        public TextBlock WarningText = null!;
+        public HotkeyGesture? InitialGesture;
+        public bool InitialRegistered;
+        public bool Available = true;
+        public bool Recording;
+        public string BeforeRecording = string.Empty;
+    }
 
     private readonly Func<AppSettings, bool, SettingsApplyResult> _apply;
     private readonly string _defaultDirectory = CaptureNaming.GetDefaultDirectory();
@@ -160,6 +184,17 @@ internal sealed class SettingsWindow : Window
     private PixelRect? _fixedRegion;
     private bool _recordingFixedRegion;
     private string _fixedRegionHotkeyBeforeRecording = string.Empty;
+
+    // v0.18 快捷动作热键（截图并保存 / 截图并贴图 / 截图并 OCR）
+    private readonly QuickHotkeyRow[] _quickRows = new QuickHotkeyRow[3];
+
+    // v0.18 保存格式 / 图片质量
+    private SaveFormat _saveFormat = SaveFormat.Png;
+    private ImageQuality _imageQuality = ImageQuality.Medium;
+    private readonly Dictionary<SaveFormat, Button> _saveFormatButtons = new();
+    private readonly Dictionary<ImageQuality, Button> _imageQualityButtons = new();
+    private TextBlock _saveFormatHint = null!;
+    private TextBlock _imageQualityHint = null!;
 
     // v0.14 延时截图
     private readonly Dictionary<int, Button> _delayButtons = new();
@@ -239,6 +274,9 @@ internal sealed class SettingsWindow : Window
         bool hotkeyRegistered,
         bool fullscreenHotkeyRegistered,
         bool fixedRegionHotkeyRegistered,
+        bool captureSaveHotkeyRegistered,
+        bool capturePinHotkeyRegistered,
+        bool captureOcrHotkeyRegistered,
         Func<PixelRect?>? pickFixedRegion,
         Func<AppSettings, bool, SettingsApplyResult> apply)
     {
@@ -272,6 +310,8 @@ internal sealed class SettingsWindow : Window
             : AppSettings.DefaultCaptureDelaySeconds;
         _mosaicStyle = Enum.IsDefined(current.MosaicStyle) ? current.MosaicStyle : MosaicStyle.Pixelate;
         _mosaicSize = Enum.IsDefined(current.MosaicSize) ? current.MosaicSize : MosaicSize.Medium;
+        _saveFormat = Enum.IsDefined(current.SaveFormat) ? current.SaveFormat : SaveFormat.Png;
+        _imageQuality = Enum.IsDefined(current.ImageQuality) ? current.ImageQuality : ImageQuality.Medium;
         _installedFonts = UiFontCatalog.Installed;
 
         Title = AppBrand.WindowTitle("设置");
@@ -329,7 +369,7 @@ internal sealed class SettingsWindow : Window
         AppTheme.SetToolTip(_recordButton, "录制新的全局热键组合");
         _recordButton.Click += (_, _) =>
         {
-            if (_recording && !_recordingFullscreen && !_recordingFixedRegion)
+            if (_recording && !_recordingFullscreen && !_recordingFixedRegion && FindRecordingQuickRow() is null)
             {
                 StopRecording(restoreOriginal: false);
             }
@@ -638,6 +678,11 @@ internal sealed class SettingsWindow : Window
         };
         UpdateFixedRegionValueText();
 
+        // v0.18 三个快捷动作热键行（构造顺序与注册顺序一致）
+        InitializeQuickHotkeyRow(0, HotkeySlot.QuickSave, "截图并保存", "quick-save-hotkey", current.CaptureSaveHotkey, captureSaveHotkeyRegistered);
+        InitializeQuickHotkeyRow(1, HotkeySlot.QuickPin, "截图并贴图", "quick-pin-hotkey", current.CapturePinHotkey, capturePinHotkeyRegistered);
+        InitializeQuickHotkeyRow(2, HotkeySlot.QuickOcr, "截图并 OCR", "quick-ocr-hotkey", current.CaptureOcrHotkey, captureOcrHotkeyRegistered);
+
         // v0.15 马赛克样式 / 强度分段按钮
         foreach (MosaicStyle style in MosaicModes.AllStyles)
         {
@@ -755,6 +800,46 @@ internal sealed class SettingsWindow : Window
         UpdateTextStyleButtonVisuals();
         UpdateWatermarkButtonVisuals();
         UpdateOcrLanguageButtonVisuals();
+
+        // v0.18 保存格式 / 图片质量分段按钮
+        foreach (SaveFormat format in SaveFormats.All)
+        {
+            string label = SaveFormats.GetDisplayName(format);
+            Button formatButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 78, 34);
+            AutomationProperties.SetName(formatButton, $"保存格式 {label}");
+            AppTheme.SetToolTip(formatButton, format switch
+            {
+                SaveFormat.Png => "PNG：无损，保留透明通道（默认）",
+                SaveFormat.Jpg => "JPG：有损压缩，透明像素合成到白底，按图片质量档位 65/80/92 编码",
+                _ => "WebP：有损压缩，保留透明通道，按图片质量档位 65/80/92 编码",
+            });
+            SaveFormat capturedFormat = format;
+            formatButton.Click += (_, _) => SelectSaveFormat(capturedFormat);
+            _saveFormatButtons[format] = formatButton;
+        }
+
+        foreach (ImageQuality quality in ImageQualities.All)
+        {
+            string label = ImageQualities.GetDisplayName(quality);
+            Button qualityButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 64, 34);
+            AutomationProperties.SetName(qualityButton, $"图片质量 {label}");
+            AppTheme.SetToolTip(qualityButton, $"质量档位 {ImageQualities.GetLevel(quality)}（仅 JPG / WebP 生效）");
+            ImageQuality capturedQuality = quality;
+            qualityButton.Click += (_, _) => SelectImageQuality(capturedQuality);
+            _imageQualityButtons[quality] = qualityButton;
+        }
+
+        _saveFormatHint = AppTheme.CreateText(string.Empty, 12, AppTheme.MutedBrush);
+        _saveFormatHint.LineHeight = 18;
+        _saveFormatHint.TextWrapping = TextWrapping.Wrap;
+        _saveFormatHint.Margin = new Thickness(0, 7, 0, 0);
+        _imageQualityHint = AppTheme.CreateText(string.Empty, 12, AppTheme.MutedBrush);
+        _imageQualityHint.LineHeight = 18;
+        _imageQualityHint.TextWrapping = TextWrapping.Wrap;
+        _imageQualityHint.Margin = new Thickness(0, 7, 0, 0);
+        UpdateSaveFormatButtonVisuals();
+        UpdateImageQualityButtonVisuals();
+        UpdateSaveFormatHints();
 
         // ---- 保存页控件 ----
         _saveDirBox = CreateTextBox("保存目录输入框");
@@ -1015,6 +1100,7 @@ internal sealed class SettingsWindow : Window
             RefreshKeycaps();
             RefreshFullscreenKeycaps();
             RefreshFixedRegionKeycaps();
+            RefreshQuickKeycaps();
             _layoutRoot.Focus();
         };
         Deactivated += (_, _) =>
@@ -1029,6 +1115,7 @@ internal sealed class SettingsWindow : Window
         UpdateFileNameTemplatePreview();
         RefreshFullscreenKeycaps();
         RefreshFixedRegionKeycaps();
+        RefreshQuickKeycaps();
         ValidateAllHotkeys();
     }
 
@@ -1340,7 +1427,7 @@ internal sealed class SettingsWindow : Window
         left.Children.Add(CreateQuickRefRow(new[] { "O" }, "提取文字（OCR）"));
         left.Children.Add(CreateQuickRefRow(new[] { "M" }, "自动打码敏感信息"));
         left.Children.Add(CreateQuickRefRow(new[] { "G" }, "多边形截图"));
-        right.Children.Add(CreateQuickRefRow(new[] { "Ctrl", "S" }, "保存 PNG"));
+        right.Children.Add(CreateQuickRefRow(new[] { "Ctrl", "S" }, "保存（当前格式）"));
         right.Children.Add(CreateQuickRefRow(new[] { "C" }, "复制光标像素色值"));
         right.Children.Add(CreateQuickRefRow(new[] { "P" }, "贴图置顶"));
         right.Children.Add(CreateQuickRefRow(new[] { "Backspace" }, "多边形撤销上一顶点"));
@@ -1357,9 +1444,95 @@ internal sealed class SettingsWindow : Window
         page.Children.Add(card1);
         page.Children.Add(fullscreenCard);
         page.Children.Add(fixedCard);
+        page.Children.Add(BuildQuickHotkeyCard());
         page.Children.Add(delayCard);
         page.Children.Add(card2);
         return page;
+    }
+
+    private UIElement BuildQuickHotkeyCard()
+    {
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var title = CreateCardTitle("快捷动作热键");
+        AutomationProperties.SetName(title, "设置项标题 快捷动作热键");
+        Grid.SetColumn(title, 0);
+        header.Children.Add(title);
+        var badge = new Border
+        {
+            Background = AppTheme.ChipBackgroundBrush,
+            CornerRadius = new CornerRadius(999),
+            Padding = new Thickness(9, 2, 9, 3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = "S / P / O",
+                FontFamily = new FontFamily("Consolas, Cascadia Mono, Courier New"),
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Foreground = AppTheme.ChipForegroundBrush,
+            },
+        };
+        Grid.SetColumn(badge, 1);
+        header.Children.Add(badge);
+
+        var stack = new StackPanel();
+        stack.Children.Add(header);
+        stack.Children.Add(CreateHint(
+            "默认 Ctrl+Alt+S 截图并保存 / Ctrl+Alt+P 截图并贴图 / Ctrl+Alt+O 截图并 OCR；按下后立即捕获光标所在显示器整屏（遵循延时、包含指针、隐藏贴图），不打开覆盖层。截图并保存按当前保存格式/质量/保存目录/文件名模板直接保存并气泡提示路径；截图并贴图在原位置创建贴图；截图并 OCR 对截图运行 OCR 并打开结果面板。六个热键两两不得重复，留空禁用；录制时按 Esc 取消。",
+            marginTop: 4,
+            marginBottom: 0));
+
+        for (int i = 0; i < _quickRows.Length; i++)
+        {
+            QuickHotkeyRow row = _quickRows[i];
+            var line = new Grid { Margin = new Thickness(0, 9, 0, 0) };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var label = new TextBlock
+            {
+                Text = row.CommandName,
+                FontFamily = AppTheme.FontFamily,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = AppTheme.TextBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(label, 0);
+            line.Children.Add(label);
+
+            Grid.SetColumn(row.Host, 1);
+            line.Children.Add(row.Host);
+
+            row.RecordButton.Margin = new Thickness(8, 0, 0, 0);
+            Grid.SetColumn(row.RecordButton, 2);
+            line.Children.Add(row.RecordButton);
+
+            row.ClearButton.Margin = new Thickness(6, 0, 0, 0);
+            Grid.SetColumn(row.ClearButton, 3);
+            line.Children.Add(row.ClearButton);
+
+            row.StatusPill.HorizontalAlignment = HorizontalAlignment.Right;
+            row.StatusPill.VerticalAlignment = VerticalAlignment.Center;
+            row.StatusPill.Margin = new Thickness(8, 0, 0, 0);
+            Grid.SetColumn(row.StatusPill, 4);
+            line.Children.Add(row.StatusPill);
+
+            var rowStack = new StackPanel();
+            rowStack.Children.Add(line);
+            rowStack.Children.Add(row.WarningBorder);
+            AutomationProperties.SetName(rowStack, $"{row.CommandName}快捷动作热键行");
+            stack.Children.Add(rowStack);
+        }
+
+        var quickCard = AppTheme.CreateCard(stack, padding: 12, marginBottom: 8);
+        AutomationProperties.SetName(quickCard, "快捷动作热键卡片");
+        return quickCard;
     }
 
     private UIElement BuildSavePage()
@@ -1408,8 +1581,79 @@ internal sealed class SettingsWindow : Window
         stack.Children.Add(header);
         stack.Children.Add(dirRow);
         stack.Children.Add(_saveDirInfo);
-        stack.Children.Add(CreateHint("更改… 选择文件夹；恢复默认清空自定义目录。保存后立即用于后续截图、长截图与贴图另存为。", marginTop: 8));
+        stack.Children.Add(CreateHint("更改… 选择文件夹；恢复默认清空自定义目录。保存后立即用于后续截图、长截图与贴图另存为、自动保存及快捷动作。", marginTop: 8));
         var card1 = AppTheme.CreateCard(stack, padding: 16, marginBottom: 11);
+
+        // v0.18 保存格式与图片质量卡片（PNG 默认无损 / JPG / WebP；质量低 65 / 中 80 / 高 92）
+        var formatStack = new StackPanel();
+        var formatHeader = new Grid();
+        formatHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        formatHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var formatTitle = CreateCardTitle("保存格式与图片质量");
+        AutomationProperties.SetName(formatTitle, "设置项标题 保存格式与图片质量");
+        Grid.SetColumn(formatTitle, 0);
+        formatHeader.Children.Add(formatTitle);
+        var formatBadge = new Border
+        {
+            Background = AppTheme.ChipBackgroundBrush,
+            CornerRadius = new CornerRadius(999),
+            Padding = new Thickness(9, 2, 9, 3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = "PNG / JPG / WebP",
+                FontFamily = new FontFamily("Consolas, Cascadia Mono, Courier New"),
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Foreground = AppTheme.ChipForegroundBrush,
+            },
+        };
+        Grid.SetColumn(formatBadge, 1);
+        formatHeader.Children.Add(formatBadge);
+        formatStack.Children.Add(formatHeader);
+
+        var formatRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
+        formatRow.Children.Add(new TextBlock
+        {
+            Text = "保存格式",
+            Width = 68,
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = AppTheme.TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        foreach (Button formatButton in _saveFormatButtons.Values)
+        {
+            formatButton.Margin = new Thickness(6, 0, 0, 0);
+            formatRow.Children.Add(formatButton);
+        }
+
+        formatStack.Children.Add(formatRow);
+        formatStack.Children.Add(_saveFormatHint);
+
+        var qualityRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+        qualityRow.Children.Add(new TextBlock
+        {
+            Text = "图片质量",
+            Width = 68,
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = AppTheme.TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        foreach (Button qualityButton in _imageQualityButtons.Values)
+        {
+            qualityButton.Margin = new Thickness(6, 0, 0, 0);
+            qualityRow.Children.Add(qualityButton);
+        }
+
+        formatStack.Children.Add(qualityRow);
+        formatStack.Children.Add(_imageQualityHint);
+        formatStack.Children.Add(CreateHint("PNG 默认无损；JPG 含透明像素时合成到白色背景；WebP 保留透明通道。历史记录固定保存 PNG 副本，剪贴板始终复制位图/PNG，不受保存格式影响。", marginTop: 6, marginBottom: 0));
+        var formatCard = AppTheme.CreateCard(formatStack, padding: 14, marginBottom: 11);
+        AutomationProperties.SetName(formatCard, "保存格式与图片质量卡片");
 
         // v0.8 截图文件命名格式卡片（实时预览截图/长截图/贴图三种默认文件名）
         var templateHeader = new Grid();
@@ -1442,7 +1686,7 @@ internal sealed class SettingsWindow : Window
         templateStack.Children.Add(templateHeader);
         templateStack.Children.Add(templateRow);
         templateStack.Children.Add(_fileNameTemplateHint);
-        templateStack.Children.Add(CreateHint("占位符：{type}（截图/长截图/贴图）、{yyyy} {MM} {dd} {HH} {mm} {ss}、{yyyyMMdd}、{HHmmss}、{seq}（流水号）；扩展名 .png 自动添加。禁止 \\ / : * ? \" < > |、空/仅点号空格、超长（120）或未知占位符（保存时拒绝；旧配置非法回退默认）。", marginTop: 4, marginBottom: 0));
+        templateStack.Children.Add(CreateHint("占位符：{type}（截图/长截图/贴图）、{yyyy} {MM} {dd} {HH} {mm} {ss}、{yyyyMMdd}、{HHmmss}、{seq}（流水号）、{w}/{h}（输出宽/高，物理像素；长截图=最终长图尺寸、贴图=贴图图像尺寸）、{window}/{app}（关联窗口标题/进程名；贴图与无关联窗口为空；非法字符/控制字符替换为 _、去首尾空白、截断 64 字符）。扩展名自动跟随保存格式（.png/.jpg/.webp，模板中写死的旧图片扩展名自动替换）。禁止 \\ / : * ? \" < > |、空/仅点号空格、超长（120）或未知占位符（保存时拒绝；旧配置非法回退默认）。", marginTop: 4, marginBottom: 0));
 
         var previewStack = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
         string[] previewLabels = { "截图", "长截图", "贴图" };
@@ -1476,11 +1720,12 @@ internal sealed class SettingsWindow : Window
 
         templateStack.Children.Add(new Border { Height = 1, Background = AppTheme.BorderBrush, Margin = new Thickness(0, 6, 0, 4) });
         templateStack.Children.Add(previewStack);
-        templateStack.Children.Add(CreateHint("实际文件名取打开另存为对话框时的本地时间与下一个流水号；保存对话框中仍可改名/位置，取消会留在覆盖层继续编辑。", marginTop: 4, marginBottom: 0));
+        templateStack.Children.Add(CreateHint("上行为实时预览（示例尺寸：截图 1920×1080、长截图 1080×2400、贴图 800×600；截图/长截图示例窗口“示例窗口 / 示例应用”，贴图无关联窗口）；实际文件名取打开另存为/直接保存时的本地时间、真实尺寸、关联窗口与下一个流水号，取消对话框会留在覆盖层继续编辑。", marginTop: 4, marginBottom: 0));
         var card2 = AppTheme.CreateCard(templateStack, padding: 14, marginBottom: 0);
 
         var page = new StackPanel();
         page.Children.Add(card1);
+        page.Children.Add(formatCard);
         page.Children.Add(card2);
         return page;
     }
@@ -1565,13 +1810,13 @@ internal sealed class SettingsWindow : Window
             "退出时把仍存在的贴图（当前旋转/翻转后的图像 PNG + 位置/缩放/透明度）保存到 %LOCALAPPDATA%\\XhaiScreenCapture\\pins，下次启动自动恢复；索引损坏或缺图自动容错；已关闭的贴图不保存，关闭本开关退出时会清空持久化。", _restorePinsOnStartupBox);
         AddSeparator(stack);
         AddSwitchRow(stack, "M3 4.5 H15 V13.5 H3 Z M5.5 4.5 V2.8 H13.5 V4.5 M7 8.4 L9 10.4 L12.5 6.6", "记录截图历史", "默认开启",
-            "每次成功输出最终 PNG（复制/保存/长截图/贴图另存为/全屏）记入历史（%LOCALAPPDATA%\\XhaiScreenCapture\\history，最近 50 条自动淘汰最旧）；关闭后不再新增，已有历史仍可在托盘「截图历史…」中查看/清理。", _historyEnabledBox);
+            "每次成功输出（复制/保存/长截图/贴图另存为/全屏/快捷动作）均以 PNG 副本记入历史（%LOCALAPPDATA%\\XhaiScreenCapture\\history，最近 50 条自动淘汰最旧）；关闭后不再新增，已有历史仍可在托盘「截图历史…」中查看/清理。", _historyEnabledBox);
         AddSeparator(stack);
         AddSwitchRow(stack, "M4 5.5 H13 V12.5 H4 Z M7 3.5 H9.5 V5.5 H7 Z M6.5 8.5 L8.4 10.4 L11.5 7.3", "保存时同时复制到剪贴板", null,
-            "Ctrl+S/保存 PNG 成功后，把同一张合成图同时写入剪贴板（贴图另存为同样生效）；自动保存产生的保存不会再次触发，避免递归。", _copyOnSaveBox);
+            "Ctrl+S/保存（任意格式）成功后，把同一张合成图同时写入剪贴板（贴图另存为、快捷动作“截图并保存”同样生效）；自动保存产生的保存不会再次触发，避免递归。", _copyOnSaveBox);
         AddSeparator(stack);
         AddSwitchRow(stack, "M4 5.5 H13 V12.5 H4 Z M7 3.5 H9.5 V5.5 H7 Z M9 11 V7.2 M7.5 8.7 L9 7.2 L10.5 8.7", "复制时自动保存到保存目录", null,
-            "Enter/完成/双击/全屏热键/长截图复制成功后，按当前保存目录与文件名模板直接保存 PNG；与已有文件重名时自动追加 _2、_3… 不覆盖，保存失败只提示不影响复制。", _autoSaveOnCopyBox);
+            "Enter/完成/双击/全屏热键/固定区域/长截图复制成功后，按当前保存格式/质量、保存目录与文件名模板直接保存；与已有文件重名时自动追加 _2、_3… 不覆盖，保存失败只提示不影响复制。", _autoSaveOnCopyBox);
         AddSeparator(stack);
 
         var mosaicStyleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -2402,7 +2647,7 @@ internal sealed class SettingsWindow : Window
         string raw = _hotkeyBox.Text.Trim();
         if (raw.Length == 0)
         {
-            _keycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && !_recordingFullscreen && !_recordingFixedRegion ? "按下组合键…" : "未设置", 13, 44, 96, 12));
+            _keycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && !_recordingFullscreen && !_recordingFixedRegion && FindRecordingQuickRow() is null ? "按下组合键…" : "未设置", 13, 44, 96, 12));
             return;
         }
 
@@ -2539,6 +2784,282 @@ internal sealed class SettingsWindow : Window
             keycap.MaxWidth = 170;
             _fixedRegionKeycapPanel.Children.Add(keycap);
         }
+    }
+
+    // ------------------------------------------------------------------ v0.18 快捷动作热键（紧凑 3 行）
+
+    private void InitializeQuickHotkeyRow(int index, HotkeySlot slot, string commandName, string logName, string initialText, bool initialRegistered)
+    {
+        var row = new QuickHotkeyRow
+        {
+            Slot = slot,
+            CommandName = commandName,
+            LogName = logName,
+            InitialRegistered = initialRegistered,
+        };
+        row.InitialGesture = HotkeyGesture.TryParse(initialText, out HotkeyGesture initialGesture, out _)
+            ? initialGesture
+            : null;
+
+        row.KeycapPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+        };
+        row.Host = new Grid
+        {
+            MinWidth = 108,
+            MaxWidth = 250,
+            Height = 40,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        row.Host.Children.Add(row.KeycapPanel);
+        row.Box = new TextBox
+        {
+            Height = 38,
+            MaxLength = 64,
+            Opacity = 0,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            FontSize = 13,
+        };
+        AppTheme.StyleTextBox(row.Box);
+        row.Box.FontSize = 13;
+        row.Box.Padding = new Thickness(10, 0, 10, 0);
+        row.Box.Text = initialText;
+        string uiaLabel = QuickHotkeyUiaLabel(commandName);
+        AutomationProperties.SetName(row.Box, $"{uiaLabel}输入框");
+        row.Host.Children.Add(row.Box);
+        row.Box.GotKeyboardFocus += (_, _) => UpdateQuickHotkeyInputVisibility(row);
+        row.Box.LostKeyboardFocus += (_, _) => UpdateQuickHotkeyInputVisibility(row);
+        row.Box.TextChanged += (_, _) => OnQuickHotkeyTextChanged(row);
+
+        row.RecordButton = AppTheme.CreateButton("录制", AppButtonKind.Primary, 76, 36);
+        AutomationProperties.SetName(row.RecordButton, $"录制{uiaLabel}");
+        AppTheme.SetToolTip(row.RecordButton, $"录制“{commandName}”快捷动作的全局热键组合");
+        row.RecordButton.Click += (_, _) => ToggleQuickRecording(row);
+
+        row.ClearButton = AppTheme.CreateButton("清空", AppButtonKind.Ghost, 56, 36);
+        AutomationProperties.SetName(row.ClearButton, $"清空{uiaLabel}");
+        AppTheme.SetToolTip(row.ClearButton, $"留空以禁用“{commandName}”热键");
+        row.ClearButton.Click += (_, _) => ClearQuickHotkey(row);
+
+        row.StatusPill = CreateStatusPill(out row.StatusPillDot, out row.StatusPillText);
+
+        row.WarningIcon = AppTheme.CreateIcon("M8 2.2 L14.5 13 H1.5 Z M8 6.4 V9.6 M8 11.4 V11.5", 14, AppTheme.DangerBrush, 1.8);
+        row.WarningIcon.VerticalAlignment = VerticalAlignment.Top;
+        row.WarningIcon.Margin = new Thickness(0, 2, 8, 0);
+        row.WarningIcon.Stretch = Stretch.Uniform;
+        row.WarningText = new TextBlock
+        {
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.DangerBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 18,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var bannerContent = new StackPanel { Orientation = Orientation.Horizontal };
+        bannerContent.Children.Add(row.WarningIcon);
+        bannerContent.Children.Add(row.WarningText);
+        row.WarningBorder = new Border
+        {
+            Background = AppTheme.DangerSoftBrush,
+            BorderBrush = AppTheme.DangerBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(10, 6, 10, 6),
+            Margin = new Thickness(0, 6, 0, 0),
+            Child = bannerContent,
+            Visibility = Visibility.Collapsed,
+            SnapsToDevicePixels = true,
+        };
+
+        _quickRows[index] = row;
+    }
+
+    private static string QuickHotkeyUiaLabel(string commandName) =>
+        commandName.EndsWith("OCR", StringComparison.Ordinal) ? commandName + " 热键" : commandName + "热键";
+
+    private void RefreshQuickKeycaps()
+    {
+        foreach (QuickHotkeyRow row in _quickRows)
+        {
+            RefreshQuickKeycap(row);
+        }
+    }
+
+    private static void RefreshQuickKeycap(QuickHotkeyRow row)
+    {
+        if (row?.KeycapPanel is null)
+        {
+            return;
+        }
+
+        row.KeycapPanel.Children.Clear();
+        string raw = row.Box.Text.Trim();
+        if (raw.Length == 0)
+        {
+            row.KeycapPanel.Children.Add(AppTheme.CreateKeycap(row.Recording ? "按下组合键…" : "未设置（已禁用）", 11.5, 40, 108, 11));
+            return;
+        }
+
+        IReadOnlyList<string> tokens;
+        if (HotkeyGesture.TryParse(raw, out HotkeyGesture parsed, out _))
+        {
+            tokens = parsed.ToDisplayString().Split('+', StringSplitOptions.RemoveEmptyEntries);
+        }
+        else
+        {
+            tokens = new[] { raw };
+        }
+
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            if (i > 0)
+            {
+                row.KeycapPanel.Children.Add(new TextBlock
+                {
+                    Text = "+",
+                    FontFamily = AppTheme.FontFamily,
+                    FontSize = 13,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = AppTheme.MutedBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(5, 0, 5, 0),
+                });
+            }
+
+            string token = tokens[i];
+            double fontSize = token.Length > 5 ? 10.5 : token.Length > 2 ? 13 : 15;
+            double padding = token.Length > 3 ? 8 : 13;
+            Border keycap = AppTheme.CreateKeycap(token, fontSize, 40, 46, padding);
+            keycap.MaxWidth = 150;
+            row.KeycapPanel.Children.Add(keycap);
+        }
+    }
+
+    private void UpdateQuickHotkeyInputVisibility(QuickHotkeyRow row)
+    {
+        row.Box.Opacity = (row.Box.IsKeyboardFocused && !_recording) ? 1 : 0;
+    }
+
+    private void OnQuickHotkeyTextChanged(QuickHotkeyRow row)
+    {
+        RefreshQuickKeycap(row);
+        if (!_recording)
+        {
+            ValidateAllHotkeys();
+        }
+    }
+
+    private void ToggleQuickRecording(QuickHotkeyRow row)
+    {
+        if (_recording && row.Recording)
+        {
+            StopRecording(restoreOriginal: false);
+            return;
+        }
+
+        if (_recording)
+        {
+            StopRecording(restoreOriginal: true);
+        }
+
+        StartRecording(fullscreen: false, fixedRegion: false, quickRow: row);
+    }
+
+    private void ClearQuickHotkey(QuickHotkeyRow row)
+    {
+        if (_recording)
+        {
+            StopRecording(restoreOriginal: true);
+        }
+
+        row.Box.Text = string.Empty;
+        ValidateAllHotkeys();
+        row.Box.Focus();
+    }
+
+    private void SetQuickHotkeyPill(QuickHotkeyRow row, string text, Brush foreground, Brush background) =>
+        StyleStatusPill(row.StatusPill, row.StatusPillDot, row.StatusPillText, text, foreground, background);
+
+    private void ShowQuickBanner(QuickHotkeyRow row, string message, bool danger)
+    {
+        row.WarningBorder.Visibility = Visibility.Visible;
+        row.WarningBorder.Background = danger ? AppTheme.DangerSoftBrush : AppTheme.WarningSoftBrush;
+        row.WarningBorder.BorderBrush = danger ? AppTheme.DangerBorderBrush : AppTheme.WarningBorderBrush;
+        Brush tone = danger ? AppTheme.DangerBrush : AppTheme.WarningBrush;
+        row.WarningIcon.Stroke = tone;
+        row.WarningText.Foreground = tone;
+        row.WarningText.Text = message;
+        AutomationProperties.SetName(row.WarningText, message);
+    }
+
+    private static void HideQuickBanner(QuickHotkeyRow row)
+    {
+        row.WarningBorder.Visibility = Visibility.Collapsed;
+    }
+
+    // ------------------------------------------------------------------ v0.18 保存格式 / 图片质量
+
+    private void SelectSaveFormat(SaveFormat format)
+    {
+        if (!Enum.IsDefined(format))
+        {
+            return;
+        }
+
+        _saveFormat = format;
+        UpdateSaveFormatButtonVisuals();
+        UpdateSaveFormatHints();
+        UpdateFileNameTemplatePreview();
+        AppLog.Info($"settings save-format selected={SaveFormats.ToSettingsValue(format)}");
+    }
+
+    private void SelectImageQuality(ImageQuality quality)
+    {
+        if (!Enum.IsDefined(quality))
+        {
+            return;
+        }
+
+        _imageQuality = quality;
+        UpdateImageQualityButtonVisuals();
+        UpdateSaveFormatHints();
+        AppLog.Info($"settings image-quality selected={ImageQualities.ToSettingsValue(quality)}");
+    }
+
+    private void UpdateSaveFormatButtonVisuals() => ApplySegmentState(_saveFormatButtons, _saveFormat);
+
+    private void UpdateImageQualityButtonVisuals() => ApplySegmentState(_imageQualityButtons, _imageQuality);
+
+    private void UpdateSaveFormatHints()
+    {
+        if (_saveFormatHint is null || _imageQualityHint is null)
+        {
+            return;
+        }
+
+        string formatName = SaveFormats.GetDisplayName(_saveFormat);
+        string extension = SaveFormats.GetExtension(_saveFormat);
+        string formatDetail = _saveFormat switch
+        {
+            SaveFormat.Png => "无损压缩，保留透明通道；图片质量档位不生效",
+            SaveFormat.Jpg => "有损压缩，透明像素合成到白色背景；按图片质量档位编码",
+            _ => "有损压缩，保留透明通道；按图片质量档位编码",
+        };
+        _saveFormatHint.Text = $"当前：{formatName}（{extension}）· {formatDetail}。Ctrl+S / 保存对话框 / 自动保存 / 快捷动作“截图并保存”按此格式；历史记录与剪贴板始终为 PNG。";
+        int level = ImageQualities.GetLevel(_imageQuality);
+        string qualityEffect = _saveFormat == SaveFormat.Png
+            ? "当前为 PNG（无损），质量档位不生效；切换 JPG / WebP 后生效"
+            : $"当前 {formatName} 按质量 {level} 编码";
+        _imageQualityHint.Text = $"低 65 / 中 80（默认）/ 高 92 · 当前：{ImageQualities.GetDisplayName(_imageQuality)}（{level}）· {qualityEffect}。";
+        AutomationProperties.SetName(_saveFormatHint, _saveFormatHint.Text);
+        AutomationProperties.SetName(_imageQualityHint, _imageQualityHint.Text);
     }
 
     private void UpdateFixedRegionValueText()
@@ -2687,8 +3208,49 @@ internal sealed class SettingsWindow : Window
         ValidateHotkey();
         ValidateFullscreenHotkey();
         ValidateFixedRegionHotkey();
-        _saveButton.IsEnabled = _hotkeyAvailable && _fullscreenHotkeyAvailable && _fixedRegionHotkeyAvailable;
+        foreach (QuickHotkeyRow row in _quickRows)
+        {
+            ValidateQuickHotkey(row);
+        }
+
+        _saveButton.IsEnabled = _hotkeyAvailable && _fullscreenHotkeyAvailable && _fixedRegionHotkeyAvailable && _quickRows.All(r => r.Available);
     }
+
+    /// <summary>检查指定槽位当前热键是否与其它五个热键框中的任一有效值相同（六个热键两两不得重复）。</summary>
+    private HotkeyConflict? FindConflictAgainstAll(HotkeySlot slot, HotkeyGesture own)
+    {
+        (HotkeySlot Slot, string Text)[] entries =
+        {
+            (HotkeySlot.Primary, _hotkeyBox?.Text ?? string.Empty),
+            (HotkeySlot.Fullscreen, _fullscreenHotkeyBox?.Text ?? string.Empty),
+            (HotkeySlot.FixedRegion, _fixedRegionHotkeyBox?.Text ?? string.Empty),
+            (HotkeySlot.QuickSave, _quickRows[0]?.Box.Text ?? string.Empty),
+            (HotkeySlot.QuickPin, _quickRows[1]?.Box.Text ?? string.Empty),
+            (HotkeySlot.QuickOcr, _quickRows[2]?.Box.Text ?? string.Empty),
+        };
+        foreach ((HotkeySlot otherSlot, string text) in entries)
+        {
+            if (otherSlot == slot)
+            {
+                continue;
+            }
+
+            if (!HotkeyGesture.TryParse(text.Trim(), out HotkeyGesture other, out _) || other != own)
+            {
+                continue;
+            }
+
+            HotkeySlot first = (int)otherSlot < (int)slot ? otherSlot : slot;
+            HotkeySlot second = (int)otherSlot < (int)slot ? slot : otherSlot;
+            string message = $"{HotkeySetRules.GetSlotDisplayName(second)}不能与{HotkeySetRules.GetSlotDisplayName(first)}相同（{own.ToDisplayString()}）。";
+            return new HotkeyConflict(first, second, own, message);
+        }
+
+        return null;
+    }
+
+    private static HotkeySlot OtherSlot(HotkeyConflict conflict, HotkeySlot slot) =>
+        conflict.First == slot ? conflict.Second : conflict.First;
 
     private void ValidateFullscreenHotkey()
     {
@@ -2714,19 +3276,12 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
-        if (HotkeyGesture.TryParse(_hotkeyBox.Text.Trim(), out HotkeyGesture primaryGesture, out _) && gesture == primaryGesture)
+        HotkeyConflict? conflict = FindConflictAgainstAll(HotkeySlot.Fullscreen, gesture);
+        if (conflict is not null)
         {
             _fullscreenHotkeyAvailable = false;
-            ShowFullscreenBanner($"全屏截图热键不能与截图热键相同（{primaryGesture.ToDisplayString()}），请更换。", danger: true);
-            SetFullscreenHotkeyPill("与截图热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
-            return;
-        }
-
-        if (HotkeyGesture.TryParse(_fixedRegionHotkeyBox.Text.Trim(), out HotkeyGesture fixedGesture, out _) && gesture == fixedGesture)
-        {
-            _fullscreenHotkeyAvailable = false;
-            ShowFullscreenBanner($"全屏截图热键不能与固定区域截图热键相同（{fixedGesture.ToDisplayString()}），请更换。", danger: true);
-            SetFullscreenHotkeyPill("与固定区域热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowFullscreenBanner(conflict.Message + "请更换。", danger: true);
+            SetFullscreenHotkeyPill($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.Fullscreen))}冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
 
@@ -2792,19 +3347,12 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
-        if (HotkeyGesture.TryParse(_hotkeyBox.Text.Trim(), out HotkeyGesture primaryGesture, out _) && gesture == primaryGesture)
+        HotkeyConflict? conflict = FindConflictAgainstAll(HotkeySlot.FixedRegion, gesture);
+        if (conflict is not null)
         {
             _fixedRegionHotkeyAvailable = false;
-            ShowFixedRegionBanner($"固定区域截图热键不能与截图热键相同（{primaryGesture.ToDisplayString()}），请更换。", danger: true);
-            SetFixedRegionHotkeyPill("与截图热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
-            return;
-        }
-
-        if (HotkeyGesture.TryParse(_fullscreenHotkeyBox.Text.Trim(), out HotkeyGesture fullscreenGesture, out _) && gesture == fullscreenGesture)
-        {
-            _fixedRegionHotkeyAvailable = false;
-            ShowFixedRegionBanner($"固定区域截图热键不能与全屏截图热键相同（{fullscreenGesture.ToDisplayString()}），请更换。", danger: true);
-            SetFixedRegionHotkeyPill("与全屏热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowFixedRegionBanner(conflict.Message + "请更换。", danger: true);
+            SetFixedRegionHotkeyPill($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.FixedRegion))}冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
 
@@ -2844,6 +3392,77 @@ internal sealed class SettingsWindow : Window
             : $"固定区域热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用";
         ShowFixedRegionBanner(message, danger: true);
         SetFixedRegionHotkeyPill("被占用 · 无法注册", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+    }
+
+    private void ValidateQuickHotkey(QuickHotkeyRow row)
+    {
+        if (_recording)
+        {
+            return;
+        }
+
+        string text = row.Box.Text.Trim();
+        if (text.Length == 0)
+        {
+            row.Available = true;
+            HideQuickBanner(row);
+            SetQuickHotkeyPill(row, "已禁用 · 不注册", AppTheme.MutedBrush, AppTheme.ChipBackgroundBrush);
+            return;
+        }
+
+        if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
+        {
+            row.Available = false;
+            ShowQuickBanner(row, $"{row.CommandName}热键无效：{parseError}", danger: true);
+            SetQuickHotkeyPill(row, "热键无效 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
+        HotkeyConflict? conflict = FindConflictAgainstAll(row.Slot, gesture);
+        if (conflict is not null)
+        {
+            row.Available = false;
+            ShowQuickBanner(row, conflict.Message + "请更换。", danger: true);
+            SetQuickHotkeyPill(row, $"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, row.Slot))}冲突", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
+        string display = gesture.ToDisplayString();
+        bool sameAsInitial = row.InitialGesture is HotkeyGesture initial && gesture == initial;
+        if (row.InitialRegistered && sameAsInitial)
+        {
+            row.Available = true;
+            HideQuickBanner(row);
+            SetQuickHotkeyPill(row, "已注册 · 可正常使用", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            return;
+        }
+
+        HotkeyProbeResult probe = HotkeyProbe.Probe(gesture);
+        AppLog.Info($"{row.LogName} probe gesture={display} available={probe.Available} err={probe.Error} sameAsInitial={sameAsInitial} initialRegistered={row.InitialRegistered}");
+
+        if (probe.Available)
+        {
+            row.Available = true;
+            if (sameAsInitial && !row.InitialRegistered)
+            {
+                ShowQuickBanner(row, $"当前{row.CommandName}热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。", danger: false);
+                SetQuickHotkeyPill(row, "当前可用 · 待保存", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+            }
+            else
+            {
+                HideQuickBanner(row);
+                SetQuickHotkeyPill(row, "可用 · 点击保存生效", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            }
+
+            return;
+        }
+
+        row.Available = false;
+        string message = sameAsInitial && !row.InitialRegistered
+            ? $"当前{row.CommandName}热键 {display} 被占用，无法注册，请更换或留空禁用"
+            : $"{row.CommandName}热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用";
+        ShowQuickBanner(row, message, danger: true);
+        SetQuickHotkeyPill(row, "被占用 · 无法注册", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
     }
 
     private void ShowFixedRegionBanner(string message, bool danger)
@@ -2965,20 +3584,12 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
-        if (HotkeyGesture.TryParse(_fullscreenHotkeyBox.Text.Trim(), out HotkeyGesture fsGesture, out _) && gesture == fsGesture)
+        HotkeyConflict? conflict = FindConflictAgainstAll(HotkeySlot.Primary, gesture);
+        if (conflict is not null)
         {
             _hotkeyAvailable = false;
-            ShowHotkeyBanner($"截图热键不能与全屏截图热键相同（{fsGesture.ToDisplayString()}），请更换。", danger: true);
-            SetHotkeyPill("与全屏热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
-            _saveButton.IsEnabled = false;
-            return;
-        }
-
-        if (HotkeyGesture.TryParse(_fixedRegionHotkeyBox.Text.Trim(), out HotkeyGesture fixedGesture, out _) && gesture == fixedGesture)
-        {
-            _hotkeyAvailable = false;
-            ShowHotkeyBanner($"截图热键不能与固定区域截图热键相同（{fixedGesture.ToDisplayString()}），请更换。", danger: true);
-            SetHotkeyPill("与固定区域热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowHotkeyBanner(conflict.Message + "请更换。", danger: true);
+            SetHotkeyPill($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.Primary))}冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             _saveButton.IsEnabled = false;
             return;
         }
@@ -3047,12 +3658,32 @@ internal sealed class SettingsWindow : Window
         _errorText.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void StartRecording(bool fullscreen, bool fixedRegion = false)
+    private QuickHotkeyRow? FindRecordingQuickRow()
+    {
+        foreach (QuickHotkeyRow row in _quickRows)
+        {
+            if (row.Recording)
+            {
+                return row;
+            }
+        }
+
+        return null;
+    }
+
+    private void StartRecording(bool fullscreen, bool fixedRegion = false, QuickHotkeyRow? quickRow = null)
     {
         _recording = true;
         _recordingFullscreen = fullscreen;
         _recordingFixedRegion = fixedRegion;
-        if (fixedRegion)
+        if (quickRow is not null)
+        {
+            quickRow.Recording = true;
+            quickRow.BeforeRecording = quickRow.Box.Text;
+            quickRow.RecordButton.Content = "停止录制";
+            SetQuickHotkeyPill(quickRow, "正在录制 · 按 Esc 取消", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+        }
+        else if (fixedRegion)
         {
             _fixedRegionHotkeyBeforeRecording = _fixedRegionHotkeyBox.Text;
             _fixedRegionRecordButton.Content = "停止录制";
@@ -3075,10 +3706,16 @@ internal sealed class SettingsWindow : Window
         RefreshKeycaps();
         RefreshFullscreenKeycaps();
         RefreshFixedRegionKeycaps();
+        RefreshQuickKeycaps();
         UpdateHotkeyInputVisibility();
         UpdateFullscreenHotkeyInputVisibility();
         UpdateFixedRegionHotkeyInputVisibility();
-        (fixedRegion ? _fixedRegionHotkeyBox : fullscreen ? _fullscreenHotkeyBox : _hotkeyBox).Focus();
+        foreach (QuickHotkeyRow row in _quickRows)
+        {
+            UpdateQuickHotkeyInputVisibility(row);
+        }
+
+        (quickRow is not null ? quickRow.Box : fixedRegion ? _fixedRegionHotkeyBox : fullscreen ? _fullscreenHotkeyBox : _hotkeyBox).Focus();
     }
 
     private void StopRecording(bool restoreOriginal)
@@ -3090,10 +3727,20 @@ internal sealed class SettingsWindow : Window
 
         bool wasFixedRegion = _recordingFixedRegion;
         bool wasFullscreen = _recordingFullscreen;
+        QuickHotkeyRow? wasQuick = FindRecordingQuickRow();
         _recording = false;
         _recordingFullscreen = false;
         _recordingFixedRegion = false;
-        if (wasFixedRegion)
+        if (wasQuick is not null)
+        {
+            wasQuick.Recording = false;
+            wasQuick.RecordButton.Content = "录制";
+            if (restoreOriginal)
+            {
+                wasQuick.Box.Text = wasQuick.BeforeRecording;
+            }
+        }
+        else if (wasFixedRegion)
         {
             _fixedRegionRecordButton.Content = "录制固定区域热键";
             if (restoreOriginal)
@@ -3121,9 +3768,15 @@ internal sealed class SettingsWindow : Window
         RefreshKeycaps();
         RefreshFullscreenKeycaps();
         RefreshFixedRegionKeycaps();
+        RefreshQuickKeycaps();
         UpdateHotkeyInputVisibility();
         UpdateFullscreenHotkeyInputVisibility();
         UpdateFixedRegionHotkeyInputVisibility();
+        foreach (QuickHotkeyRow row in _quickRows)
+        {
+            UpdateQuickHotkeyInputVisibility(row);
+        }
+
         ValidateAllHotkeys();
     }
 
@@ -3163,6 +3816,7 @@ internal sealed class SettingsWindow : Window
 
         bool fixedRegion = _recordingFixedRegion;
         bool fullscreen = _recordingFullscreen;
+        QuickHotkeyRow? quickRow = FindRecordingQuickRow();
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.Escape)
         {
@@ -3191,7 +3845,14 @@ internal sealed class SettingsWindow : Window
             _recording = false;
             _recordingFullscreen = false;
             _recordingFixedRegion = false;
-            if (fixedRegion)
+            if (quickRow is not null)
+            {
+                quickRow.Recording = false;
+                quickRow.RecordButton.Content = "录制";
+                quickRow.Box.Text = gesture.ToDisplayString();
+                AppLog.Info($"{quickRow.LogName} recorded gesture={gesture.ToDisplayString()}");
+            }
+            else if (fixedRegion)
             {
                 _fixedRegionRecordButton.Content = "录制固定区域热键";
                 _fixedRegionHotkeyBox.Text = gesture.ToDisplayString();
@@ -3213,9 +3874,15 @@ internal sealed class SettingsWindow : Window
             UpdateHotkeyInputVisibility();
             UpdateFullscreenHotkeyInputVisibility();
             UpdateFixedRegionHotkeyInputVisibility();
+            foreach (QuickHotkeyRow row in _quickRows)
+            {
+                UpdateQuickHotkeyInputVisibility(row);
+            }
+
             RefreshKeycaps();
             RefreshFullscreenKeycaps();
             RefreshFixedRegionKeycaps();
+            RefreshQuickKeycaps();
             ValidateAllHotkeys();
         }
     }
@@ -3627,12 +4294,16 @@ internal sealed class SettingsWindow : Window
             isDefault ? "默认模板" : "自定义模板",
             isDefault ? AppTheme.SuccessBrush : AppTheme.AccentTextBrush,
             isDefault ? AppTheme.SuccessSoftBrush : AppTheme.AccentSoftBrush);
-        _fileNameTemplateHint.Text = $"示例时间：{now:yyyy-MM-dd HH:mm:ss} · 下一个流水号 #{sequence}（实际取打开另存为对话框时的本地时间）";
+        _fileNameTemplateHint.Text = $"示例时间：{now:yyyy-MM-dd HH:mm:ss} · 下一个流水号 #{sequence} · 扩展名 {SaveFormats.GetExtension(_saveFormat)} 跟随当前保存格式 {SaveFormats.GetDisplayName(_saveFormat)}（实际取打开另存为对话框/直接保存时的本地时间、真实尺寸与关联窗口）";
         _fileNameTemplateHint.Foreground = AppTheme.MutedBrush;
         CaptureFileType[] types = { CaptureFileType.Screenshot, CaptureFileType.LongScreenshot, CaptureFileType.Pin };
+        int[] sampleWidths = { 1920, 1080, 800 };
+        int[] sampleHeights = { 1080, 2400, 600 };
         for (int i = 0; i < types.Length; i++)
         {
-            _fileNamePreviewTexts[i].Text = CaptureNaming.FormatFileName(now, types[i], normalized, sequence);
+            string? sampleWindow = types[i] == CaptureFileType.Pin ? null : "示例窗口";
+            string? sampleApp = types[i] == CaptureFileType.Pin ? null : "示例应用";
+            _fileNamePreviewTexts[i].Text = CaptureNaming.FormatFileName(now, types[i], normalized, sequence, _saveFormat, sampleWidths[i], sampleHeights[i], sampleWindow, sampleApp);
             _fileNamePreviewTexts[i].Foreground = AppTheme.TextBrush;
             AutomationProperties.SetName(_fileNamePreviewTexts[i], _fileNamePreviewTexts[i].Text);
         }
@@ -3686,11 +4357,12 @@ internal sealed class SettingsWindow : Window
                 return;
             }
 
-            if (parsedFullscreen == gesture)
+            HotkeyConflict? fsConflict = FindConflictAgainstAll(HotkeySlot.Fullscreen, parsedFullscreen);
+            if (fsConflict is not null)
             {
-                string message = $"全屏截图热键不能与截图热键相同（{gesture.ToDisplayString()}），未保存任何更改；请更换全屏热键或留空禁用。";
+                string message = fsConflict.Message + "未保存任何更改；请更换全屏热键或留空禁用。";
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-                ShowFullscreenBanner($"全屏截图热键不能与截图热键相同（{gesture.ToDisplayString()}），请更换或留空禁用。", danger: true);
+                ShowFullscreenBanner(fsConflict.Message + "请更换或留空禁用。", danger: true);
                 ShowError(message);
                 _saveButton.IsEnabled = false;
                 _fullscreenHotkeyBox.Focus();
@@ -3725,22 +4397,12 @@ internal sealed class SettingsWindow : Window
                 return;
             }
 
-            if (parsedFixedRegion == gesture)
+            HotkeyConflict? fixedConflict = FindConflictAgainstAll(HotkeySlot.FixedRegion, parsedFixedRegion);
+            if (fixedConflict is not null)
             {
-                string message = $"固定区域截图热键不能与截图热键相同（{gesture.ToDisplayString()}），未保存任何更改；请更换固定区域热键或留空禁用。";
+                string message = fixedConflict.Message + "未保存任何更改；请更换固定区域热键或留空禁用。";
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-                ShowFixedRegionBanner($"固定区域截图热键不能与截图热键相同（{gesture.ToDisplayString()}），请更换或留空禁用。", danger: true);
-                ShowError(message);
-                _saveButton.IsEnabled = false;
-                _fixedRegionHotkeyBox.Focus();
-                return;
-            }
-
-            if (fullscreenGesture is HotkeyGesture fsGestureForCheck && parsedFixedRegion == fsGestureForCheck)
-            {
-                string message = $"固定区域截图热键不能与全屏截图热键相同（{fsGestureForCheck.ToDisplayString()}），未保存任何更改；请更换固定区域热键或留空禁用。";
-                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-                ShowFixedRegionBanner($"固定区域截图热键不能与全屏截图热键相同（{fsGestureForCheck.ToDisplayString()}），请更换或留空禁用。", danger: true);
+                ShowFixedRegionBanner(fixedConflict.Message + "请更换或留空禁用。", danger: true);
                 ShowError(message);
                 _saveButton.IsEnabled = false;
                 _fixedRegionHotkeyBox.Focus();
@@ -3757,6 +4419,52 @@ internal sealed class SettingsWindow : Window
             }
 
             fixedRegionGesture = parsedFixedRegion;
+        }
+
+        // v0.18 快捷动作热键（可为空禁用；非空时需格式有效、与其它五个热键不冲突且可用）。
+        HotkeyGesture?[] quickGestures = new HotkeyGesture?[_quickRows.Length];
+        for (int i = 0; i < _quickRows.Length; i++)
+        {
+            QuickHotkeyRow row = _quickRows[i];
+            string quickText = row.Box.Text.Trim();
+            if (quickText.Length == 0)
+            {
+                continue;
+            }
+
+            if (!HotkeyGesture.TryParse(quickText, out HotkeyGesture parsedQuick, out string quickError))
+            {
+                string message = $"{row.CommandName}热键无效：{quickError} 未保存任何更改，原热键保持不变。";
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowQuickBanner(row, $"{row.CommandName}热键无效：{quickError}", danger: true);
+                ShowError(message);
+                _saveButton.IsEnabled = false;
+                row.Box.Focus();
+                return;
+            }
+
+            HotkeyConflict? quickConflict = FindConflictAgainstAll(row.Slot, parsedQuick);
+            if (quickConflict is not null)
+            {
+                string message = quickConflict.Message + "未保存任何更改；请更换该热键或留空禁用。";
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowQuickBanner(row, quickConflict.Message + "请更换或留空禁用。", danger: true);
+                ShowError(message);
+                _saveButton.IsEnabled = false;
+                row.Box.Focus();
+                return;
+            }
+
+            if (!row.Available)
+            {
+                string message = $"{row.CommandName}热键 {parsedQuick.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换或留空禁用。原热键保持不变，未保存任何更改。";
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowError(message);
+                row.Box.Focus();
+                return;
+            }
+
+            quickGestures[i] = parsedQuick;
         }
 
         if (!SettingsCodec.TryNormalizeWatermarkText(_watermarkTextBox.Text, out string watermarkText))
@@ -3831,6 +4539,11 @@ internal sealed class SettingsWindow : Window
             FixedRegion = _fixedRegion,
             OcrLanguage = _ocrLanguage,
             RestorePinsOnStartup = _restorePinsOnStartupBox.IsChecked == true,
+            SaveFormat = _saveFormat,
+            ImageQuality = _imageQuality,
+            CaptureSaveHotkey = quickGestures[0]?.ToDisplayString() ?? string.Empty,
+            CapturePinHotkey = quickGestures[1]?.ToDisplayString() ?? string.Empty,
+            CaptureOcrHotkey = quickGestures[2]?.ToDisplayString() ?? string.Empty,
         };
 
         SettingsApplyResult result;

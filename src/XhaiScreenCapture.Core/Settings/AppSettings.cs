@@ -21,6 +21,11 @@ public sealed record AppSettings
     /// <summary>v0.16 固定区域截图全局热键默认值；字段留空（空字符串）表示禁用。</summary>
     public const string DefaultFixedRegionHotkey = "Ctrl+Alt+F";
 
+    /// <summary>v0.18 快捷动作热键默认值：截图并保存 / 截图并贴图 / 截图并 OCR；字段留空（空字符串）表示禁用。</summary>
+    public const string DefaultCaptureSaveHotkey = "Ctrl+Alt+S";
+    public const string DefaultCapturePinHotkey = "Ctrl+Alt+P";
+    public const string DefaultCaptureOcrHotkey = "Ctrl+Alt+O";
+
     /// <summary>v0.16 水印文字最大长度（字符）。</summary>
     public const int MaxWatermarkTextLength = 64;
 
@@ -120,6 +125,21 @@ public sealed record AppSettings
 
     /// <summary>v0.17：退出时保存仍存在的贴图，启动时恢复上次的贴图（默认开）。</summary>
     public bool RestorePinsOnStartup { get; init; } = true;
+
+    /// <summary>v0.18：保存图片格式（PNG 默认无损 / JPG / WebP）；Ctrl+S、自动保存与快捷动作“截图并保存”生效。</summary>
+    public SaveFormat SaveFormat { get; init; } = SaveFormat.Png;
+
+    /// <summary>v0.18：JPG/WebP 图片质量档位（低 65 / 中 80 默认 / 高 92）；PNG 无损忽略。</summary>
+    public ImageQuality ImageQuality { get; init; } = ImageQuality.Medium;
+
+    /// <summary>v0.18：截图并保存全局热键（默认 Ctrl+Alt+S；空字符串表示禁用）。</summary>
+    public string CaptureSaveHotkey { get; init; } = DefaultCaptureSaveHotkey;
+
+    /// <summary>v0.18：截图并贴图全局热键（默认 Ctrl+Alt+P；空字符串表示禁用）。</summary>
+    public string CapturePinHotkey { get; init; } = DefaultCapturePinHotkey;
+
+    /// <summary>v0.18：截图并 OCR 全局热键（默认 Ctrl+Alt+O；空字符串表示禁用）。</summary>
+    public string CaptureOcrHotkey { get; init; } = DefaultCaptureOcrHotkey;
 
     public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
 

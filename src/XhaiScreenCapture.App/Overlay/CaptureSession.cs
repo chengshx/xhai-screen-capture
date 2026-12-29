@@ -31,7 +31,11 @@ internal sealed record SessionResult(
     BitmapSource Image,
     string? SavePath,
     SessionOutputKind Kind = SessionOutputKind.Copy,
-    PixelRect OriginRect = default);
+    PixelRect OriginRect = default,
+    SaveFormat SaveFormat = SaveFormat.Png,
+    ImageQuality ImageQuality = ImageQuality.Medium,
+    string? WindowTitle = null,
+    string? AppName = null);
 
 /// <summary>
 /// 一次截图会话：持有全部显示器的覆盖窗口、当前选区归属、键盘快捷键路由、
@@ -709,7 +713,14 @@ internal sealed class CaptureSession
     }
 
     /// <summary>长截图完成（Enter/完成复制，或 Ctrl+S 保存）：关闭隐藏覆盖层并上报拼接位图。</summary>
-    internal void CompleteLongCapture(LongCaptureController controller, BitmapSource image, string? savePath)
+    internal void CompleteLongCapture(
+        LongCaptureController controller,
+        BitmapSource image,
+        string? savePath,
+        SaveFormat format = SaveFormat.Png,
+        ImageQuality quality = ImageQuality.Medium,
+        string? windowTitle = null,
+        string? appName = null)
     {
         if (IsClosing || !ReferenceEquals(_longCapture, controller))
         {
@@ -720,9 +731,9 @@ internal sealed class CaptureSession
         IsClosing = true;
         PixelRect selection = SelectionOwner?.SelectionGlobal ?? new PixelRect(0, 0, image.PixelWidth, image.PixelHeight);
         SessionOutputKind kind = savePath is null ? SessionOutputKind.LongCopy : SessionOutputKind.LongSavePng;
-        AppLog.Info($"session action={(savePath is null ? "long-copy" : "long-save")} selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) output={image.PixelWidth}x{image.PixelHeight} path={(savePath is null ? "<clipboard>" : savePath)}");
+        AppLog.Info($"session action={(savePath is null ? "long-copy" : "long-save")} selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) output={image.PixelWidth}x{image.PixelHeight} path={(savePath is null ? "<clipboard>" : savePath)} format={SaveFormats.ToSettingsValue(format)} quality={ImageQualities.ToSettingsValue(quality)}");
         CloseOverlays();
-        _onCompleted(this, new SessionResult(image, savePath, kind, selection));
+        _onCompleted(this, new SessionResult(image, savePath, kind, selection, format, quality, windowTitle, appName));
     }
 
     /// <summary>工具栏「长截图」或快捷键 L：固定选区进入滚动拼接模式。</summary>
@@ -1136,12 +1147,13 @@ internal sealed class CaptureSession
         }
 
         IsClosing = true;
-        AppLog.Info($"session action=copy selection=({requester.SelectionGlobal.X},{requester.SelectionGlobal.Y},{requester.SelectionGlobal.Width},{requester.SelectionGlobal.Height}) output={image.PixelWidth}x{image.PixelHeight} polygon={(requester.IsPolygonSelection ? requester.PolygonVertexCount : 0)} alpha={(requester.IsPolygonSelection ? "transparent" : "opaque")}");
+        (string windowTitle, string appName) = requester.GetAssociatedWindowIdentity();
+        AppLog.Info($"session action=copy selection=({requester.SelectionGlobal.X},{requester.SelectionGlobal.Y},{requester.SelectionGlobal.Width},{requester.SelectionGlobal.Height}) output={image.PixelWidth}x{image.PixelHeight} polygon={(requester.IsPolygonSelection ? requester.PolygonVertexCount : 0)} alpha={(requester.IsPolygonSelection ? "transparent" : "opaque")} window=\"{windowTitle}\" app=\"{appName}\"");
         CloseOverlays();
-        _onCompleted(this, new SessionResult(image, SavePath: null, SessionOutputKind.Copy, requester.SelectionGlobal));
+        _onCompleted(this, new SessionResult(image, SavePath: null, SessionOutputKind.Copy, requester.SelectionGlobal, Options.SaveFormat, Options.ImageQuality, windowTitle, appName));
     }
 
-    /// <summary>Ctrl+S 或“保存”按钮：弹出另存为对话框，保存 PNG 后关闭覆盖层；取消对话框则继续编辑。</summary>
+    /// <summary>Ctrl+S 或“保存”按钮：弹出另存为对话框，按当前保存格式/质量保存后关闭覆盖层；取消对话框则继续编辑。</summary>
     public void RequestSave(OverlayWindow requester)
     {
         if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
@@ -1171,14 +1183,19 @@ internal sealed class CaptureSession
             }
         }
 
+        // v0.18：保存格式/质量来自设置快照；{w}/{h} 取选区（输出）物理像素；{window}/{app} 取关联窗口。
+        SaveFormat format = Enum.IsDefined(Options.SaveFormat) ? Options.SaveFormat : SaveFormat.Png;
+        ImageQuality quality = Enum.IsDefined(Options.ImageQuality) ? Options.ImageQuality : ImageQuality.Medium;
+        PixelRect selection = requester.SelectionGlobal;
+        (string windowTitle, string appName) = requester.GetAssociatedWindowIdentity();
         var dialog = new SaveFileDialog
         {
             Title = "保存截图",
-            Filter = "PNG 图片 (*.png)|*.png",
-            DefaultExt = ".png",
+            Filter = SaveFormats.GetDialogFilter(format),
+            DefaultExt = SaveFormats.GetExtension(format),
             AddExtension = true,
             OverwritePrompt = true,
-            FileName = CaptureNaming.FormatFileName(DateTime.Now, CaptureFileType.Screenshot, Options.FileNameTemplate, CaptureNaming.NextSequence()),
+            FileName = CaptureNaming.FormatFileName(DateTime.Now, CaptureFileType.Screenshot, Options.FileNameTemplate, CaptureNaming.NextSequence(), format, selection.Width, selection.Height, windowTitle, appName),
             InitialDirectory = Directory.Exists(saveDirectory) ? saveDirectory : string.Empty,
             RestoreDirectory = true,
         };
@@ -1211,7 +1228,7 @@ internal sealed class CaptureSession
             return;
         }
 
-        string path = CaptureNaming.EnsurePngExtension(dialog.FileName);
+        string path = CaptureNaming.EnsureExtension(dialog.FileName, format);
         BitmapSource image;
         try
         {
@@ -1226,9 +1243,9 @@ internal sealed class CaptureSession
         }
 
         IsClosing = true;
-        AppLog.Info($"session action=save path=\"{path}\" selection=({requester.SelectionGlobal.X},{requester.SelectionGlobal.Y},{requester.SelectionGlobal.Width},{requester.SelectionGlobal.Height}) output={image.PixelWidth}x{image.PixelHeight} polygon={(requester.IsPolygonSelection ? requester.PolygonVertexCount : 0)} alpha={(requester.IsPolygonSelection ? "transparent" : "opaque")}");
+        AppLog.Info($"session action=save path=\"{path}\" selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) output={image.PixelWidth}x{image.PixelHeight} polygon={(requester.IsPolygonSelection ? requester.PolygonVertexCount : 0)} alpha={(requester.IsPolygonSelection ? "transparent" : "opaque")} format={SaveFormats.ToSettingsValue(format)} quality={ImageQualities.ToSettingsValue(quality)} window=\"{windowTitle}\" app=\"{appName}\"");
         CloseOverlays();
-        _onCompleted(this, new SessionResult(image, path, SessionOutputKind.SavePng, requester.SelectionGlobal));
+        _onCompleted(this, new SessionResult(image, path, SessionOutputKind.SavePng, selection, format, quality, windowTitle, appName));
     }
 
     /// <summary>Esc / 右键 / 关闭窗口：不产生任何输出，直接退出。</summary>

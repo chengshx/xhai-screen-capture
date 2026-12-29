@@ -25,13 +25,25 @@ public static class CaptureNaming
     /// <summary>模板长度上限（字符）。</summary>
     public const int MaxFileNameTemplateLength = 120;
 
-    /// <summary>渲染后基础文件名（不含 .png）长度上限，防止超长路径/文件名。</summary>
+    /// <summary>渲染后基础文件名（不含扩展名）长度上限，防止超长路径/文件名。</summary>
     public const int MaxRenderedBaseNameLength = 160;
+
+    /// <summary>v0.18：{window}/{app} 占位符替换值的最大长度（超出截断）。</summary>
+    public const int MaxPlaceholderValueLength = 64;
 
     private static readonly HashSet<string> AllowedPlaceholders = new(StringComparer.Ordinal)
     {
         "type", "yyyy", "MM", "dd", "HH", "mm", "ss", "yyyyMMdd", "HHmmss", "seq",
+        "w", "h", "window", "app",
     };
+
+    private static readonly string[] KnownImageExtensions = { ".png", ".jpg", ".jpeg", ".webp" };
+
+    // 模板校验时用示例值渲染 {w}/{h}/{window}/{app}，确保合法模板能实际生成有效文件名。
+    private const int SampleWidth = 1920;
+    private const int SampleHeight = 1080;
+    private const string SampleWindowTitle = "示例窗口";
+    private const string SampleAppName = "示例应用";
 
     private static readonly char[] IllegalFileNameChars = { '\\', '/', ':', '*', '?', '"', '<', '>', '|' };
 
@@ -140,12 +152,13 @@ public static class CaptureNaming
             return false;
         }
 
-        // 用示例时间/序号验证三种类型渲染结果（避免生成以点号/空格结尾或超长文件名）。
+        // 用示例时间/序号/尺寸/窗口/应用验证三种类型渲染结果（避免生成以点号/空格结尾或超长文件名）。
         var sampleTime = new DateTime(2026, 1, 2, 3, 4, 5);
+        var sampleContext = new CaptureRenderContext(SaveFormat.Png, SampleWidth, SampleHeight, SampleWindowTitle, SampleAppName);
         foreach (CaptureFileType type in Enum.GetValues<CaptureFileType>())
         {
-            string rendered = Expand(trimmed, sampleTime, type, 1);
-            string baseName = rendered.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? rendered[..^4] : rendered;
+            string rendered = Expand(trimmed, sampleTime, type, 1, sampleContext);
+            string baseName = StripKnownImageExtension(rendered);
             if (baseName.Length == 0 || baseName.All(c => c == '.' || c == ' '))
             {
                 error = "生成的文件名为空或仅由点号/空格组成";
@@ -170,26 +183,69 @@ public static class CaptureNaming
     }
 
     /// <summary>
-    /// 按模板生成带 .png 的文件名（默认名）；模板无效时回退默认模板。localTime 为打开另存为对话框时的本地时间。
-    /// 占位符：{type}（截图/长截图/贴图）、{yyyy} {MM} {dd} {HH} {mm} {ss}、{yyyyMMdd}、{HHmmss}、{seq}。
+    /// 按模板生成带 .png 扩展名的文件名（v0.8 兼容默认名）；模板无效时回退默认模板。
+    /// localTime 为打开另存为对话框时的本地时间。
     /// </summary>
-    public static string FormatFileName(DateTime localTime, CaptureFileType type, string? template, int sequence)
+    public static string FormatFileName(DateTime localTime, CaptureFileType type, string? template, int sequence) =>
+        FormatFileName(localTime, type, template, sequence, SaveFormat.Png, 0, 0, null, null);
+
+    /// <summary>v0.18：按模板 + 所选保存格式生成文件名（扩展名随格式为 .png/.jpg/.webp）。
+    /// 占位符新增 {w}/{h}（物理像素宽高）、{window}（关联窗口标题）、{app}（关联窗口进程名）；
+    /// {window}/{app} 取不到为空串，占位符值清理非法字符/控制字符并截断至 64 字符。</summary>
+    public static string FormatFileName(
+        DateTime localTime,
+        CaptureFileType type,
+        string? template,
+        int sequence,
+        SaveFormat format,
+        int width,
+        int height,
+        string? windowTitle = null,
+        string? appName = null)
     {
         string useTemplate = TryNormalizeFileNameTemplate(template, out string normalized, out _)
             ? normalized
             : DefaultFileNameTemplate;
-        string rendered = Expand(useTemplate, localTime, type, sequence);
-        return EnsurePngExtension(rendered);
+        var context = new CaptureRenderContext(format, width, height, windowTitle, appName);
+        string rendered = Expand(useTemplate, localTime, type, sequence, context);
+        string baseName = StripKnownImageExtension(rendered.TrimEnd(' ', '.')).TrimEnd(' ', '.');
+        if (baseName.Length == 0 || baseName.All(c => c == '.' || c == ' '))
+        {
+            baseName = GetTypeLabel(type);
+        }
+
+        if (baseName.Length > MaxRenderedBaseNameLength)
+        {
+            baseName = baseName[..MaxRenderedBaseNameLength].TrimEnd(' ', '.');
+            if (baseName.Length == 0)
+            {
+                baseName = GetTypeLabel(type);
+            }
+        }
+
+        return baseName + SaveFormats.GetExtension(Enum.IsDefined(format) ? format : SaveFormat.Png);
     }
 
-    /// <summary>按模板生成文件名并使用下一个 {seq} 流水号（一次调用消费一个序号）。</summary>
+    /// <summary>按模板生成文件名并使用下一个 {seq} 流水号（一次调用消费一个序号；PNG 扩展名，v0.8 兼容）。</summary>
     public static string FormatFileNameWithNextSequence(DateTime localTime, CaptureFileType type, string? template) =>
         FormatFileName(localTime, type, template, NextSequence());
 
-    private static string Expand(string template, DateTime localTime, CaptureFileType type, int sequence)
+    /// <summary>v0.18：按模板生成所选格式文件名并使用下一个 {seq} 流水号。</summary>
+    public static string FormatFileNameWithNextSequence(
+        DateTime localTime,
+        CaptureFileType type,
+        string? template,
+        SaveFormat format,
+        int width,
+        int height,
+        string? windowTitle = null,
+        string? appName = null) =>
+        FormatFileName(localTime, type, template, NextSequence(), format, width, height, windowTitle, appName);
+
+    private static string Expand(string template, DateTime localTime, CaptureFileType type, int sequence, CaptureRenderContext context)
     {
         string typeLabel = GetTypeLabel(type);
-        var builder = new StringBuilder(template.Length + 16);
+        var builder = new StringBuilder(template.Length + 32);
         for (int i = 0; i < template.Length; i++)
         {
             char c = template[i];
@@ -213,12 +269,64 @@ public static class CaptureNaming
                 "yyyyMMdd" => localTime.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
                 "HHmmss" => localTime.ToString("HHmmss", CultureInfo.InvariantCulture),
                 "seq" => Math.Max(1, sequence).ToString(CultureInfo.InvariantCulture),
+                "w" => context.Width > 0 ? context.Width.ToString(CultureInfo.InvariantCulture) : string.Empty,
+                "h" => context.Height > 0 ? context.Height.ToString(CultureInfo.InvariantCulture) : string.Empty,
+                "window" => SanitizePlaceholderValue(context.WindowTitle),
+                "app" => SanitizePlaceholderValue(context.AppName),
                 _ => "{" + token + "}",
             });
             i = close;
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>清理占位符值（窗口标题/进程名）：非法文件名字符与控制字符 → '_'，去首尾空白，截断至 64 字符。</summary>
+    public static string SanitizePlaceholderValue(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(Math.Min(value.Length, MaxPlaceholderValueLength));
+        foreach (char c in value)
+        {
+            if (builder.Length >= MaxPlaceholderValueLength)
+            {
+                break;
+            }
+
+            if (char.IsControl(c) || Array.IndexOf(IllegalFileNameChars, c) >= 0)
+            {
+                builder.Append('_');
+            }
+            else
+            {
+                builder.Append(c);
+            }
+        }
+
+        string sanitized = builder.ToString().Trim();
+        if (sanitized.Length > MaxPlaceholderValueLength)
+        {
+            sanitized = sanitized[..MaxPlaceholderValueLength].Trim();
+        }
+
+        return sanitized;
+    }
+
+    private static string StripKnownImageExtension(string value)
+    {
+        foreach (string extension in KnownImageExtensions)
+        {
+            if (value.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            {
+                return value[..^extension.Length];
+            }
+        }
+
+        return value;
     }
 
     /// <summary>默认目录：当前用户“图片”文件夹下的 Screenshots。</summary>
@@ -245,9 +353,21 @@ public static class CaptureNaming
     }
 
     /// <summary>确保保存路径带 .png 扩展名。</summary>
-    public static string EnsurePngExtension(string path)
+    public static string EnsurePngExtension(string path) => EnsureExtension(path, SaveFormat.Png);
+
+    /// <summary>v0.18：确保保存路径带所选格式扩展名（.png/.jpg/.webp），缺少时追加。</summary>
+    public static string EnsureExtension(string path, SaveFormat format)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? path : path + ".png";
+        string extension = SaveFormats.GetExtension(Enum.IsDefined(format) ? format : SaveFormat.Png);
+        return path.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? path : path + extension;
     }
 }
+
+/// <summary>v0.18：文件名模板渲染上下文（格式、图像物理像素宽高、关联窗口标题/进程名）。</summary>
+public readonly record struct CaptureRenderContext(
+    SaveFormat Format = SaveFormat.Png,
+    int Width = 0,
+    int Height = 0,
+    string? WindowTitle = null,
+    string? AppName = null);

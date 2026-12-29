@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using XhaiScreenCapture.App.Interop;
@@ -33,6 +34,47 @@ internal static class WindowProbe
     };
 
     public static bool IsShellClass(string className) => ShellClasses.Contains(className);
+
+    /// <summary>v0.18：读取窗口标题与关联进程名（取不到返回空串；供文件名模板 {window}/{app} 使用）。</summary>
+    public static (string Title, string App) GetWindowIdentity(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero)
+        {
+            return (string.Empty, string.Empty);
+        }
+
+        string title = string.Empty;
+        try
+        {
+            var builder = new StringBuilder(512);
+            int length = NativeMethods.GetWindowText(handle, builder, builder.Capacity);
+            if (length > 0)
+            {
+                title = builder.ToString(0, Math.Min(length, builder.Length));
+            }
+        }
+        catch
+        {
+            title = string.Empty;
+        }
+
+        string app = string.Empty;
+        try
+        {
+            NativeMethods.GetWindowThreadProcessId(handle, out uint pid);
+            if (pid != 0)
+            {
+                using Process process = Process.GetProcessById((int)pid);
+                app = process.ProcessName;
+            }
+        }
+        catch
+        {
+            app = string.Empty;
+        }
+
+        return (title, app);
+    }
 
     /// <summary>返回鼠标下的应用窗口；桌面/Shell 或无合适窗口时返回 null（回退显示器范围）。</summary>
     public static WindowTarget? FindWindowAt(PixelPoint point, uint ownProcessId)

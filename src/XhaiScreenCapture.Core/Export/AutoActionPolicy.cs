@@ -18,8 +18,10 @@ public static class AutoActionPolicy
     public static bool ShouldAutoSaveAfterCopy(bool autoSaveOnCopy, bool copySucceeded, bool isCopyOnSave = false) =>
         autoSaveOnCopy && copySucceeded && !isCopyOnSave;
 
+    private static readonly string[] KnownImageExtensions = { ".png", ".jpg", ".jpeg", ".webp" };
+
     /// <summary>
-    /// 在 directory 中为 fileName（可带/不带 .png）解析一个不存在的路径：
+    /// 在 directory 中为 fileName 解析一个不存在的路径（v0.18 支持 .png/.jpg/.jpeg/.webp，无已知扩展名时沿用 .png）：
     /// 原始名可用则返回原名；否则在扩展名前追加 _2、_3…（最多 MaxCollisionAttempts 次）。
     /// </summary>
     public static string ResolveUniquePath(string directory, string fileName, Func<string, bool>? exists = null)
@@ -29,13 +31,26 @@ public static class AutoActionPolicy
         exists ??= File.Exists;
 
         string safeName = Path.GetFileName(fileName);
-        string withExtension = safeName.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? safeName : safeName + ".png";
-        string baseName = withExtension[..^4];
+        string extension = ".png";
+        foreach (string known in KnownImageExtensions)
+        {
+            if (safeName.EndsWith(known, StringComparison.OrdinalIgnoreCase))
+            {
+                extension = safeName[^known.Length..];
+                break;
+            }
+        }
+
+        string baseName = safeName.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? safeName[..^extension.Length] : safeName;
         string fullDirectory = Path.GetFullPath(directory);
+        if (baseName.Length == 0)
+        {
+            baseName = "image";
+        }
 
         for (int attempt = 1; attempt <= MaxCollisionAttempts; attempt++)
         {
-            string candidateName = attempt == 1 ? withExtension : $"{baseName}_{attempt}.png";
+            string candidateName = attempt == 1 ? baseName + extension : $"{baseName}_{attempt}{extension}";
             string candidate = Path.Combine(fullDirectory, candidateName);
             if (!exists(candidate))
             {

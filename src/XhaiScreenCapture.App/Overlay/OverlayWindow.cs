@@ -91,6 +91,9 @@ internal sealed class OverlayWindow : Window
     private bool _imeSuppressed;
 
     private PixelRect? _hoverRect;
+    private IntPtr _hoverWindowHandle;
+    private IntPtr _dragStartWindowHandle;
+    private IntPtr _selectionWindowHandle;
     private bool _isSelecting;
     private PixelPoint _dragAnchor;
     private PixelPoint _dragCurrent;
@@ -748,6 +751,7 @@ internal sealed class OverlayWindow : Window
         bool hadSelection = _hasSelection;
         _hasSelection = false;
         _selection = default;
+        _selectionWindowHandle = IntPtr.Zero;
         _history.Clear();
         ClearAnnotationSelectionState();
         _draft = null;
@@ -776,6 +780,7 @@ internal sealed class OverlayWindow : Window
         _polygonDragIndex = -1;
         _hasSelection = false;
         _selection = default;
+        _selectionWindowHandle = IntPtr.Zero;
         ClearAnnotationSelectionState();
         _toolbar.Visibility = Visibility.Collapsed;
         RefreshHint();
@@ -832,6 +837,7 @@ internal sealed class OverlayWindow : Window
 
         _hasSelection = true;
         _selection = bounds;
+        _selectionWindowHandle = IntPtr.Zero;
         _hasPolygonHover = false;
         _isDraggingPolygonVertex = false;
         _polygonDragIndex = -1;
@@ -1738,6 +1744,7 @@ internal sealed class OverlayWindow : Window
         {
             // 用当前光标位置重新确认悬停窗口，避免极快“移动+点击”时用到过期的 _hoverRect。
             UpdateHoverFromCursor();
+            _dragStartWindowHandle = _hoverWindowHandle;
             _isSelecting = true;
             _dragAnchor = pInclusive;
             _dragCurrent = pInclusive;
@@ -2066,6 +2073,9 @@ internal sealed class OverlayWindow : Window
                 AppLog.Info($"snap applied gesture=drag {DescribeSnap(snapX, snapY)}");
             }
 
+            // v0.18：单击选中悬停窗口时记录关联窗口（{window}/{app}）；拖拽选区时留空，保存时按选区中心探测。
+            bool clickWindow = SelectionInteraction.IsClick(_dragAnchor, pInclusive, ClickThresholdPx);
+            _selectionWindowHandle = clickWindow ? _dragStartWindowHandle : IntPtr.Zero;
             _hasSelection = true;
             _selection = rect;
             _hoverRect = null;
@@ -2271,18 +2281,39 @@ internal sealed class OverlayWindow : Window
 
         PixelPoint cursor = GetCursorGlobal();
         WindowTarget? target = WindowProbe.FindWindowAt(cursor, (uint)Environment.ProcessId);
+        IntPtr hoverHandle = target?.Handle ?? IntPtr.Zero;
         PixelRect rect = target?.Bounds ?? Monitor.Bounds;
         rect = rect.Intersect(Monitor.Bounds);
         if (rect.IsEmpty || rect.Width < 1 || rect.Height < 1)
         {
             rect = Monitor.Bounds;
+            hoverHandle = IntPtr.Zero;
         }
 
-        if (_hoverRect != rect)
+        if (_hoverRect != rect || _hoverWindowHandle != hoverHandle)
         {
             _hoverRect = rect;
+            _hoverWindowHandle = hoverHandle;
             _view.InvalidateVisual();
         }
+    }
+
+    /// <summary>v0.18：本次选区的关联窗口标题与进程名（选窗/悬停目标或选区中心探测；取不到为空串）。</summary>
+    public (string Title, string App) GetAssociatedWindowIdentity()
+    {
+        IntPtr handle = _selectionWindowHandle;
+        if (handle == IntPtr.Zero && _hasSelection)
+        {
+            PixelRect selection = SelectionGlobal;
+            var center = new PixelPoint(selection.X + (selection.Width / 2), selection.Y + (selection.Height / 2));
+            WindowTarget? target = WindowProbe.FindWindowAt(center, (uint)Environment.ProcessId);
+            if (target is WindowTarget hit)
+            {
+                handle = hit.Handle;
+            }
+        }
+
+        return WindowProbe.GetWindowIdentity(handle);
     }
 
     // ------------------------------------------------------------------ 标注草稿

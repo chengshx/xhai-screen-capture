@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows.Media.Imaging;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Output;
+using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Ocr;
 using XhaiScreenCapture.Core.Pinning;
@@ -19,18 +20,24 @@ internal sealed class PinManager
     private readonly Func<string?>? _fileNameTemplateProvider;
     private readonly Action<BitmapSource>? _onPngSaved;
     private readonly Func<OcrLanguageMode> _ocrLanguageProvider;
+    private readonly Func<SaveFormat> _saveFormatProvider;
+    private readonly Func<ImageQuality> _imageQualityProvider;
     private int _nextId;
 
     public PinManager(
         Func<string?> saveDirectoryProvider,
         Func<string?>? fileNameTemplateProvider = null,
         Action<BitmapSource>? onPngSaved = null,
-        Func<OcrLanguageMode>? ocrLanguageProvider = null)
+        Func<OcrLanguageMode>? ocrLanguageProvider = null,
+        Func<SaveFormat>? saveFormatProvider = null,
+        Func<ImageQuality>? imageQualityProvider = null)
     {
         _saveDirectoryProvider = saveDirectoryProvider;
         _fileNameTemplateProvider = fileNameTemplateProvider;
         _onPngSaved = onPngSaved;
         _ocrLanguageProvider = ocrLanguageProvider ?? (() => OcrLanguageMode.Auto);
+        _saveFormatProvider = saveFormatProvider ?? (() => SaveFormat.Png);
+        _imageQualityProvider = imageQualityProvider ?? (() => ImageQuality.Medium);
     }
 
     public int Count => _pins.Count;
@@ -49,7 +56,7 @@ internal sealed class PinManager
 
     private PinWindow CreatePinWindow(int id, BitmapSource image, PixelRect bounds, double zoom, double opacity)
     {
-        var window = new PinWindow(id, image, bounds, _saveDirectoryProvider, _fileNameTemplateProvider, _onPngSaved, _ocrLanguageProvider, zoom, opacity);
+        var window = new PinWindow(id, image, bounds, _saveDirectoryProvider, _fileNameTemplateProvider, _onPngSaved, _ocrLanguageProvider, _saveFormatProvider, _imageQualityProvider, zoom, opacity);
         window.Closed += (_, _) =>
         {
             _pins.Remove(window);

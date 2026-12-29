@@ -157,6 +157,11 @@ public static class SettingsCodec
                 }
             }
 
+            // v0.18 三个快捷动作热键：缺失 → 默认；空字符串 → 明确禁用；非法/类型错误 → 回退默认并警告。
+            settings = ParseOptionalHotkey(root, "captureSaveHotkey", AppSettings.DefaultCaptureSaveHotkey, "截图并保存", "captureSaveHotkey", warnings, settings);
+            settings = ParseOptionalHotkey(root, "capturePinHotkey", AppSettings.DefaultCapturePinHotkey, "截图并贴图", "capturePinHotkey", warnings, settings);
+            settings = ParseOptionalHotkey(root, "captureOcrHotkey", AppSettings.DefaultCaptureOcrHotkey, "截图并 OCR", "captureOcrHotkey", warnings, settings);
+
             // captureDelaySeconds（v0.14）：仅支持 0/3/5/10 秒；缺失默认 0，非法回退 0 并警告。
             if (TryGetProperty(root, "captureDelaySeconds", out JsonElement delayElement))
             {
@@ -318,6 +323,35 @@ public static class SettingsCodec
             }
 
             settings = ParseBoolean(root, "restorePinsOnStartup", defaultValue: true, warnings, settings, static (s, v) => s with { RestorePinsOnStartup = v });
+            // v0.18：保存格式（png 默认 / jpg / webp，非法回退 png 并警告）与图片质量（low / medium 默认 / high，非法回退 medium 并警告）
+            if (TryGetProperty(root, "saveFormat", out JsonElement saveFormatElement))
+            {
+                if (saveFormatElement.ValueKind == JsonValueKind.String &&
+                    SaveFormats.TryParse(saveFormatElement.GetString(), out SaveFormat parsedSaveFormat))
+                {
+                    settings = settings with { SaveFormat = parsedSaveFormat };
+                }
+                else
+                {
+                    warnings.Add("saveFormat 无效（仅支持 png / jpg / webp），已回退默认值 png");
+                    settings = settings with { SaveFormat = SaveFormat.Png };
+                }
+            }
+
+            if (TryGetProperty(root, "imageQuality", out JsonElement imageQualityElement))
+            {
+                if (imageQualityElement.ValueKind == JsonValueKind.String &&
+                    ImageQualities.TryParse(imageQualityElement.GetString(), out ImageQuality parsedImageQuality))
+                {
+                    settings = settings with { ImageQuality = parsedImageQuality };
+                }
+                else
+                {
+                    warnings.Add("imageQuality 无效（仅支持 low / medium / high），已回退默认值 medium");
+                    settings = settings with { ImageQuality = ImageQuality.Medium };
+                }
+            }
+
 
             // saveDirectory
             if (TryGetProperty(root, "saveDirectory", out JsonElement directoryElement))
@@ -442,6 +476,11 @@ public static class SettingsCodec
         WatermarkOpacity watermarkOpacity = Enum.IsDefined(settings.WatermarkOpacity) ? settings.WatermarkOpacity : WatermarkOpacity.Medium;
         PixelRect? fixedRegion = settings.FixedRegion is PixelRect region && FixedRegionRules.IsValid(region) ? region : null;
         OcrLanguageMode ocrLanguage = Enum.IsDefined(settings.OcrLanguage) ? settings.OcrLanguage : OcrLanguageMode.Auto;
+        SaveFormat saveFormat = Enum.IsDefined(settings.SaveFormat) ? settings.SaveFormat : SaveFormat.Png;
+        ImageQuality imageQuality = Enum.IsDefined(settings.ImageQuality) ? settings.ImageQuality : ImageQuality.Medium;
+        string captureSaveHotkey = NormalizeOptionalHotkey(settings.CaptureSaveHotkey, AppSettings.DefaultCaptureSaveHotkey);
+        string capturePinHotkey = NormalizeOptionalHotkey(settings.CapturePinHotkey, AppSettings.DefaultCapturePinHotkey);
+        string captureOcrHotkey = NormalizeOptionalHotkey(settings.CaptureOcrHotkey, AppSettings.DefaultCaptureOcrHotkey);
 
         var options = new JsonWriterOptions
         {
@@ -489,6 +528,11 @@ public static class SettingsCodec
             writer.WriteString("watermarkOpacity", WatermarkLayout.ToSettingsValue(watermarkOpacity));
             writer.WriteString("ocrLanguage", OcrLanguageModes.ToSettingsValue(ocrLanguage));
             writer.WriteBoolean("restorePinsOnStartup", settings.RestorePinsOnStartup);
+            writer.WriteString("saveFormat", SaveFormats.ToSettingsValue(saveFormat));
+            writer.WriteString("imageQuality", ImageQualities.ToSettingsValue(imageQuality));
+            writer.WriteString("captureSaveHotkey", captureSaveHotkey);
+            writer.WriteString("capturePinHotkey", capturePinHotkey);
+            writer.WriteString("captureOcrHotkey", captureOcrHotkey);
             if (fixedRegion is PixelRect fr)
             {
                 writer.WriteStartObject("fixedRegion");
@@ -512,6 +556,73 @@ public static class SettingsCodec
     /// <summary>
     /// 规范化全屏热键字符串：空白 → 空字符串（禁用）；合法 → 标准显示形式；非法 → 默认全屏热键。
     /// </summary>
+    private static AppSettings ParseOptionalHotkey(
+        JsonElement root,
+        string fieldName,
+        string defaultHotkey,
+        string displayLabel,
+        string settingsName,
+        List<string> warnings,
+        AppSettings settings)
+    {
+        if (!TryGetProperty(root, fieldName, out JsonElement element))
+        {
+            return settings;
+        }
+
+        string normalized;
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            warnings.Add($"{settingsName} 字段类型无效，已使用默认{displayLabel}热键 {defaultHotkey}");
+            normalized = defaultHotkey;
+        }
+        else
+        {
+            string raw = (element.GetString() ?? string.Empty).Trim();
+            if (raw.Length == 0)
+            {
+                normalized = string.Empty;
+            }
+            else if (HotkeyGesture.TryParse(raw, out HotkeyGesture parsed, out _))
+            {
+                normalized = parsed.ToDisplayString();
+            }
+            else
+            {
+                HotkeyGesture.TryParse(raw, out _, out string error);
+                warnings.Add($"{settingsName} 配置无效（{error}），已使用默认{displayLabel}热键 {defaultHotkey}");
+                normalized = defaultHotkey;
+            }
+        }
+
+        return fieldName switch
+        {
+            "captureSaveHotkey" => settings with { CaptureSaveHotkey = normalized },
+            "capturePinHotkey" => settings with { CapturePinHotkey = normalized },
+            _ => settings with { CaptureOcrHotkey = normalized },
+        };
+    }
+
+    /// <summary>规范化可选热键字符串：空白 → 空字符串（禁用）；合法 → 标准显示形式；非法 → 指定默认值。</summary>
+    private static string NormalizeOptionalHotkey(string? value, string defaultHotkey)
+    {
+        string raw = (value ?? string.Empty).Trim();
+        if (raw.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        return HotkeyGesture.TryParse(raw, out HotkeyGesture parsed, out _)
+            ? parsed.ToDisplayString()
+            : defaultHotkey;
+    }
+
+    public static string NormalizeCaptureSaveHotkey(string? value) => NormalizeOptionalHotkey(value, AppSettings.DefaultCaptureSaveHotkey);
+
+    public static string NormalizeCapturePinHotkey(string? value) => NormalizeOptionalHotkey(value, AppSettings.DefaultCapturePinHotkey);
+
+    public static string NormalizeCaptureOcrHotkey(string? value) => NormalizeOptionalHotkey(value, AppSettings.DefaultCaptureOcrHotkey);
+
     public static string NormalizeFullscreenHotkey(string? value)
     {
         string raw = (value ?? string.Empty).Trim();

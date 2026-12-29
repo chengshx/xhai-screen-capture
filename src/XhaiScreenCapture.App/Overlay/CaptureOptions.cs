@@ -19,9 +19,11 @@ internal sealed record CaptureOptions(
     int MosaicBlockSize = MosaicModes.MediumBlockPx,
     TextSize TextSize = TextSize.Medium,
     TextBackground TextBackground = TextBackground.None,
-    OcrLanguageMode OcrLanguage = OcrLanguageMode.Auto)
+    OcrLanguageMode OcrLanguage = OcrLanguageMode.Auto,
+    SaveFormat SaveFormat = SaveFormat.Png,
+    ImageQuality ImageQuality = ImageQuality.Medium)
 {
-    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate, false, false, MosaicStyle.Pixelate, MosaicModes.MediumBlockPx, TextSize.Medium, TextBackground.None, OcrLanguageMode.Auto);
+    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate, false, false, MosaicStyle.Pixelate, MosaicModes.MediumBlockPx, TextSize.Medium, TextBackground.None, OcrLanguageMode.Auto, SaveFormat.Png, ImageQuality.Medium);
 
     public static CaptureOptions FromSettings(AppSettings settings) =>
         new(
@@ -37,5 +39,7 @@ internal sealed record CaptureOptions(
             MosaicModes.ToBlockPx(settings.MosaicSize),
             settings.TextSize,
             settings.TextBackground,
-            settings.OcrLanguage);
+            settings.OcrLanguage,
+            Enum.IsDefined(settings.SaveFormat) ? settings.SaveFormat : SaveFormat.Png,
+            Enum.IsDefined(settings.ImageQuality) ? settings.ImageQuality : ImageQuality.Medium);
 }

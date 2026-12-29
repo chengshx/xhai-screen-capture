@@ -740,7 +740,8 @@ internal sealed class HistoryWindow : Window
             DefaultExt = ".png",
             AddExtension = true,
             OverwritePrompt = true,
-            FileName = CaptureNaming.FormatFileName(entry.Timestamp.ToLocalTime().DateTime, type, _fileNameTemplateProvider(), CaptureNaming.NextSequence()),
+            // v0.18：历史记录固定保存 PNG 副本（不跟随保存格式）；{w}/{h}=历史条目尺寸，{window}/{app} 为空。
+            FileName = CaptureNaming.FormatFileName(entry.Timestamp.ToLocalTime().DateTime, type, _fileNameTemplateProvider(), CaptureNaming.NextSequence(), SaveFormat.Png, entry.Width, entry.Height, null, null),
             InitialDirectory = Directory.Exists(directory) ? directory : string.Empty,
             RestoreDirectory = true,
         };

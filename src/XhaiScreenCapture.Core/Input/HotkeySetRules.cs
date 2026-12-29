@@ -1,17 +1,23 @@
 namespace XhaiScreenCapture.Core.Input;
 
-/// <summary>v0.16 三个全局热键槽位（注册顺序：截图主热键 → 全屏截图 → 固定区域截图）。</summary>
+/// <summary>v0.16 三个全局热键槽位；v0.18 追加三个快捷动作热键槽位（注册顺序：主 → 全屏 → 固定区域 → 截图并保存 → 截图并贴图 → 截图并 OCR）。</summary>
 public enum HotkeySlot
 {
     Primary = 1,
     Fullscreen = 2,
     FixedRegion = 3,
+    QuickSave = 4,
+    QuickPin = 5,
+    QuickOcr = 6,
 }
 
 public sealed record HotkeyRegistrationTarget(HotkeySlot Slot, HotkeyGesture Gesture);
 
+/// <summary>两个热键槽位之间的冲突详情（Message 以句号结尾）。</summary>
+public sealed record HotkeyConflict(HotkeySlot First, HotkeySlot Second, HotkeyGesture Gesture, string Message);
+
 /// <summary>
-/// 三热键事务计划（纯逻辑）：任一值变化时先注销所有已注册槽位，再按 Primary → Fullscreen → FixedRegion 顺序注册新值；
+/// 热键事务计划（纯逻辑）：任一值变化时先注销所有已注册槽位，再按槽位顺序注册新值；
 /// 失败时按同样顺序恢复旧值中原本已注册的槽位。AnyValueChanged=false 时由调用方仅重试未注册项（不阻塞其它设置保存）。
 /// </summary>
 public sealed record HotkeySetTransition(
@@ -21,34 +27,135 @@ public sealed record HotkeySetTransition(
     IReadOnlyList<HotkeyRegistrationTarget> RollbackRegisterOrder);
 
 /// <summary>
-/// v0.16 三热键冲突与事务纯逻辑（供 App 保存事务与单测共用）：
-/// - 主键（截图）、全屏热键（可空=禁用）、固定区域热键（可空=禁用）两两不得相同；
-/// - 任一值变化（含启用/禁用）视为整体变化，需原子重注册并在失败时回滚三热键；
+/// 全局热键冲突与事务纯逻辑（v0.16 三热键 → v0.18 六热键，供 App 保存事务与单测共用）：
+/// - 主键（截图）、全屏、固定区域、截图并保存、截图并贴图、截图并 OCR 六个热键（可空=禁用）两两不得相同；
+/// - 任一值变化（含启用/禁用）视为整体变化，需原子重注册并在失败时回滚六热键；
 /// - 值均未变化时仅对未注册槽位单独重试，失败只警告不阻塞保存。
+/// 旧三热键重载保留，等价于后三个快捷动作热键均为 null。
 /// </summary>
 public static class HotkeySetRules
 {
-    /// <summary>返回冲突说明（以句号结尾）；无冲突返回 null。</summary>
-    public static string? FindConflict(HotkeyGesture primary, HotkeyGesture? fullscreen, HotkeyGesture? fixedRegion)
+    private static readonly HotkeySlot[] OrderedSlots =
     {
-        if (fullscreen is HotkeyGesture fs && fs == primary)
-        {
-            return $"全屏截图热键不能与截图热键相同（{primary.ToDisplayString()}）。";
-        }
+        HotkeySlot.Primary,
+        HotkeySlot.Fullscreen,
+        HotkeySlot.FixedRegion,
+        HotkeySlot.QuickSave,
+        HotkeySlot.QuickPin,
+        HotkeySlot.QuickOcr,
+    };
 
-        if (fixedRegion is HotkeyGesture fxPrimary && fxPrimary == primary)
-        {
-            return $"固定区域截图热键不能与截图热键相同（{primary.ToDisplayString()}）。";
-        }
+    /// <summary>热键名称（用于冲突提示/日志）。</summary>
+    public static string GetSlotDisplayName(HotkeySlot slot) => slot switch
+    {
+        HotkeySlot.Primary => "截图热键",
+        HotkeySlot.Fullscreen => "全屏截图热键",
+        HotkeySlot.FixedRegion => "固定区域截图热键",
+        HotkeySlot.QuickSave => "截图并保存热键",
+        HotkeySlot.QuickPin => "截图并贴图热键",
+        HotkeySlot.QuickOcr => "截图并 OCR 热键",
+        _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "未知热键槽位。"),
+    };
 
-        if (fixedRegion is HotkeyGesture fx && fullscreen is HotkeyGesture fsForFixed && fx == fsForFixed)
+    /// <summary>热键短名称（用于设置页胶囊提示，如“与全屏热键冲突”）。</summary>
+    public static string GetSlotShortName(HotkeySlot slot) => slot switch
+    {
+        HotkeySlot.Primary => "截图热键",
+        HotkeySlot.Fullscreen => "全屏热键",
+        HotkeySlot.FixedRegion => "固定区域热键",
+        HotkeySlot.QuickSave => "截图并保存热键",
+        HotkeySlot.QuickPin => "截图并贴图热键",
+        HotkeySlot.QuickOcr => "截图并 OCR 热键",
+        _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "未知热键槽位。"),
+    };
+
+    /// <summary>三热键冲突检查（v0.16 兼容重载）：返回冲突说明（以句号结尾）；无冲突返回 null。</summary>
+    public static string? FindConflict(HotkeyGesture primary, HotkeyGesture? fullscreen, HotkeyGesture? fixedRegion) =>
+        FindConflict(primary, fullscreen, fixedRegion, null, null, null);
+
+    /// <summary>六热键冲突检查：返回第一组冲突说明（以句号结尾）；无冲突返回 null。</summary>
+    public static string? FindConflict(
+        HotkeyGesture primary,
+        HotkeyGesture? fullscreen,
+        HotkeyGesture? fixedRegion,
+        HotkeyGesture? quickSave,
+        HotkeyGesture? quickPin,
+        HotkeyGesture? quickOcr) =>
+        FindConflictDetails(primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr)?.Message;
+
+    /// <summary>六热键冲突检查：返回第一组冲突详情（按槽位顺序两两比较）；无冲突返回 null。</summary>
+    public static HotkeyConflict? FindConflictDetails(
+        HotkeyGesture primary,
+        HotkeyGesture? fullscreen,
+        HotkeyGesture? fixedRegion,
+        HotkeyGesture? quickSave,
+        HotkeyGesture? quickPin,
+        HotkeyGesture? quickOcr)
+    {
+        HotkeyGesture?[] values = { primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr };
+        for (int i = 0; i < OrderedSlots.Length; i++)
         {
-            return $"固定区域截图热键不能与全屏截图热键相同（{fsForFixed.ToDisplayString()}）。";
+            if (values[i] is not HotkeyGesture first)
+            {
+                continue;
+            }
+
+            for (int j = i + 1; j < OrderedSlots.Length; j++)
+            {
+                if (values[j] is HotkeyGesture second && second == first)
+                {
+                    HotkeySlot firstSlot = OrderedSlots[i];
+                    HotkeySlot secondSlot = OrderedSlots[j];
+                    string message = $"{GetSlotDisplayName(secondSlot)}不能与{GetSlotDisplayName(firstSlot)}相同（{first.ToDisplayString()}）。";
+                    return new HotkeyConflict(firstSlot, secondSlot, first, message);
+                }
+            }
         }
 
         return null;
     }
 
+    /// <summary>只检查指定槽位与其它槽位是否冲突（供设置页每个热键独立提示）。</summary>
+    public static HotkeyConflict? FindConflictForSlot(
+        HotkeySlot slot,
+        HotkeyGesture primary,
+        HotkeyGesture? fullscreen,
+        HotkeyGesture? fixedRegion,
+        HotkeyGesture? quickSave,
+        HotkeyGesture? quickPin,
+        HotkeyGesture? quickOcr)
+    {
+        HotkeySlot[] slots = OrderedSlots;
+        HotkeyGesture?[] values = { primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr };
+        int index = Array.IndexOf(slots, slot);
+        if (index < 0 || values[index] is not HotkeyGesture own)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < slots.Length; i++)
+        {
+            if (i == index || values[i] is not HotkeyGesture other || other != own)
+            {
+                continue;
+            }
+
+            if (i < index)
+            {
+                string message = $"{GetSlotDisplayName(slots[index])}不能与{GetSlotDisplayName(slots[i])}相同（{own.ToDisplayString()}）。";
+                return new HotkeyConflict(slots[i], slots[index], own, message);
+            }
+            else
+            {
+                string message = $"{GetSlotDisplayName(slots[i])}不能与{GetSlotDisplayName(slots[index])}相同（{own.ToDisplayString()}）。";
+                return new HotkeyConflict(slots[index], slots[i], own, message);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>三热键事务计划（v0.16 兼容重载）。</summary>
     public static HotkeySetTransition BuildTransition(
         HotkeyGesture oldPrimary,
         bool oldPrimaryRegistered,
@@ -58,11 +165,54 @@ public static class HotkeySetRules
         bool oldFixedRegionRegistered,
         HotkeyGesture newPrimary,
         HotkeyGesture? newFullscreen,
-        HotkeyGesture? newFixedRegion)
+        HotkeyGesture? newFixedRegion) =>
+        BuildTransition(
+            oldPrimary,
+            oldPrimaryRegistered,
+            oldFullscreen,
+            oldFullscreenRegistered,
+            oldFixedRegion,
+            oldFixedRegionRegistered,
+            null,
+            false,
+            null,
+            false,
+            null,
+            false,
+            newPrimary,
+            newFullscreen,
+            newFixedRegion,
+            null,
+            null,
+            null);
+
+    /// <summary>六热键事务计划（v0.18）：按固定槽位顺序注销/注册/回滚。</summary>
+    public static HotkeySetTransition BuildTransition(
+        HotkeyGesture oldPrimary,
+        bool oldPrimaryRegistered,
+        HotkeyGesture? oldFullscreen,
+        bool oldFullscreenRegistered,
+        HotkeyGesture? oldFixedRegion,
+        bool oldFixedRegionRegistered,
+        HotkeyGesture? oldQuickSave,
+        bool oldQuickSaveRegistered,
+        HotkeyGesture? oldQuickPin,
+        bool oldQuickPinRegistered,
+        HotkeyGesture? oldQuickOcr,
+        bool oldQuickOcrRegistered,
+        HotkeyGesture newPrimary,
+        HotkeyGesture? newFullscreen,
+        HotkeyGesture? newFixedRegion,
+        HotkeyGesture? newQuickSave,
+        HotkeyGesture? newQuickPin,
+        HotkeyGesture? newQuickOcr)
     {
         bool anyValueChanged = newPrimary != oldPrimary
             || newFullscreen != oldFullscreen
-            || newFixedRegion != oldFixedRegion;
+            || newFixedRegion != oldFixedRegion
+            || newQuickSave != oldQuickSave
+            || newQuickPin != oldQuickPin
+            || newQuickOcr != oldQuickOcr;
         if (!anyValueChanged)
         {
             return new HotkeySetTransition(
@@ -72,50 +222,30 @@ public static class HotkeySetRules
                 Array.Empty<HotkeyRegistrationTarget>());
         }
 
-        var unregister = new List<HotkeySlot>(3);
-        if (oldPrimaryRegistered)
-        {
-            unregister.Add(HotkeySlot.Primary);
-        }
+        HotkeyGesture?[] oldGestures = { oldPrimary, oldFullscreen, oldFixedRegion, oldQuickSave, oldQuickPin, oldQuickOcr };
+        bool[] oldRegistered = { oldPrimaryRegistered, oldFullscreenRegistered, oldFixedRegionRegistered, oldQuickSaveRegistered, oldQuickPinRegistered, oldQuickOcrRegistered };
+        HotkeyGesture?[] newGestures = { newPrimary, newFullscreen, newFixedRegion, newQuickSave, newQuickPin, newQuickOcr };
 
-        if (oldFullscreenRegistered)
+        var unregister = new List<HotkeySlot>(6);
+        var register = new List<HotkeyRegistrationTarget>(6);
+        var rollback = new List<HotkeyRegistrationTarget>(6);
+        for (int i = 0; i < OrderedSlots.Length; i++)
         {
-            unregister.Add(HotkeySlot.Fullscreen);
-        }
+            HotkeySlot slot = OrderedSlots[i];
+            if (oldRegistered[i])
+            {
+                unregister.Add(slot);
+            }
 
-        if (oldFixedRegionRegistered)
-        {
-            unregister.Add(HotkeySlot.FixedRegion);
-        }
+            if (newGestures[i] is HotkeyGesture newGesture)
+            {
+                register.Add(new HotkeyRegistrationTarget(slot, newGesture));
+            }
 
-        var register = new List<HotkeyRegistrationTarget>(3)
-        {
-            new(HotkeySlot.Primary, newPrimary),
-        };
-        if (newFullscreen is HotkeyGesture newFs)
-        {
-            register.Add(new HotkeyRegistrationTarget(HotkeySlot.Fullscreen, newFs));
-        }
-
-        if (newFixedRegion is HotkeyGesture newFx)
-        {
-            register.Add(new HotkeyRegistrationTarget(HotkeySlot.FixedRegion, newFx));
-        }
-
-        var rollback = new List<HotkeyRegistrationTarget>(3);
-        if (oldPrimaryRegistered)
-        {
-            rollback.Add(new HotkeyRegistrationTarget(HotkeySlot.Primary, oldPrimary));
-        }
-
-        if (oldFullscreenRegistered && oldFullscreen is HotkeyGesture oldFs)
-        {
-            rollback.Add(new HotkeyRegistrationTarget(HotkeySlot.Fullscreen, oldFs));
-        }
-
-        if (oldFixedRegionRegistered && oldFixedRegion is HotkeyGesture oldFx)
-        {
-            rollback.Add(new HotkeyRegistrationTarget(HotkeySlot.FixedRegion, oldFx));
+            if (oldRegistered[i] && oldGestures[i] is HotkeyGesture oldGesture)
+            {
+                rollback.Add(new HotkeyRegistrationTarget(slot, oldGesture));
+            }
         }
 
         return new HotkeySetTransition(true, unregister.AsReadOnly(), register.AsReadOnly(), rollback.AsReadOnly());

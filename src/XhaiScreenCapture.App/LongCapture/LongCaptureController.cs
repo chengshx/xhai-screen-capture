@@ -23,7 +23,7 @@ namespace XhaiScreenCapture.App.LongCapture;
 /// 2) 用户在选区内滚动滚轮后（WH_MOUSE_LL 观察），等待画面稳定（连续两次截取一致或达到最大检查次数）再截取新帧；
 /// 3) 用 Core ScrollStitcher 求垂直位移并追加；位移 0 忽略、无重叠/达到最大高度则停止自动滚动并提示，保留已验证结果；
 /// 4) 可选「自动滚动」定时向选区中心投递向下滚轮，到达末尾/无法继续时自动停止；
-/// 5) Enter/「完成」复制、Ctrl+S 保存 PNG、Esc/「取消」丢弃并恢复覆盖层继续编辑。
+/// 5) Enter/「完成」复制、Ctrl+S 按当前保存格式另存、Esc/「取消」丢弃并恢复覆盖层继续编辑。
 /// 所有新帧由 RegionCapturer 以 SRCCOPY（不含分层窗口）截取，HUD 与提示框不会进入成品。
 /// </summary>
 internal sealed class LongCaptureController : IDisposable
@@ -480,11 +480,12 @@ internal sealed class LongCaptureController : IDisposable
 
         double elapsed = ElapsedMs();
         AppLog.Info($"longcapture complete mode=copy width={image.PixelWidth} height={image.PixelHeight} viewport={_selection.Width}x{_selection.Height} frames={_appendedFrames} autoTicks={_autoTickCount} elapsed_ms={elapsed:0.0}");
+        (string windowTitle, string appName) = _owner.GetAssociatedWindowIdentity();
         CloseInternal();
-        _session.CompleteLongCapture(this, image, savePath: null);
+        _session.CompleteLongCapture(this, image, savePath: null, _options.SaveFormat, _options.ImageQuality, windowTitle, appName);
     }
 
-    /// <summary>Ctrl+S /「保存」：另存为 PNG（默认目录规则与普通截图一致，文件名 长截图_yyyyMMdd_HHmmss.png）。</summary>
+    /// <summary>Ctrl+S /「保存」：按当前保存格式/质量另存（默认目录/文件名模板与普通截图一致，扩展名随格式）。</summary>
     public void RequestSave()
     {
         if (!_active || _closed || _saveDialogOpen)
@@ -500,14 +501,19 @@ internal sealed class LongCaptureController : IDisposable
         try
         {
             string directory = ResolveSaveDirectory();
+            SaveFormat format = Enum.IsDefined(_options.SaveFormat) ? _options.SaveFormat : SaveFormat.Png;
+            ImageQuality quality = Enum.IsDefined(_options.ImageQuality) ? _options.ImageQuality : ImageQuality.Medium;
+            int resultWidth = _stitcher.Width;
+            int resultHeight = _stitcher.TotalHeight;
+            (string windowTitle, string appName) = _owner.GetAssociatedWindowIdentity();
             var dialog = new SaveFileDialog
             {
                 Title = "保存长截图",
-                Filter = "PNG 图片 (*.png)|*.png",
-                DefaultExt = ".png",
+                Filter = SaveFormats.GetDialogFilter(format),
+                DefaultExt = SaveFormats.GetExtension(format),
                 AddExtension = true,
                 OverwritePrompt = true,
-                FileName = CaptureNaming.FormatFileName(DateTime.Now, CaptureFileType.LongScreenshot, _options.FileNameTemplate, CaptureNaming.NextSequence()),
+                FileName = CaptureNaming.FormatFileName(DateTime.Now, CaptureFileType.LongScreenshot, _options.FileNameTemplate, CaptureNaming.NextSequence(), format, resultWidth, resultHeight, windowTitle, appName),
                 InitialDirectory = Directory.Exists(directory) ? directory : string.Empty,
                 RestoreDirectory = true,
             };
@@ -527,7 +533,7 @@ internal sealed class LongCaptureController : IDisposable
                 return;
             }
 
-            savedPath = CaptureNaming.EnsurePngExtension(dialog.FileName);
+            savedPath = CaptureNaming.EnsureExtension(dialog.FileName, format);
             image = BuildResultBitmap();
         }
         catch (Exception ex)
@@ -550,9 +556,12 @@ internal sealed class LongCaptureController : IDisposable
 
         StopAuto("save");
         double elapsed = ElapsedMs();
-        AppLog.Info($"longcapture complete mode=save width={image.PixelWidth} height={image.PixelHeight} viewport={_selection.Width}x{_selection.Height} frames={_appendedFrames} autoTicks={_autoTickCount} elapsed_ms={elapsed:0.0} path=\"{savedPath}\"");
+        SaveFormat saveFormat = Enum.IsDefined(_options.SaveFormat) ? _options.SaveFormat : SaveFormat.Png;
+        ImageQuality saveQuality = Enum.IsDefined(_options.ImageQuality) ? _options.ImageQuality : ImageQuality.Medium;
+        (string saveWindowTitle, string saveAppName) = _owner.GetAssociatedWindowIdentity();
+        AppLog.Info($"longcapture complete mode=save width={image.PixelWidth} height={image.PixelHeight} viewport={_selection.Width}x{_selection.Height} frames={_appendedFrames} autoTicks={_autoTickCount} elapsed_ms={elapsed:0.0} path=\"{savedPath}\" format={SaveFormats.ToSettingsValue(saveFormat)} quality={ImageQualities.ToSettingsValue(saveQuality)} window=\"{saveWindowTitle}\" app=\"{saveAppName}\"");
         CloseInternal();
-        _session.CompleteLongCapture(this, image, savedPath);
+        _session.CompleteLongCapture(this, image, savedPath, saveFormat, saveQuality, saveWindowTitle, saveAppName);
     }
 
     /// <summary>Esc /「取消」：丢弃拼接结果，关闭 HUD/提示框，恢复冻结覆盖层（选区与标注保持不变）。</summary>

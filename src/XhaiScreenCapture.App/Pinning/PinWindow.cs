@@ -23,7 +23,7 @@ namespace XhaiScreenCapture.App.Pinning;
 /// <summary>
 /// 贴图置顶窗口：无边框、置顶、不出现在任务栏/Alt+Tab；初始 100% 贴在原选区位置（物理尺寸 = 图像像素尺寸）。
 /// 左键拖动移动；滚轮以鼠标为锚点 10% 步进缩放（10%–800%）；Ctrl+滚轮调不透明度（30%–100%）；
-/// v0.17 右键菜单：复制图像 / 另存为 PNG… / 提取文字 / 向右旋转 90° / 向左旋转 90° / 水平翻转 / 垂直翻转 /
+/// v0.17 右键菜单：复制图像 / 另存为… / 提取文字 / 向右旋转 90° / 向左旋转 90° / 水平翻转 / 垂直翻转 /
 /// 鼠标穿透 / 关闭；旋转/翻转直接变换当前图像（输出保持原始分辨率、窗口中心与缩放不变）；提取文字复用 OCR 结果面板；
 /// 鼠标穿透通过 WS_EX_TRANSPARENT 使点击落到下层窗口，仅可通过托盘「取消贴图鼠标穿透」恢复，不持久化。
 /// 缩放只影响显示窗口尺寸，复制/另存为/OCR/持久化均使用当前（变换后）原始像素分辨率图像。
@@ -42,6 +42,8 @@ internal sealed class PinWindow : Window
     private readonly Func<string?>? _fileNameTemplateProvider;
     private readonly Action<BitmapSource>? _onPngSaved;
     private readonly Func<OcrLanguageMode> _ocrLanguageProvider;
+    private readonly Func<SaveFormat> _saveFormatProvider;
+    private readonly Func<ImageQuality> _imageQualityProvider;
     private readonly Border _frameBorder;
     private readonly Image _imageControl;
     private readonly ContextMenu _contextMenu;
@@ -71,6 +73,8 @@ internal sealed class PinWindow : Window
         Func<string?>? fileNameTemplateProvider = null,
         Action<BitmapSource>? onPngSaved = null,
         Func<OcrLanguageMode>? ocrLanguageProvider = null,
+        Func<SaveFormat>? saveFormatProvider = null,
+        Func<ImageQuality>? imageQualityProvider = null,
         double initialZoom = 1.0,
         double initialOpacity = 1.0)
     {
@@ -82,6 +86,8 @@ internal sealed class PinWindow : Window
         _saveDirectoryProvider = saveDirectoryProvider;
         _fileNameTemplateProvider = fileNameTemplateProvider;
         _ocrLanguageProvider = ocrLanguageProvider ?? (() => OcrLanguageMode.Auto);
+        _saveFormatProvider = saveFormatProvider ?? (() => SaveFormat.Png);
+        _imageQualityProvider = imageQualityProvider ?? (() => ImageQuality.Medium);
         _bounds = PinZoom.InitialBounds(originRect);
         _zoom = Math.Clamp(double.IsFinite(initialZoom) ? initialZoom : 1.0, PinZoom.MinZoom, PinZoom.MaxZoom);
         _opacityValue = Math.Clamp(double.IsFinite(initialOpacity) ? initialOpacity : PinZoom.DefaultOpacity, PinZoom.MinOpacity, PinZoom.DefaultOpacity);
@@ -188,9 +194,9 @@ internal sealed class PinWindow : Window
         copyItem.Click += (_, _) => CopyImage();
         menu.Items.Add(copyItem);
 
-        var saveItem = new MenuItem { Header = "另存为 PNG…" };
+        var saveItem = new MenuItem { Header = "另存为…" };
         AppTheme.StyleDarkMenuItem(saveItem);
-        AutomationProperties.SetName(saveItem, "另存为 PNG");
+        AutomationProperties.SetName(saveItem, "贴图另存为");
         saveItem.Click += (_, _) => SaveAsPng();
         menu.Items.Add(saveItem);
 
@@ -646,14 +652,27 @@ internal sealed class PinWindow : Window
             directory = CaptureNaming.GetDefaultDirectory();
         }
 
+        // v0.18：保存格式/质量跟随当前设置；贴图无关联窗口，{window}/{app} 为空；{w}/{h}=贴图图像尺寸。
+        SaveFormat format = _saveFormatProvider();
+        if (!Enum.IsDefined(format))
+        {
+            format = SaveFormat.Png;
+        }
+
+        ImageQuality quality = _imageQualityProvider();
+        if (!Enum.IsDefined(quality))
+        {
+            quality = ImageQuality.Medium;
+        }
+
         var dialog = new SaveFileDialog
         {
-            Title = "贴图另存为 PNG",
-            Filter = "PNG 图片 (*.png)|*.png",
-            DefaultExt = ".png",
+            Title = $"贴图另存为 {SaveFormats.GetDisplayName(format)}",
+            Filter = SaveFormats.GetDialogFilter(format),
+            DefaultExt = SaveFormats.GetExtension(format),
             AddExtension = true,
             OverwritePrompt = true,
-            FileName = CaptureNaming.FormatFileName(DateTime.Now, CaptureFileType.Pin, _fileNameTemplateProvider?.Invoke(), CaptureNaming.NextSequence()),
+            FileName = CaptureNaming.FormatFileName(DateTime.Now, CaptureFileType.Pin, _fileNameTemplateProvider?.Invoke(), CaptureNaming.NextSequence(), format, _image.PixelWidth, _image.PixelHeight, null, null),
             InitialDirectory = Directory.Exists(directory) ? directory : string.Empty,
             RestoreDirectory = true,
         };
@@ -664,11 +683,11 @@ internal sealed class PinWindow : Window
             return;
         }
 
-        string path = CaptureNaming.EnsurePngExtension(dialog.FileName);
+        string path = CaptureNaming.EnsureExtension(dialog.FileName, format);
         try
         {
-            PngWriter.Save(_image, path);
-            AppLog.Info($"pin action=save id={_id} path=\"{path}\" width={_image.PixelWidth} height={_image.PixelHeight} zoom={_zoom:0.##}");
+            ImageWriter.Save(_image, path, format, quality);
+            AppLog.Info($"pin action=save id={_id} path=\"{path}\" width={_image.PixelWidth} height={_image.PixelHeight} zoom={_zoom:0.##} format={SaveFormats.ToSettingsValue(format)} quality={ImageQualities.ToSettingsValue(quality)}");
             FlashBorder(SuccessBorderBrush);
             if (_onPngSaved is not null)
             {
