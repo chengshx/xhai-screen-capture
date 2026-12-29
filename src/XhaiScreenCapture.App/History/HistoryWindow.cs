@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using XhaiScreenCapture.Core.Ui;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -67,7 +68,7 @@ internal sealed class HistoryWindow : Window
         _fileNameTemplateProvider = fileNameTemplateProvider;
         _onUploadRequested = onUploadRequested ?? (_ => { });
 
-        Title = $"截图历史 - {AppBrand.Name}";
+        Title = Loc.F($"截图历史 - {AppBrand.Name}");
         Width = 860;
         Height = 560;
         SizeToContent = SizeToContent.Manual;
@@ -84,7 +85,7 @@ internal sealed class HistoryWindow : Window
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Win11Window.TitleBarHeight) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        Grid titleBar = Win11Window.CreateTitleBar(this, Title, "关闭历史窗口");
+        Grid titleBar = Win11Window.CreateTitleBar(this, Title, Loc.T("关闭历史窗口"));
         Grid.SetRow(titleBar, 0);
         layout.Children.Add(titleBar);
 
@@ -118,7 +119,7 @@ internal sealed class HistoryWindow : Window
         var titleStack = new StackPanel { Margin = new Thickness(11, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         titleStack.Children.Add(new TextBlock
         {
-            Text = "截图历史",
+            Text = Loc.T("截图历史"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 19,
             FontWeight = FontWeights.ExtraBold,
@@ -127,7 +128,7 @@ internal sealed class HistoryWindow : Window
         });
         titleStack.Children.Add(new TextBlock
         {
-            Text = "记录最近 50 条成功输出的 PNG；选中条目后可复制、贴图、打开位置、另存为、上传到图床或删除。",
+            Text = Loc.T("记录最近 50 条成功输出的 PNG；选中条目后可复制、贴图、打开位置、另存为、上传到图床或删除。"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -140,7 +141,7 @@ internal sealed class HistoryWindow : Window
 
         _countText = new TextBlock
         {
-            Text = "共 0 条",
+            Text = Loc.T("共 0 条"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             FontWeight = FontWeights.Bold,
@@ -174,7 +175,7 @@ internal sealed class HistoryWindow : Window
             ItemsPanel = BuildWrapPanel(),
             Visibility = Visibility.Collapsed,
         };
-        AutomationProperties.SetName(_list, "历史列表");
+        AutomationProperties.SetName(_list, Loc.T("历史列表"));
         ScrollViewer.SetVerticalScrollBarVisibility(_list, ScrollBarVisibility.Auto);
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         _list.SelectionChanged += (_, _) => UpdateActionState();
@@ -197,7 +198,7 @@ internal sealed class HistoryWindow : Window
         });
         var emptyText = new TextBlock
         {
-            Text = "暂无截图历史",
+            Text = Loc.T("暂无截图历史"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 15,
             FontWeight = FontWeights.SemiBold,
@@ -205,11 +206,11 @@ internal sealed class HistoryWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 12, 0, 0),
         };
-        AutomationProperties.SetName(emptyText, "暂无截图历史");
+        AutomationProperties.SetName(emptyText, Loc.T("暂无截图历史"));
         _emptyPanel.Children.Add(emptyText);
         _emptyPanel.Children.Add(new TextBlock
         {
-            Text = "完成截图复制、保存、长截图、贴图另存为或全屏复制后，历史记录会出现在这里。",
+            Text = Loc.T("完成截图复制、保存、长截图、贴图另存为或全屏复制后，历史记录会出现在这里。"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -246,7 +247,7 @@ internal sealed class HistoryWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
             Visibility = Visibility.Collapsed,
         };
-        AutomationProperties.SetName(_statusText, "历史状态信息");
+        AutomationProperties.SetName(_statusText, Loc.T("历史状态信息"));
         Grid.SetRow(_statusText, 2);
         body.Children.Add(_statusText);
 
@@ -256,27 +257,27 @@ internal sealed class HistoryWindow : Window
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var leftActions = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _copyButton = CreateActionButton("复制图像", AppButtonKind.Primary, "复制图像");
+        _copyButton = CreateActionButton(Loc.T("复制图像"), AppButtonKind.Primary, Loc.T("复制图像"));
         _copyButton.Click += (_, _) => CopySelected();
         leftActions.Children.Add(_copyButton);
 
-        _pinButton = CreateActionButton("贴图", AppButtonKind.Secondary, "贴图");
+        _pinButton = CreateActionButton(Loc.T("贴图"), AppButtonKind.Secondary, Loc.T("贴图"));
         _pinButton.Click += (_, _) => PinSelected();
         leftActions.Children.Add(_pinButton);
 
-        _openFolderButton = CreateActionButton("打开所在文件夹", AppButtonKind.Secondary, "打开所在文件夹");
+        _openFolderButton = CreateActionButton(Loc.T("打开所在文件夹"), AppButtonKind.Secondary, Loc.T("打开所在文件夹"));
         _openFolderButton.Click += (_, _) => OpenSelectedFolder();
         leftActions.Children.Add(_openFolderButton);
 
-        _saveAsButton = CreateActionButton("另存为…", AppButtonKind.Secondary, "另存为");
+        _saveAsButton = CreateActionButton(Loc.T("另存为…"), AppButtonKind.Secondary, Loc.T("另存为"));
         _saveAsButton.Click += (_, _) => SaveSelectedAs();
         leftActions.Children.Add(_saveAsButton);
 
-        _uploadButton = CreateActionButton("上传到图床", AppButtonKind.Secondary, "上传到图床");
+        _uploadButton = CreateActionButton(Loc.T("上传到图床"), AppButtonKind.Secondary, Loc.T("上传到图床"));
         _uploadButton.Click += (_, _) => UploadSelected();
         leftActions.Children.Add(_uploadButton);
 
-        _deleteButton = CreateActionButton("删除", AppButtonKind.Danger, "删除");
+        _deleteButton = CreateActionButton(Loc.T("删除"), AppButtonKind.Danger, Loc.T("删除"));
         _deleteButton.Click += (_, _) => DeleteSelected();
         leftActions.Children.Add(_deleteButton);
 
@@ -284,11 +285,11 @@ internal sealed class HistoryWindow : Window
         actions.Children.Add(leftActions);
 
         var rightActions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _clearButton = CreateActionButton("清空历史", AppButtonKind.Ghost, "清空历史");
+        _clearButton = CreateActionButton(Loc.T("清空历史"), AppButtonKind.Ghost, Loc.T("清空历史"));
         _clearButton.Click += (_, _) => ClearAll();
         rightActions.Children.Add(_clearButton);
 
-        _closeButton = CreateActionButton("关闭", AppButtonKind.Secondary, "关闭");
+        _closeButton = CreateActionButton(Loc.T("关闭"), AppButtonKind.Secondary, Loc.T("关闭"));
         _closeButton.Margin = new Thickness(6, 0, 0, 0);
         _closeButton.Click += (_, _) => Close();
         rightActions.Children.Add(_closeButton);
@@ -411,7 +412,7 @@ internal sealed class HistoryWindow : Window
                     Content = BuildItemContent(entry, index),
                     Tag = entry,
                 };
-                AutomationProperties.SetName(item, $"历史条目 {index}");
+                AutomationProperties.SetName(item, Loc.F($"历史条目 {index}"));
                 _list.Items.Add(item);
                 if (selectId is not null && string.Equals(entry.Id, selectId, StringComparison.Ordinal))
                 {
@@ -422,8 +423,8 @@ internal sealed class HistoryWindow : Window
             bool hasEntries = _entries.Count > 0;
             _list.Visibility = hasEntries ? Visibility.Visible : Visibility.Collapsed;
             _emptyPanel.Visibility = hasEntries ? Visibility.Collapsed : Visibility.Visible;
-            _countText.Text = $"共 {_entries.Count} 条";
-            AutomationProperties.SetName(_countText, $"历史数量 {_entries.Count}");
+            _countText.Text = Loc.F($"共 {_entries.Count} 条");
+            AutomationProperties.SetName(_countText, Loc.F($"历史数量 {_entries.Count}"));
             if (toSelect is not null)
             {
                 _list.SelectedItem = toSelect;
@@ -525,10 +526,10 @@ internal sealed class HistoryWindow : Window
 
     public static string SourceDisplayName(HistorySource source) => source switch
     {
-        HistorySource.LongCapture => "长截图",
-        HistorySource.Pin => "贴图",
-        HistorySource.Fullscreen => "全屏",
-        _ => "截图",
+        HistorySource.LongCapture => Loc.T("长截图"),
+        HistorySource.Pin => Loc.T("贴图"),
+        HistorySource.Fullscreen => Loc.T("全屏"),
+        _ => Loc.T("截图"),
     };
 
     private UIElement CreateThumbnailFromStore(HistoryEntry entry)
@@ -567,7 +568,7 @@ internal sealed class HistoryWindow : Window
 
     private static UIElement PlaceholderThumb() => new TextBlock
     {
-        Text = "无法加载",
+        Text = Loc.T("无法加载"),
         FontFamily = AppTheme.FontFamily,
         FontSize = 11,
         Foreground = AppTheme.MutedBrush,
@@ -602,14 +603,14 @@ internal sealed class HistoryWindow : Window
         _statusText.Text = message;
         _statusText.Foreground = error ? AppTheme.DangerBrush : AppTheme.MutedBrush;
         _statusText.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
-        AutomationProperties.SetName(_statusText, string.IsNullOrEmpty(message) ? "历史状态信息" : $"历史状态信息 {message}");
+        AutomationProperties.SetName(_statusText, string.IsNullOrEmpty(message) ? Loc.T("历史状态信息") : Loc.F($"历史状态信息 {message}"));
     }
 
     private BitmapSource? LoadEntryImage(HistoryEntry entry)
     {
         if (!_store.TryGetPngPath(entry, out string path) || !File.Exists(path))
         {
-            SetStatus("文件不存在或已被移动。", error: true);
+            SetStatus(Loc.T("文件不存在或已被移动。"), error: true);
             AppLog.Info($"history missing file id={entry.Id}");
             return null;
         }
@@ -630,7 +631,7 @@ internal sealed class HistoryWindow : Window
         catch (Exception ex)
         {
             AppLog.Error($"history load image failed id={entry.Id}", ex);
-            SetStatus("读取图像失败：" + ex.Message, error: true);
+            SetStatus(Loc.T("读取图像失败：") + ex.Message, error: true);
             return null;
         }
     }
@@ -653,12 +654,12 @@ internal sealed class HistoryWindow : Window
         {
             ClipboardWriter.Copy(image);
             AppLog.Info($"history action=copy id={entry.Id} width={image.PixelWidth} height={image.PixelHeight}");
-            SetStatus($"已复制图像到剪贴板（{image.PixelWidth} × {image.PixelHeight}）");
+            SetStatus(Loc.F($"已复制图像到剪贴板（{image.PixelWidth} × {image.PixelHeight}）"));
         }
         catch (Exception ex)
         {
             AppLog.Error("history copy failed", ex);
-            SetStatus("复制图像失败：" + ex.Message, error: true);
+            SetStatus(Loc.T("复制图像失败：") + ex.Message, error: true);
         }
     }
 
@@ -680,12 +681,12 @@ internal sealed class HistoryWindow : Window
         {
             _onPin(image);
             AppLog.Info($"history action=pin id={entry.Id} width={image.PixelWidth} height={image.PixelHeight}");
-            SetStatus($"已创建贴图（{image.PixelWidth} × {image.PixelHeight}）");
+            SetStatus(Loc.F($"已创建贴图（{image.PixelWidth} × {image.PixelHeight}）"));
         }
         catch (Exception ex)
         {
             AppLog.Error("history pin failed", ex);
-            SetStatus("创建贴图失败：" + ex.Message, error: true);
+            SetStatus(Loc.T("创建贴图失败：") + ex.Message, error: true);
         }
     }
 
@@ -699,7 +700,7 @@ internal sealed class HistoryWindow : Window
 
         if (!_store.TryGetPngPath(entry, out string path) || !File.Exists(path))
         {
-            SetStatus("文件不存在或已被移动。", error: true);
+            SetStatus(Loc.T("文件不存在或已被移动。"), error: true);
             return;
         }
 
@@ -712,12 +713,12 @@ internal sealed class HistoryWindow : Window
                 UseShellExecute = true,
             });
             AppLog.Info($"history action=open-folder id={entry.Id}");
-            SetStatus("已在文件资源管理器中打开所在位置。");
+            SetStatus(Loc.T("已在文件资源管理器中打开所在位置。"));
         }
         catch (Exception ex)
         {
             AppLog.Error("history open folder failed", ex);
-            SetStatus("打开所在文件夹失败：" + ex.Message, error: true);
+            SetStatus(Loc.T("打开所在文件夹失败：") + ex.Message, error: true);
         }
     }
 
@@ -731,7 +732,7 @@ internal sealed class HistoryWindow : Window
 
         if (!_store.TryGetPngPath(entry, out string sourcePath) || !File.Exists(sourcePath))
         {
-            SetStatus("文件不存在或已被移动。", error: true);
+            SetStatus(Loc.T("文件不存在或已被移动。"), error: true);
             return;
         }
 
@@ -744,8 +745,8 @@ internal sealed class HistoryWindow : Window
         };
         var dialog = new SaveFileDialog
         {
-            Title = "历史截图另存为 PNG",
-            Filter = "PNG 图片 (*.png)|*.png",
+            Title = Loc.T("历史截图另存为 PNG"),
+            Filter = Loc.T("PNG 图片 (*.png)|*.png"),
             DefaultExt = ".png",
             AddExtension = true,
             OverwritePrompt = true,
@@ -763,7 +764,7 @@ internal sealed class HistoryWindow : Window
         catch (Exception ex)
         {
             AppLog.Error("history save dialog failed", ex);
-            SetStatus("打开另存为对话框失败：" + ex.Message, error: true);
+            SetStatus(Loc.T("打开另存为对话框失败：") + ex.Message, error: true);
             return;
         }
 
@@ -777,12 +778,12 @@ internal sealed class HistoryWindow : Window
         {
             File.Copy(sourcePath, targetPath, overwrite: true);
             AppLog.Info($"history action=save-as id={entry.Id} path=\"{targetPath}\"");
-            SetStatus($"已另存为：{Path.GetFileName(targetPath)}");
+            SetStatus(Loc.F($"已另存为：{Path.GetFileName(targetPath)}"));
         }
         catch (Exception ex)
         {
             AppLog.Error("history save-as failed", ex);
-            SetStatus("另存为失败：" + ex.Message, error: true);
+            SetStatus(Loc.T("另存为失败：") + ex.Message, error: true);
         }
     }
 
@@ -796,13 +797,13 @@ internal sealed class HistoryWindow : Window
 
         if (!_store.TryGetPngPath(entry, out string path) || !File.Exists(path))
         {
-            SetStatus("文件不存在或已被移动。", error: true);
+            SetStatus(Loc.T("文件不存在或已被移动。"), error: true);
             AppLog.Info($"history missing file id={entry.Id}");
             return;
         }
 
         AppLog.Info($"history action=upload id={entry.Id} width={entry.Width} height={entry.Height} source={HistorySources.ToSettingsValue(entry.Source)}");
-        SetStatus("正在上传到图床…（结果见托盘气泡）");
+        SetStatus(Loc.T("正在上传到图床…（结果见托盘气泡）"));
         try
         {
             _onUploadRequested(entry);
@@ -810,7 +811,7 @@ internal sealed class HistoryWindow : Window
         catch (Exception ex)
         {
             AppLog.Error("history upload dispatch failed", ex);
-            SetStatus("上传失败：" + ex.Message, error: true);
+            SetStatus(Loc.T("上传失败：") + ex.Message, error: true);
         }
     }
 
@@ -826,7 +827,7 @@ internal sealed class HistoryWindow : Window
         bool ok = _store.Delete(id);
         AppLog.Info($"history action=delete id={id} ok={ok}");
         Reload(selectId: null);
-        SetStatus(ok ? "已删除该条历史。" : "删除失败（条目可能已被移除）。", error: !ok);
+        SetStatus(ok ? Loc.T("已删除该条历史。") : Loc.T("删除失败（条目可能已被移除）。"), error: !ok);
     }
 
     private void ClearAll()
@@ -839,6 +840,6 @@ internal sealed class HistoryWindow : Window
         int removed = _store.Clear();
         AppLog.Info($"history action=clear removed={removed}");
         Reload(selectId: null);
-        SetStatus($"已清空历史（删除 {removed} 个 PNG）。");
+        SetStatus(Loc.F($"已清空历史（删除 {removed} 个 PNG）。"));
     }
 }

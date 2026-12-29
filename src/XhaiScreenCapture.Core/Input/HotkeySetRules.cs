@@ -1,3 +1,5 @@
+using XhaiScreenCapture.Core.Ui;
+
 namespace XhaiScreenCapture.Core.Input;
 
 /// <summary>v0.16 三个全局热键槽位；v0.18 追加三个快捷动作热键槽位（注册顺序：主 → 全屏 → 固定区域 → 截图并保存 → 截图并贴图 → 截图并 OCR）。</summary>
@@ -48,24 +50,24 @@ public static class HotkeySetRules
     /// <summary>热键名称（用于冲突提示/日志）。</summary>
     public static string GetSlotDisplayName(HotkeySlot slot) => slot switch
     {
-        HotkeySlot.Primary => "截图热键",
-        HotkeySlot.Fullscreen => "全屏截图热键",
-        HotkeySlot.FixedRegion => "固定区域截图热键",
-        HotkeySlot.QuickSave => "截图并保存热键",
-        HotkeySlot.QuickPin => "截图并贴图热键",
-        HotkeySlot.QuickOcr => "截图并 OCR 热键",
+        HotkeySlot.Primary => Loc.T("截图热键"),
+        HotkeySlot.Fullscreen => Loc.T("全屏截图热键"),
+        HotkeySlot.FixedRegion => Loc.T("固定区域截图热键"),
+        HotkeySlot.QuickSave => Loc.T("截图并保存热键"),
+        HotkeySlot.QuickPin => Loc.T("截图并贴图热键"),
+        HotkeySlot.QuickOcr => Loc.T("截图并 OCR 热键"),
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "未知热键槽位。"),
     };
 
     /// <summary>热键短名称（用于设置页胶囊提示，如“与全屏热键冲突”）。</summary>
     public static string GetSlotShortName(HotkeySlot slot) => slot switch
     {
-        HotkeySlot.Primary => "截图热键",
-        HotkeySlot.Fullscreen => "全屏热键",
-        HotkeySlot.FixedRegion => "固定区域热键",
-        HotkeySlot.QuickSave => "截图并保存热键",
-        HotkeySlot.QuickPin => "截图并贴图热键",
-        HotkeySlot.QuickOcr => "截图并 OCR 热键",
+        HotkeySlot.Primary => Loc.T("截图热键"),
+        HotkeySlot.Fullscreen => Loc.T("全屏热键"),
+        HotkeySlot.FixedRegion => Loc.T("固定区域热键"),
+        HotkeySlot.QuickSave => Loc.T("截图并保存热键"),
+        HotkeySlot.QuickPin => Loc.T("截图并贴图热键"),
+        HotkeySlot.QuickOcr => Loc.T("截图并 OCR 热键"),
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "未知热键槽位。"),
     };
 
@@ -106,7 +108,7 @@ public static class HotkeySetRules
                 {
                     HotkeySlot firstSlot = OrderedSlots[i];
                     HotkeySlot secondSlot = OrderedSlots[j];
-                    string message = $"{GetSlotDisplayName(secondSlot)}不能与{GetSlotDisplayName(firstSlot)}相同（{first.ToDisplayString()}）。";
+                    string message = Loc.F($"{GetSlotDisplayName(secondSlot)}不能与{GetSlotDisplayName(firstSlot)}相同（{first.ToDisplayString()}）。");
                     return new HotkeyConflict(firstSlot, secondSlot, first, message);
                 }
             }
@@ -142,12 +144,12 @@ public static class HotkeySetRules
 
             if (i < index)
             {
-                string message = $"{GetSlotDisplayName(slots[index])}不能与{GetSlotDisplayName(slots[i])}相同（{own.ToDisplayString()}）。";
+                string message = Loc.F($"{GetSlotDisplayName(slots[index])}不能与{GetSlotDisplayName(slots[i])}相同（{own.ToDisplayString()}）。");
                 return new HotkeyConflict(slots[i], slots[index], own, message);
             }
             else
             {
-                string message = $"{GetSlotDisplayName(slots[i])}不能与{GetSlotDisplayName(slots[index])}相同（{own.ToDisplayString()}）。";
+                string message = Loc.F($"{GetSlotDisplayName(slots[i])}不能与{GetSlotDisplayName(slots[index])}相同（{own.ToDisplayString()}）。");
                 return new HotkeyConflict(slots[index], slots[i], own, message);
             }
         }

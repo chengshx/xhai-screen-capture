@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using XhaiScreenCapture.Core.Ui;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -31,7 +32,7 @@ internal enum HudTone
 /// </summary>
 internal sealed class LongCaptureHudWindow : Window
 {
-    public const double HudWidthDip = 700;
+    public static double HudWidthDip => Loc.IsEnglish ? 980 : 700;
     public const double HudHeightDip = 108;
 
     // v0.8 深色浮层与风格 A 协调：面板 #202020、按钮 #2B2B2B、细描边 #3A3A3A、蓝青渐变强调 #2563EB→#0EA5E9（白字）。
@@ -71,7 +72,7 @@ internal sealed class LongCaptureHudWindow : Window
         _selection = selection;
         _monitor = monitor;
 
-        Title = AppBrand.WindowTitle("长截图");
+        Title = AppBrand.WindowTitle(Loc.T("长截图"));
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -115,7 +116,7 @@ internal sealed class LongCaptureHudWindow : Window
 
         _headerText = new TextBlock
         {
-            Text = $"长截图 · 视口 {selection.Width}×{selection.Height} · 当前高度 {selection.Height} px",
+            Text = Loc.F($"长截图 · 视口 {selection.Width}×{selection.Height} · 当前高度 {selection.Height} px"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 13.5,
             FontWeight = FontWeights.SemiBold,
@@ -128,7 +129,7 @@ internal sealed class LongCaptureHudWindow : Window
 
         var hint = new TextBlock
         {
-            Text = "滚动页面自动拼接 · Enter 完成 · Ctrl+S 保存 · Esc 取消",
+            Text = Loc.T("滚动页面自动拼接 · Enter 完成 · Ctrl+S 保存 · Esc 取消"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 11.5,
             Foreground = MutedBrush,
@@ -144,7 +145,7 @@ internal sealed class LongCaptureHudWindow : Window
         // 状态行
         _statusText = new TextBlock
         {
-            Text = "正在准备…",
+            Text = Loc.T("正在准备…"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12.5,
             Foreground = InfoBrush,
@@ -152,25 +153,25 @@ internal sealed class LongCaptureHudWindow : Window
             TextWrapping = TextWrapping.NoWrap,
             Margin = new Thickness(12, 5, 0, 6),
         };
-        AutomationProperties.SetName(_statusText, "长截图状态");
+        AutomationProperties.SetName(_statusText, Loc.T("长截图状态"));
         Grid.SetRow(_statusText, 1);
         grid.Children.Add(_statusText);
 
         // 按钮行
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
-        _autoButton = CreateButton("自动滚动", "自动滚动", primary: false, width: 98);
+        _autoButton = CreateButton(Loc.T("自动滚动"), Loc.T("自动滚动"), primary: false, width: 98);
         _autoButton.Click += (_, _) => _controller.ToggleAutoScroll();
         buttons.Children.Add(_autoButton);
 
-        _saveButton = CreateButton("保存", "保存长截图", primary: false, width: 64);
+        _saveButton = CreateButton(Loc.T("保存"), Loc.T("保存长截图"), primary: false, width: 64);
         _saveButton.Click += (_, _) => _controller.RequestSave();
         buttons.Children.Add(_saveButton);
 
-        _doneButton = CreateButton("完成", "完成长截图", primary: true, width: 84);
+        _doneButton = CreateButton(Loc.T("完成"), Loc.T("完成长截图"), primary: true, width: 84);
         _doneButton.Click += (_, _) => _controller.CompleteCopy();
         buttons.Children.Add(_doneButton);
 
-        _cancelButton = CreateButton("取消", "取消长截图", primary: false, width: 64);
+        _cancelButton = CreateButton(Loc.T("取消"), Loc.T("取消长截图"), primary: false, width: 64);
         _cancelButton.Margin = new Thickness(0);
         _cancelButton.Click += (_, _) => _controller.CancelLongCapture();
         buttons.Children.Add(_cancelButton);
@@ -189,7 +190,7 @@ internal sealed class LongCaptureHudWindow : Window
             FocusVisualStyle = null,
             SnapsToDevicePixels = true,
         };
-        AutomationProperties.SetName(_root, "长截图控制条");
+        AutomationProperties.SetName(_root, Loc.T("长截图控制条"));
         Content = _root;
 
         SourceInitialized += OnSourceInitialized;
@@ -206,7 +207,7 @@ internal sealed class LongCaptureHudWindow : Window
 
     public void SetHeader(int viewportWidth, int viewportHeight, int totalHeight)
     {
-        _headerText.Text = $"长截图 · 视口 {viewportWidth}×{viewportHeight} · 当前高度 {totalHeight} px";
+        _headerText.Text = Loc.F($"长截图 · 视口 {viewportWidth}×{viewportHeight} · 当前高度 {totalHeight} px");
     }
 
     public void SetStatus(string text, HudTone tone)
@@ -223,7 +224,7 @@ internal sealed class LongCaptureHudWindow : Window
 
     public void SetAuto(bool enabled)
     {
-        _autoButton.Content = enabled ? "停止滚动" : "自动滚动";
+        _autoButton.Content = enabled ? Loc.T("停止滚动") : Loc.T("自动滚动");
         _autoButton.Background = enabled ? AccentBrush : ButtonBackground;
         _autoButton.BorderBrush = enabled ? Brushes.Transparent : ButtonBorder;
         _autoButton.Foreground = enabled ? OnAccentBrush : TextBrush;

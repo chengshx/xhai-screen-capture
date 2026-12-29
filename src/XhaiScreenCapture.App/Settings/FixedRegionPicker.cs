@@ -1,4 +1,5 @@
 using System.Globalization;
+using XhaiScreenCapture.Core.Ui;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
@@ -158,7 +159,7 @@ internal static class FixedRegionPicker
             Height = monitor.Bounds.Height / scaleY;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
-            Title = "框选固定区域";
+            Title = Loc.T("框选固定区域");
 
             _view = new PickerView(this, monitor, frame);
             Content = _view;
@@ -482,7 +483,7 @@ internal static class FixedRegionPicker
             }
 
             var hint = new FormattedText(
-                "框选固定区域：拖拽或点击窗口选择 · 方向键微调（Shift ×10）· Enter 确认 · Esc 取消",
+                Loc.T("框选固定区域：拖拽或点击窗口选择 · 方向键微调（Shift ×10）· Enter 确认 · Esc 取消"),
                 Culture,
                 FlowDirection.LeftToRight,
                 UiTypeface,

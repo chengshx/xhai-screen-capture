@@ -37,6 +37,7 @@ using XhaiScreenCapture.Core.Input;
 using XhaiScreenCapture.Core.Ocr;
 using XhaiScreenCapture.Core.Pinning;
 using XhaiScreenCapture.Core.Settings;
+using XhaiScreenCapture.Core.Ui;
 
 namespace XhaiScreenCapture;
 
@@ -131,7 +132,7 @@ public partial class XhaiApp : System.Windows.Application
             if (!_silentStartup)
             {
                 AppDialog.Show(
-                    $"{AppBrand.Name}已在运行。\n\n按热键开始截图，或双击任务栏托盘图标打开设置，右键托盘图标选择“截图 / 设置… / 退出”。",
+                    Loc.F($"{AppBrand.Name}已在运行。\n\n按热键开始截图，或双击任务栏托盘图标打开设置，右键托盘图标选择“截图 / 设置… / 退出”。"),
                     AppBrand.Name,
                     AppDialogKind.Info);
             }
@@ -149,7 +150,7 @@ public partial class XhaiApp : System.Windows.Application
             AppLog.Error("startup failed", ex);
             if (!_silentStartup)
             {
-                AppDialog.Show($"{AppBrand.Name}启动失败：\n" + ex.Message, AppBrand.Name, AppDialogKind.Error);
+                AppDialog.Show(Loc.F($"{AppBrand.Name}启动失败：\n") + ex.Message, AppBrand.Name, AppDialogKind.Error);
             }
 
             Shutdown(1);
@@ -168,6 +169,7 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             SettingsParseResult parsed = SettingsCodec.Parse(File.ReadAllText(path));
+            Loc.SetLanguage(Enum.IsDefined(parsed.Settings.UiLanguage) ? parsed.Settings.UiLanguage : UiLanguage.ZhCn);
             CoreThemeMode mode = Enum.IsDefined(parsed.Settings.ThemeMode) ? parsed.Settings.ThemeMode : CoreThemeMode.Light;
             AppTheme.ApplyTheme(ResolveEffectiveDark(mode));
         }
@@ -206,6 +208,7 @@ public partial class XhaiApp : System.Windows.Application
         _settingsStore = new SettingsStore(GetSettingsPath());
         SettingsLoadResult settingsLoad = _settingsStore.Load();
         _settings = settingsLoad.Settings;
+        Loc.SetLanguage(Enum.IsDefined(_settings.UiLanguage) ? _settings.UiLanguage : UiLanguage.ZhCn);
         AppLog.Info($"settings loaded path=\"{_settingsStore.FilePath}\" existed={settingsLoad.FileExisted} usedDefaults={settingsLoad.UsedDefaults} warnings={settingsLoad.Warnings.Count}");
         string? warning = settingsLoad.WarningText;
         if (!string.IsNullOrEmpty(warning))
@@ -241,21 +244,21 @@ public partial class XhaiApp : System.Windows.Application
             ? $"fixed-region-hotkey configured={fg.ToDisplayString()} mods=0x{fg.ToWin32Modifiers():X} vk=0x{fg.VirtualKey:X2} source=settings"
             : "fixed-region-hotkey configured=disabled source=settings");
 
-        (HotkeyGesture? captureSaveGesture, string? captureSaveWarning) = ResolveOptionalHotkey(_settings.CaptureSaveHotkey, AppSettings.DefaultCaptureSaveHotkey, "截图并保存");
+        (HotkeyGesture? captureSaveGesture, string? captureSaveWarning) = ResolveOptionalHotkey(_settings.CaptureSaveHotkey, AppSettings.DefaultCaptureSaveHotkey, Loc.T("截图并保存"));
         warning = CombineWarnings(warning, captureSaveWarning);
         _captureSaveHotkey = captureSaveGesture;
         AppLog.Info(captureSaveGesture is HotkeyGesture csg
             ? $"quick-save-hotkey configured={csg.ToDisplayString()} mods=0x{csg.ToWin32Modifiers():X} vk=0x{csg.VirtualKey:X2} source=settings"
             : "quick-save-hotkey configured=disabled source=settings");
 
-        (HotkeyGesture? capturePinGesture, string? capturePinWarning) = ResolveOptionalHotkey(_settings.CapturePinHotkey, AppSettings.DefaultCapturePinHotkey, "截图并贴图");
+        (HotkeyGesture? capturePinGesture, string? capturePinWarning) = ResolveOptionalHotkey(_settings.CapturePinHotkey, AppSettings.DefaultCapturePinHotkey, Loc.T("截图并贴图"));
         warning = CombineWarnings(warning, capturePinWarning);
         _capturePinHotkey = capturePinGesture;
         AppLog.Info(capturePinGesture is HotkeyGesture cpg
             ? $"quick-pin-hotkey configured={cpg.ToDisplayString()} mods=0x{cpg.ToWin32Modifiers():X} vk=0x{cpg.VirtualKey:X2} source=settings"
             : "quick-pin-hotkey configured=disabled source=settings");
 
-        (HotkeyGesture? captureOcrGesture, string? captureOcrWarning) = ResolveOptionalHotkey(_settings.CaptureOcrHotkey, AppSettings.DefaultCaptureOcrHotkey, "截图并 OCR");
+        (HotkeyGesture? captureOcrGesture, string? captureOcrWarning) = ResolveOptionalHotkey(_settings.CaptureOcrHotkey, AppSettings.DefaultCaptureOcrHotkey, Loc.T("截图并 OCR"));
         warning = CombineWarnings(warning, captureOcrWarning);
         _captureOcrHotkey = captureOcrGesture;
         AppLog.Info(captureOcrGesture is HotkeyGesture cog
@@ -287,13 +290,13 @@ public partial class XhaiApp : System.Windows.Application
             {
                 _hotkey = HotkeyGesture.Default;
                 UpdateTrayHotkeyUi();
-                warning = CombineWarnings(warning, $"自定义热键 {attempted} 注册失败（{DescribeHotkeyError(firstError)}），已回退为默认热键 {_hotkey.ToDisplayString()}。");
+                warning = CombineWarnings(warning, Loc.F($"自定义热键 {attempted} 注册失败（{DescribeHotkeyError(firstError)}），已回退为默认热键 {_hotkey.ToDisplayString()}。"));
             }
             else
             {
                 _hotkey = gesture;
                 UpdateTrayHotkeyUi();
-                warning = CombineWarnings(warning, $"热键 {attempted} 注册失败（{DescribeHotkeyError(firstError)}），可能已被其他程序占用。\n请使用托盘菜单“截图”，或在托盘菜单“设置…”中更换热键。");
+                warning = CombineWarnings(warning, Loc.F($"热键 {attempted} 注册失败（{DescribeHotkeyError(firstError)}），可能已被其他程序占用。\n请使用托盘菜单“截图”，或在托盘菜单“设置…”中更换热键。"));
             }
         }
 
@@ -307,7 +310,7 @@ public partial class XhaiApp : System.Windows.Application
             else
             {
                 _fullscreenHotkeyRegistered = false;
-                warning = CombineWarnings(warning, $"全屏截图热键 {fsGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastFullscreenHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换全屏热键或留空禁用。");
+                warning = CombineWarnings(warning, Loc.F($"全屏截图热键 {fsGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastFullscreenHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换全屏热键或留空禁用。"));
             }
         }
 
@@ -321,7 +324,7 @@ public partial class XhaiApp : System.Windows.Application
             else
             {
                 _fixedRegionHotkeyRegistered = false;
-                warning = CombineWarnings(warning, $"固定区域截图热键 {fixedGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastFixedRegionHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换固定区域热键或留空禁用。");
+                warning = CombineWarnings(warning, Loc.F($"固定区域截图热键 {fixedGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastFixedRegionHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换固定区域热键或留空禁用。"));
             }
         }
 
@@ -338,7 +341,7 @@ public partial class XhaiApp : System.Windows.Application
                 _captureOcrHotkey);
             if (conflict is not null)
             {
-                warning = CombineWarnings(warning, conflict.Message + "截图并保存热键已跳过注册，请在托盘“设置…”中更换。");
+                warning = CombineWarnings(warning, conflict.Message + Loc.T("截图并保存热键已跳过注册，请在托盘“设置…”中更换。"));
             }
             else if (TryRegisterCaptureSaveHotkey(quickSaveGesture))
             {
@@ -347,7 +350,7 @@ public partial class XhaiApp : System.Windows.Application
             else
             {
                 _captureSaveHotkeyRegistered = false;
-                warning = CombineWarnings(warning, $"截图并保存热键 {quickSaveGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastCaptureSaveHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换截图并保存热键或留空禁用。");
+                warning = CombineWarnings(warning, Loc.F($"截图并保存热键 {quickSaveGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastCaptureSaveHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换截图并保存热键或留空禁用。"));
             }
         }
 
@@ -363,7 +366,7 @@ public partial class XhaiApp : System.Windows.Application
                 _captureOcrHotkey);
             if (conflict is not null)
             {
-                warning = CombineWarnings(warning, conflict.Message + "截图并贴图热键已跳过注册，请在托盘“设置…”中更换。");
+                warning = CombineWarnings(warning, conflict.Message + Loc.T("截图并贴图热键已跳过注册，请在托盘“设置…”中更换。"));
             }
             else if (TryRegisterCapturePinHotkey(quickPinGesture))
             {
@@ -372,7 +375,7 @@ public partial class XhaiApp : System.Windows.Application
             else
             {
                 _capturePinHotkeyRegistered = false;
-                warning = CombineWarnings(warning, $"截图并贴图热键 {quickPinGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastCapturePinHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换截图并贴图热键或留空禁用。");
+                warning = CombineWarnings(warning, Loc.F($"截图并贴图热键 {quickPinGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastCapturePinHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换截图并贴图热键或留空禁用。"));
             }
         }
 
@@ -388,7 +391,7 @@ public partial class XhaiApp : System.Windows.Application
                 _captureOcrHotkey);
             if (conflict is not null)
             {
-                warning = CombineWarnings(warning, conflict.Message + "截图并 OCR 热键已跳过注册，请在托盘“设置…”中更换。");
+                warning = CombineWarnings(warning, conflict.Message + Loc.T("截图并 OCR 热键已跳过注册，请在托盘“设置…”中更换。"));
             }
             else if (TryRegisterCaptureOcrHotkey(quickOcrGesture))
             {
@@ -397,7 +400,7 @@ public partial class XhaiApp : System.Windows.Application
             else
             {
                 _captureOcrHotkeyRegistered = false;
-                warning = CombineWarnings(warning, $"截图并 OCR 热键 {quickOcrGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastCaptureOcrHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换截图并 OCR 热键或留空禁用。");
+                warning = CombineWarnings(warning, Loc.F($"截图并 OCR 热键 {quickOcrGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastCaptureOcrHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换截图并 OCR 热键或留空禁用。"));
             }
         }
 
@@ -432,6 +435,7 @@ public partial class XhaiApp : System.Windows.Application
         AppLog.Info($"v0.17 settings ocrLanguage={OcrLanguageModes.ToSettingsValue(_settings.OcrLanguage)} restorePinsOnStartup={_settings.RestorePinsOnStartup}");
         AppLog.Info($"v0.18 settings saveFormat={SaveFormats.ToSettingsValue(_settings.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(_settings.ImageQuality)} captureSaveHotkey={(string.IsNullOrEmpty(_settings.CaptureSaveHotkey) ? "<disabled>" : _settings.CaptureSaveHotkey)} capturePinHotkey={(string.IsNullOrEmpty(_settings.CapturePinHotkey) ? "<disabled>" : _settings.CapturePinHotkey)} captureOcrHotkey={(string.IsNullOrEmpty(_settings.CaptureOcrHotkey) ? "<disabled>" : _settings.CaptureOcrHotkey)}");
         AppLog.Info($"v0.20 settings themeMode={CoreThemeModes.ToSettingsValue(_settings.ThemeMode)}");
+        AppLog.Info($"v0.21 settings uiLanguage={UiLanguages.ToSettingsValue(Enum.IsDefined(_settings.UiLanguage) ? _settings.UiLanguage : UiLanguage.ZhCn)}");
         AppLog.Info($"v0.19 settings customCommandEnabled={_settings.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(_settings.CustomCommandTrigger)} {ActionLogFields.CommandSummary(_settings.CustomCommand)} imageHostEnabled={_settings.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(_settings.ImageHostTrigger)} imageHostField={_settings.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(_settings.ImageHostLinkPath) ? "<body>" : _settings.ImageHostLinkPath)} {ActionLogFields.UrlSummary(_settings.ImageHostUrl)} {ActionLogFields.HeadersSummary(_settings.ImageHostHeaders)}");
 
         // 空闲时在屏幕外预热一次，消除首次热键的 JIT / 模板 / 字体冷启动开销。
@@ -523,7 +527,7 @@ public partial class XhaiApp : System.Windows.Application
     }
 
     private static (HotkeyGesture? Gesture, string? Warning) ResolveFixedRegionHotkey(string? settingsValue) =>
-        ResolveOptionalHotkey(settingsValue, AppSettings.DefaultFixedRegionHotkey, "固定区域截图");
+        ResolveOptionalHotkey(settingsValue, AppSettings.DefaultFixedRegionHotkey, Loc.T("固定区域截图"));
 
     private bool TryRegisterQuickHotkey(int id, HotkeyGesture gesture, string logName, out int error)
     {
@@ -575,7 +579,7 @@ public partial class XhaiApp : System.Windows.Application
     }
 
     private static (HotkeyGesture? Gesture, string? Warning) ResolveFullscreenHotkey(string? settingsValue) =>
-        ResolveOptionalHotkey(settingsValue, AppSettings.DefaultFullscreenHotkey, "全屏截图");
+        ResolveOptionalHotkey(settingsValue, AppSettings.DefaultFullscreenHotkey, Loc.T("全屏截图"));
 
     private static (HotkeyGesture? Gesture, string? Warning) ResolveOptionalHotkey(string? settingsValue, string defaultHotkey, string label)
     {
@@ -590,12 +594,12 @@ public partial class XhaiApp : System.Windows.Application
         }
 
         HotkeyGesture.TryParse(defaultHotkey, out HotkeyGesture fallback, out _);
-        return (fallback, $"{label}热键配置无效，已回退默认 {defaultHotkey}。");
+        return (fallback, Loc.F($"{label}热键配置无效，已回退默认 {defaultHotkey}。"));
     }
 
     private static string DescribeHotkeyError(int error) => error == 1409
-        ? "错误 1409：热键已被占用"
-        : $"Win32 错误 {error}";
+        ? Loc.T("错误 1409：热键已被占用")
+        : Loc.F($"Win32 错误 {error}");
 
     private static string? CombineWarnings(string? first, string? second)
     {
@@ -632,7 +636,7 @@ public partial class XhaiApp : System.Windows.Application
                 return (parsed, null, "cli");
             }
 
-            string warning = $"命令行 --hotkey 无效：{error} 已使用设置热键 {settingsGesture.ToDisplayString()}。";
+            string warning = Loc.F($"命令行 --hotkey 无效：{error} 已使用设置热键 {settingsGesture.ToDisplayString()}。");
             return (settingsGesture, warning, "settings-fallback");
         }
 
@@ -898,7 +902,7 @@ public partial class XhaiApp : System.Windows.Application
             _countdown = null;
             AppLog.Error("countdown start failed", ex);
             countdown.Cancel("start-failed");
-            _tray?.ShowBalloon(AppBrand.Name, "无法显示延时倒计时，已取消本次截图。", warning: true);
+            _tray?.ShowBalloon(AppBrand.Name, Loc.T("无法显示延时倒计时，已取消本次截图。"), warning: true);
         }
     }
 
@@ -1000,7 +1004,7 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             RestorePinsIfHidden("capture-failed");
-            _tray?.ShowBalloon("截图失败", "无法启动截图：" + ex.Message, warning: true);
+            _tray?.ShowBalloon(Loc.T("截图失败"), Loc.T("无法启动截图：") + ex.Message, warning: true);
         }
     }
 
@@ -1037,14 +1041,14 @@ public partial class XhaiApp : System.Windows.Application
             AppLog.Info($"event=fullscreen-copy {image.PixelWidth}x{image.PixelHeight} monitor={target.DeviceName} trigger={trigger} captured={frame.Captured} elapsed_ms={ElapsedMs(startTimestamp):0.0}");
             AppLog.Info($"fullscreen-copy {image.PixelWidth}x{image.PixelHeight}");
             RecordHistory(image, HistorySource.Fullscreen, "fullscreen");
-            _tray?.ShowBalloon(AppBrand.Name, $"全屏截图已复制到剪贴板（{image.PixelWidth}×{image.PixelHeight}）", warning: false);
+            _tray?.ShowBalloon(AppBrand.Name, Loc.F($"全屏截图已复制到剪贴板（{image.PixelWidth}×{image.PixelHeight}）"), warning: false);
             TryAutoSaveAfterCopy(image, CaptureFileType.Screenshot, "fullscreen", windowTitle, appName);
             NotifyPostActions(image, CaptureFileType.Screenshot, savedPath: null, ActionEventKind.Copy, "fullscreen");
         }
         catch (Exception ex)
         {
             AppLog.Error("fullscreen capture failed", ex);
-            _tray?.ShowBalloon("全屏截图失败", "无法完成全屏截图：" + ex.Message, warning: true);
+            _tray?.ShowBalloon(Loc.T("全屏截图失败"), Loc.T("无法完成全屏截图：") + ex.Message, warning: true);
         }
         finally
         {
@@ -1090,7 +1094,7 @@ public partial class XhaiApp : System.Windows.Application
         if (configured is not PixelRect region)
         {
             AppLog.Info($"fixed-region-not-configured trigger={trigger}");
-            _tray?.ShowBalloon(AppBrand.Name, "尚未设置固定区域，请在 设置 → 截图与热键 中框选", warning: true);
+            _tray?.ShowBalloon(AppBrand.Name, Loc.T("尚未设置固定区域，请在 设置 → 截图与热键 中框选"), warning: true);
             return;
         }
 
@@ -1113,7 +1117,7 @@ public partial class XhaiApp : System.Windows.Application
         if (target is null)
         {
             AppLog.Info($"fixed-region-out-of-bounds region=({region.X},{region.Y},{region.Width},{region.Height}) trigger={trigger} fallback=region-capture");
-            _tray?.ShowBalloon(AppBrand.Name, "固定区域已超出当前显示器范围（可能分辨率/显示器布局已变化），请重新框选固定区域。", warning: true);
+            _tray?.ShowBalloon(AppBrand.Name, Loc.T("固定区域已超出当前显示器范围（可能分辨率/显示器布局已变化），请重新框选固定区域。"), warning: true);
             StartRegionCapture(trigger + "-fallback", startTimestamp);
             return;
         }
@@ -1133,7 +1137,7 @@ public partial class XhaiApp : System.Windows.Application
             if (localX < 0 || localY < 0 || localX + region.Width > frame.Width || localY + region.Height > frame.Height)
             {
                 AppLog.Info($"fixed-region-out-of-frame region=({region.X},{region.Y},{region.Width},{region.Height}) frame=({frame.Width}x{frame.Height})");
-                _tray?.ShowBalloon(AppBrand.Name, "固定区域已超出当前显示器范围，请重新框选固定区域。", warning: true);
+                _tray?.ShowBalloon(AppBrand.Name, Loc.T("固定区域已超出当前显示器范围，请重新框选固定区域。"), warning: true);
                 return;
             }
 
@@ -1145,14 +1149,14 @@ public partial class XhaiApp : System.Windows.Application
             AppLog.Info($"event=fixed-region-copy {image.PixelWidth}x{image.PixelHeight} region=({region.X},{region.Y},{region.Width},{region.Height}) monitor={target.DeviceName} trigger={trigger} captured={frame.Captured} elapsed_ms={ElapsedMs(startTimestamp):0.0}");
             AppLog.Info($"fixed-region-copy {image.PixelWidth}x{image.PixelHeight}");
             RecordHistory(image, HistorySource.Screenshot, "fixed-region");
-            _tray?.ShowBalloon(AppBrand.Name, $"固定区域截图已复制到剪贴板（{image.PixelWidth}×{image.PixelHeight}）", warning: false);
+            _tray?.ShowBalloon(AppBrand.Name, Loc.F($"固定区域截图已复制到剪贴板（{image.PixelWidth}×{image.PixelHeight}）"), warning: false);
             TryAutoSaveAfterCopy(image, CaptureFileType.Screenshot, "fixed-region", windowTitle, appName);
             NotifyPostActions(image, CaptureFileType.Screenshot, savedPath: null, ActionEventKind.Copy, "fixed-region");
         }
         catch (Exception ex)
         {
             AppLog.Error("fixed-region capture failed", ex);
-            _tray?.ShowBalloon("固定区域截图失败", "无法完成固定区域截图：" + ex.Message, warning: true);
+            _tray?.ShowBalloon(Loc.T("固定区域截图失败"), Loc.T("无法完成固定区域截图：") + ex.Message, warning: true);
         }
         finally
         {
@@ -1239,7 +1243,7 @@ public partial class XhaiApp : System.Windows.Application
                 RecordHistory(image, HistorySource.Screenshot, "quick-save");
                 TryCopyAfterSave(image, "quick-save");
                 NotifyPostActions(image, CaptureFileType.Screenshot, path, ActionEventKind.Save, "quick-save");
-                _tray?.ShowBalloon(AppBrand.Name, $"截图已保存（{image.PixelWidth}×{image.PixelHeight}）：{path}", warning: false);
+                _tray?.ShowBalloon(AppBrand.Name, Loc.F($"截图已保存（{image.PixelWidth}×{image.PixelHeight}）：{path}"), warning: false);
             }
             else if (kind == CaptureKind.QuickPin)
             {
@@ -1248,7 +1252,7 @@ public partial class XhaiApp : System.Windows.Application
                 PixelRect origin = target.Bounds;
                 pinManager.ShowPin(image, origin);
                 AppLog.Info($"quick-pin {image.PixelWidth}x{image.PixelHeight} trigger={trigger} bounds=({origin.X},{origin.Y},{origin.Width},{origin.Height}) window=\"{windowTitle}\" app=\"{appName}\" elapsed_ms={ElapsedMs(startTimestamp):0.0}");
-                _tray?.ShowBalloon(AppBrand.Name, $"截图已贴图（{image.PixelWidth}×{image.PixelHeight}）", warning: false);
+                _tray?.ShowBalloon(AppBrand.Name, Loc.F($"截图已贴图（{image.PixelWidth}×{image.PixelHeight}）"), warning: false);
             }
             else
             {
@@ -1263,12 +1267,12 @@ public partial class XhaiApp : System.Windows.Application
         {
             string failTitle = kind switch
             {
-                CaptureKind.QuickSave => "截图并保存失败",
-                CaptureKind.QuickPin => "截图并贴图失败",
-                _ => "截图并 OCR 失败",
+                CaptureKind.QuickSave => Loc.T("截图并保存失败"),
+                CaptureKind.QuickPin => Loc.T("截图并贴图失败"),
+                _ => Loc.T("截图并 OCR 失败"),
             };
             AppLog.Error($"quick capture failed kind={kind} trigger={trigger}", ex);
-            _tray?.ShowBalloon(failTitle, "快捷动作执行失败：" + ex.Message, warning: true);
+            _tray?.ShowBalloon(failTitle, Loc.T("快捷动作执行失败：") + ex.Message, warning: true);
         }
         finally
         {
@@ -1389,18 +1393,18 @@ public partial class XhaiApp : System.Windows.Application
                 SettingsApplyResult? result = _lastSettingsApplyResult;
                 if (!string.IsNullOrEmpty(result?.Warning))
                 {
-                    _tray?.ShowBalloon("设置已保存", result!.Warning!, warning: true);
+                    _tray?.ShowBalloon(Loc.T("设置已保存"), result!.Warning!, warning: true);
                 }
                 else
                 {
-                    _tray?.ShowBalloon(AppBrand.Name, "设置已保存并立即生效。", warning: false);
+                    _tray?.ShowBalloon(AppBrand.Name, Loc.T("设置已保存并立即生效。"), warning: false);
                 }
             }
         }
         catch (Exception ex)
         {
             AppLog.Error("settings window failed", ex);
-            _tray?.ShowBalloon("设置", "打开设置窗口失败：" + ex.Message, warning: true);
+            _tray?.ShowBalloon(Loc.T("设置"), Loc.T("打开设置窗口失败：") + ex.Message, warning: true);
         }
         finally
         {
@@ -1429,7 +1433,7 @@ public partial class XhaiApp : System.Windows.Application
         catch (Exception ex)
         {
             AppLog.Error("fixed-region-pick failed", ex);
-            _tray?.ShowBalloon(AppBrand.Name, "框选固定区域失败：" + ex.Message, warning: true);
+            _tray?.ShowBalloon(AppBrand.Name, Loc.T("框选固定区域失败：") + ex.Message, warning: true);
             return null;
         }
     }
@@ -1449,12 +1453,12 @@ public partial class XhaiApp : System.Windows.Application
     {
         if (_settingsStore is null || _messageSource is null)
         {
-            return SettingsApplyResult.Fail("应用尚未完成初始化，无法保存设置。");
+            return SettingsApplyResult.Fail(Loc.T("应用尚未完成初始化，无法保存设置。"));
         }
 
         if (!HotkeyGesture.TryParse(requested.Hotkey, out HotkeyGesture newGesture, out string hotkeyError))
         {
-            return SettingsApplyResult.Fail($"热键无效：{hotkeyError} 未保存任何更改，原热键保持不变。");
+            return SettingsApplyResult.Fail(Loc.F($"热键无效：{hotkeyError} 未保存任何更改，原热键保持不变。"));
         }
 
         HotkeyGesture? newFullscreenGesture = null;
@@ -1462,7 +1466,7 @@ public partial class XhaiApp : System.Windows.Application
         {
             if (!HotkeyGesture.TryParse(requested.FullscreenHotkey, out HotkeyGesture parsedFullscreen, out string fullscreenError))
             {
-                return SettingsApplyResult.Fail($"全屏截图热键无效：{fullscreenError} 未保存任何更改，原热键保持不变。");
+                return SettingsApplyResult.Fail(Loc.F($"全屏截图热键无效：{fullscreenError} 未保存任何更改，原热键保持不变。"));
             }
 
             newFullscreenGesture = parsedFullscreen;
@@ -1473,7 +1477,7 @@ public partial class XhaiApp : System.Windows.Application
         {
             if (!HotkeyGesture.TryParse(requested.FixedRegionHotkey, out HotkeyGesture parsedFixedRegion, out string fixedRegionError))
             {
-                return SettingsApplyResult.Fail($"固定区域截图热键无效：{fixedRegionError} 未保存任何更改，原热键保持不变。");
+                return SettingsApplyResult.Fail(Loc.F($"固定区域截图热键无效：{fixedRegionError} 未保存任何更改，原热键保持不变。"));
             }
 
             newFixedRegionGesture = parsedFixedRegion;
@@ -1484,7 +1488,7 @@ public partial class XhaiApp : System.Windows.Application
         {
             if (!HotkeyGesture.TryParse(requested.CaptureSaveHotkey, out HotkeyGesture parsedQuickSave, out string quickSaveError))
             {
-                return SettingsApplyResult.Fail($"截图并保存热键无效：{quickSaveError} 未保存任何更改，原热键保持不变。");
+                return SettingsApplyResult.Fail(Loc.F($"截图并保存热键无效：{quickSaveError} 未保存任何更改，原热键保持不变。"));
             }
 
             newQuickSaveGesture = parsedQuickSave;
@@ -1495,7 +1499,7 @@ public partial class XhaiApp : System.Windows.Application
         {
             if (!HotkeyGesture.TryParse(requested.CapturePinHotkey, out HotkeyGesture parsedQuickPin, out string quickPinError))
             {
-                return SettingsApplyResult.Fail($"截图并贴图热键无效：{quickPinError} 未保存任何更改，原热键保持不变。");
+                return SettingsApplyResult.Fail(Loc.F($"截图并贴图热键无效：{quickPinError} 未保存任何更改，原热键保持不变。"));
             }
 
             newQuickPinGesture = parsedQuickPin;
@@ -1506,7 +1510,7 @@ public partial class XhaiApp : System.Windows.Application
         {
             if (!HotkeyGesture.TryParse(requested.CaptureOcrHotkey, out HotkeyGesture parsedQuickOcr, out string quickOcrError))
             {
-                return SettingsApplyResult.Fail($"截图并 OCR 热键无效：{quickOcrError} 未保存任何更改，原热键保持不变。");
+                return SettingsApplyResult.Fail(Loc.F($"截图并 OCR 热键无效：{quickOcrError} 未保存任何更改，原热键保持不变。"));
             }
 
             newQuickOcrGesture = parsedQuickOcr;
@@ -1521,57 +1525,57 @@ public partial class XhaiApp : System.Windows.Application
             newQuickOcrGesture);
         if (hotkeyConflict is not null)
         {
-            return SettingsApplyResult.Fail(hotkeyConflict + "未保存任何更改。");
+            return SettingsApplyResult.Fail(hotkeyConflict + Loc.T("未保存任何更改。"));
         }
 
         if (!AppSettings.IsValidCaptureDelay(requested.CaptureDelaySeconds))
         {
-            return SettingsApplyResult.Fail("延时截图仅支持 0（无延时）/ 3 / 5 / 10 秒。未保存任何更改。");
+            return SettingsApplyResult.Fail(Loc.T("延时截图仅支持 0（无延时）/ 3 / 5 / 10 秒。未保存任何更改。"));
         }
 
         if (requested.SnapThresholdPx < AppSettings.MinSnapThresholdPx || requested.SnapThresholdPx > AppSettings.MaxSnapThresholdPx)
         {
-            return SettingsApplyResult.Fail($"吸附阈值需为 {AppSettings.MinSnapThresholdPx}–{AppSettings.MaxSnapThresholdPx} 的整数（物理像素）。");
+            return SettingsApplyResult.Fail(Loc.F($"吸附阈值需为 {AppSettings.MinSnapThresholdPx}–{AppSettings.MaxSnapThresholdPx} 的整数（物理像素）。"));
         }
 
         if (!CaptureNaming.TryNormalizeFileNameTemplate(requested.FileNameTemplate, out string normalizedFileNameTemplate, out string? fileNameTemplateError))
         {
-            return SettingsApplyResult.Fail($"文件名模板无效：{fileNameTemplateError} 未保存任何更改（可点击“恢复默认”）。");
+            return SettingsApplyResult.Fail(Loc.F($"文件名模板无效：{fileNameTemplateError} 未保存任何更改（可点击“恢复默认”）。"));
         }
 
         if (!CustomCommandRules.TryNormalizeCommand(requested.CustomCommand, out string normalizedCustomCommand, out string? customCommandError))
         {
-            return SettingsApplyResult.Fail($"自定义命令无效：{customCommandError} 未保存任何更改。");
+            return SettingsApplyResult.Fail(Loc.F($"自定义命令无效：{customCommandError} 未保存任何更改。"));
         }
 
         if (requested.CustomCommandEnabled && normalizedCustomCommand.Length == 0)
         {
-            return SettingsApplyResult.Fail("已启用自定义命令但命令为空，请填写命令或关闭开关。未保存任何更改。");
+            return SettingsApplyResult.Fail(Loc.T("已启用自定义命令但命令为空，请填写命令或关闭开关。未保存任何更改。"));
         }
 
         if (!ImageHostRules.TryNormalizeUrl(requested.ImageHostUrl, out string normalizedImageHostUrl, out string? imageHostUrlError))
         {
-            return SettingsApplyResult.Fail($"图床上传地址无效：{imageHostUrlError} 未保存任何更改。");
+            return SettingsApplyResult.Fail(Loc.F($"图床上传地址无效：{imageHostUrlError} 未保存任何更改。"));
         }
 
         if (requested.ImageHostEnabled && normalizedImageHostUrl.Length == 0)
         {
-            return SettingsApplyResult.Fail("已启用图床上传但上传地址为空，请填写 http/https 地址或关闭开关。未保存任何更改。");
+            return SettingsApplyResult.Fail(Loc.T("已启用图床上传但上传地址为空，请填写 http/https 地址或关闭开关。未保存任何更改。"));
         }
 
         if (!ImageHostRules.TryNormalizeHeaders(requested.ImageHostHeaders, out string normalizedImageHostHeaders, out string? imageHostHeadersError))
         {
-            return SettingsApplyResult.Fail($"图床请求头无效：{imageHostHeadersError} 未保存任何更改。");
+            return SettingsApplyResult.Fail(Loc.F($"图床请求头无效：{imageHostHeadersError} 未保存任何更改。"));
         }
 
         if (!ImageHostRules.TryNormalizeFieldName(requested.ImageHostField, out string normalizedImageHostField, out string? imageHostFieldError))
         {
-            return SettingsApplyResult.Fail($"图床文件字段名无效：{imageHostFieldError} 未保存任何更改。");
+            return SettingsApplyResult.Fail(Loc.F($"图床文件字段名无效：{imageHostFieldError} 未保存任何更改。"));
         }
 
         if (!ImageHostRules.TryNormalizeLinkPath(requested.ImageHostLinkPath, out string normalizedImageHostLinkPath, out string? imageHostLinkPathError))
         {
-            return SettingsApplyResult.Fail($"图床响应链接字段无效：{imageHostLinkPathError} 未保存任何更改。");
+            return SettingsApplyResult.Fail(Loc.F($"图床响应链接字段无效：{imageHostLinkPathError} 未保存任何更改。"));
         }
 
         string? newDirectory = string.IsNullOrWhiteSpace(requested.SaveDirectory) ? null : requested.SaveDirectory.Trim();
@@ -1584,7 +1588,7 @@ public partial class XhaiApp : System.Windows.Application
             }
             catch (Exception ex)
             {
-                return SettingsApplyResult.Fail($"保存目录不可用：{ex.Message} 未保存任何更改。");
+                return SettingsApplyResult.Fail(Loc.F($"保存目录不可用：{ex.Message} 未保存任何更改。"));
             }
         }
 
@@ -1664,34 +1668,34 @@ public partial class XhaiApp : System.Windows.Application
                     if (target.Slot == HotkeySlot.Primary)
                     {
                         bool rolledBack = _hotkeyRegistered;
-                        string suffix = oldRegistered && !rolledBack ? "（原热键重新注册失败，请重试或使用托盘菜单）" : string.Empty;
+                        string suffix = oldRegistered && !rolledBack ? Loc.T("（原热键重新注册失败，请重试或使用托盘菜单）") : string.Empty;
                         AppLog.Info($"settings apply failed reason=hotkey-occupied attempted={newGesture.ToDisplayString()} old={oldGesture.ToDisplayString()} err={error} rolledBack={rolledBack}");
-                        return SettingsApplyResult.Fail($"热键 {newGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。已保留原热键 {oldGesture.ToDisplayString()}{suffix}，未保存任何更改。");
+                        return SettingsApplyResult.Fail(Loc.F($"热键 {newGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。已保留原热键 {oldGesture.ToDisplayString()}{suffix}，未保存任何更改。"));
                     }
 
                     if (target.Slot == HotkeySlot.Fullscreen)
                     {
-                        string keepMessage = oldFullscreen is HotkeyGesture oldFs ? $"已保留原全屏热键 {oldFs.ToDisplayString()}" : "全屏截图热键保持禁用";
+                        string keepMessage = oldFullscreen is HotkeyGesture oldFs ? Loc.F($"已保留原全屏热键 {oldFs.ToDisplayString()}") : Loc.T("全屏截图热键保持禁用");
                         AppLog.Info($"settings apply failed reason=fullscreen-hotkey-occupied attempted={target.Gesture.ToDisplayString()} old={(oldFullscreen is HotkeyGesture ofs ? ofs.ToDisplayString() : "<disabled>")} err={error}");
-                        return SettingsApplyResult.Fail($"全屏截图热键 {target.Gesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{keepMessage}，未保存任何更改。");
+                        return SettingsApplyResult.Fail(Loc.F($"全屏截图热键 {target.Gesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{keepMessage}，未保存任何更改。"));
                     }
 
                     if (target.Slot == HotkeySlot.FixedRegion)
                     {
-                        string fixedKeep = oldFixedRegion is HotkeyGesture oldFx ? $"已保留原固定区域热键 {oldFx.ToDisplayString()}" : "固定区域截图热键保持禁用";
+                        string fixedKeep = oldFixedRegion is HotkeyGesture oldFx ? Loc.F($"已保留原固定区域热键 {oldFx.ToDisplayString()}") : Loc.T("固定区域截图热键保持禁用");
                         AppLog.Info($"settings apply failed reason=fixed-region-hotkey-occupied attempted={target.Gesture.ToDisplayString()} old={(oldFixedRegion is HotkeyGesture ofx ? ofx.ToDisplayString() : "<disabled>")} err={error}");
-                        return SettingsApplyResult.Fail($"固定区域截图热键 {target.Gesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{fixedKeep}，未保存任何更改。");
+                        return SettingsApplyResult.Fail(Loc.F($"固定区域截图热键 {target.Gesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{fixedKeep}，未保存任何更改。"));
                     }
 
                     (string label, string logReason, HotkeyGesture? oldQuick) = target.Slot switch
                     {
-                        HotkeySlot.QuickSave => ("截图并保存热键", "quick-save-hotkey-occupied", oldQuickSave),
-                        HotkeySlot.QuickPin => ("截图并贴图热键", "quick-pin-hotkey-occupied", oldQuickPin),
-                        _ => ("截图并 OCR 热键", "quick-ocr-hotkey-occupied", oldQuickOcr),
+                        HotkeySlot.QuickSave => (Loc.T("截图并保存热键"), "quick-save-hotkey-occupied", oldQuickSave),
+                        HotkeySlot.QuickPin => (Loc.T("截图并贴图热键"), "quick-pin-hotkey-occupied", oldQuickPin),
+                        _ => (Loc.T("截图并 OCR 热键"), "quick-ocr-hotkey-occupied", oldQuickOcr),
                     };
-                    string quickKeep = oldQuick is HotkeyGesture oldQ ? $"已保留原{label} {oldQ.ToDisplayString()}" : $"{label}保持禁用";
+                    string quickKeep = oldQuick is HotkeyGesture oldQ ? Loc.F($"已保留原{label} {oldQ.ToDisplayString()}") : Loc.F($"{label}保持禁用");
                     AppLog.Info($"settings apply failed reason={logReason} attempted={target.Gesture.ToDisplayString()} old={(oldQuick is HotkeyGesture oq ? oq.ToDisplayString() : "<disabled>")} err={error}");
-                    return SettingsApplyResult.Fail($"{label} {target.Gesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{quickKeep}，未保存任何更改。");
+                    return SettingsApplyResult.Fail(Loc.F($"{label} {target.Gesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{quickKeep}，未保存任何更改。"));
                 }
 
                 _hotkey = newGesture;
@@ -1719,7 +1723,7 @@ public partial class XhaiApp : System.Windows.Application
                     else
                     {
                         _hotkeyRegistered = false;
-                        warning = CombineWarnings(warning, $"设置已保存，但热键 {newGesture.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastHotkeyError)}），请使用托盘菜单或更换热键。");
+                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但热键 {newGesture.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastHotkeyError)}），请使用托盘菜单或更换热键。"));
                     }
                 }
 
@@ -1732,7 +1736,7 @@ public partial class XhaiApp : System.Windows.Application
                     else
                     {
                         _fullscreenHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, $"设置已保存，但全屏截图热键 {sameFullscreen.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastFullscreenHotkeyError)}），请更换全屏热键或留空禁用。");
+                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但全屏截图热键 {sameFullscreen.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastFullscreenHotkeyError)}），请更换全屏热键或留空禁用。"));
                     }
                 }
 
@@ -1745,7 +1749,7 @@ public partial class XhaiApp : System.Windows.Application
                     else
                     {
                         _fixedRegionHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, $"设置已保存，但固定区域截图热键 {sameFixedRegion.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastFixedRegionHotkeyError)}），请更换固定区域热键或留空禁用。");
+                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但固定区域截图热键 {sameFixedRegion.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastFixedRegionHotkeyError)}），请更换固定区域热键或留空禁用。"));
                     }
                 }
 
@@ -1758,7 +1762,7 @@ public partial class XhaiApp : System.Windows.Application
                     else
                     {
                         _captureSaveHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, $"设置已保存，但截图并保存热键 {sameQuickSave.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastCaptureSaveHotkeyError)}），请更换截图并保存热键或留空禁用。");
+                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但截图并保存热键 {sameQuickSave.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastCaptureSaveHotkeyError)}），请更换截图并保存热键或留空禁用。"));
                     }
                 }
 
@@ -1771,7 +1775,7 @@ public partial class XhaiApp : System.Windows.Application
                     else
                     {
                         _capturePinHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, $"设置已保存，但截图并贴图热键 {sameQuickPin.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastCapturePinHotkeyError)}），请更换截图并贴图热键或留空禁用。");
+                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但截图并贴图热键 {sameQuickPin.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastCapturePinHotkeyError)}），请更换截图并贴图热键或留空禁用。"));
                     }
                 }
 
@@ -1784,7 +1788,7 @@ public partial class XhaiApp : System.Windows.Application
                     else
                     {
                         _captureOcrHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, $"设置已保存，但截图并 OCR 热键 {sameQuickOcr.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastCaptureOcrHotkeyError)}），请更换截图并 OCR 热键或留空禁用。");
+                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但截图并 OCR 热键 {sameQuickOcr.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastCaptureOcrHotkeyError)}），请更换截图并 OCR 热键或留空禁用。"));
                     }
                 }
             }
@@ -1803,7 +1807,7 @@ public partial class XhaiApp : System.Windows.Application
                 {
                     AppLog.Error("apply autostart failed", ex);
                     RollbackHotkeys(oldHotkeys);
-                    return SettingsApplyResult.Fail("设置开机自启失败：" + ex.Message + " 未保存任何更改。");
+                    return SettingsApplyResult.Fail(Loc.T("设置开机自启失败：") + ex.Message + Loc.T(" 未保存任何更改。"));
                 }
             }
 
@@ -1841,6 +1845,7 @@ public partial class XhaiApp : System.Windows.Application
                 ImageHostLinkPath = normalizedImageHostLinkPath,
                 ImageHostTrigger = Enum.IsDefined(requested.ImageHostTrigger) ? requested.ImageHostTrigger : ImageHostTrigger.Never,
                 ThemeMode = Enum.IsDefined(requested.ThemeMode) ? requested.ThemeMode : CoreThemeMode.Light,
+                UiLanguage = Enum.IsDefined(requested.UiLanguage) ? requested.UiLanguage : UiLanguage.ZhCn,
             };
 
             try
@@ -1863,10 +1868,11 @@ public partial class XhaiApp : System.Windows.Application
                     }
                 }
 
-                return SettingsApplyResult.Fail("写入 settings.json 失败：" + ex.Message + " 未保存任何更改。");
+                return SettingsApplyResult.Fail(Loc.T("写入 settings.json 失败：") + ex.Message + Loc.T(" 未保存任何更改。"));
             }
 
             _settings = final;
+            Loc.SetLanguage(final.UiLanguage);
             try
             {
                 ApplyThemeForMode(final.ThemeMode, "settings");
@@ -1886,14 +1892,14 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             UpdateTrayHotkeyUi();
-            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} ocrLanguage={OcrLanguageModes.ToSettingsValue(final.OcrLanguage)} restorePinsOnStartup={final.RestorePinsOnStartup} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" saveFormat={SaveFormats.ToSettingsValue(final.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(final.ImageQuality)} quickSaveHotkey={(string.IsNullOrEmpty(final.CaptureSaveHotkey) ? "<disabled>" : final.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(string.IsNullOrEmpty(final.CapturePinHotkey) ? "<disabled>" : final.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(string.IsNullOrEmpty(final.CaptureOcrHotkey) ? "<disabled>" : final.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} customCommandEnabled={final.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(final.CustomCommandTrigger)} customCommandChars={final.CustomCommand.Length} imageHostEnabled={final.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(final.ImageHostTrigger)} imageHostField={final.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(final.ImageHostLinkPath) ? "<body>" : final.ImageHostLinkPath)} imageHostUrlChars={final.ImageHostUrl.Length} imageHostHeaderLines={(string.IsNullOrEmpty(final.ImageHostHeaders) ? 0 : final.ImageHostHeaders.Count(c => c == '\n') + 1)} themeMode={CoreThemeModes.ToSettingsValue(final.ThemeMode)} warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged} quickSaveChanged={quickSaveChanged} quickPinChanged={quickPinChanged} quickOcrChanged={quickOcrChanged}");
-            return SettingsApplyResult.Ok("设置已保存", warning);
+            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} ocrLanguage={OcrLanguageModes.ToSettingsValue(final.OcrLanguage)} restorePinsOnStartup={final.RestorePinsOnStartup} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" saveFormat={SaveFormats.ToSettingsValue(final.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(final.ImageQuality)} quickSaveHotkey={(string.IsNullOrEmpty(final.CaptureSaveHotkey) ? "<disabled>" : final.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(string.IsNullOrEmpty(final.CapturePinHotkey) ? "<disabled>" : final.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(string.IsNullOrEmpty(final.CaptureOcrHotkey) ? "<disabled>" : final.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} customCommandEnabled={final.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(final.CustomCommandTrigger)} customCommandChars={final.CustomCommand.Length} imageHostEnabled={final.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(final.ImageHostTrigger)} imageHostField={final.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(final.ImageHostLinkPath) ? "<body>" : final.ImageHostLinkPath)} imageHostUrlChars={final.ImageHostUrl.Length} imageHostHeaderLines={(string.IsNullOrEmpty(final.ImageHostHeaders) ? 0 : final.ImageHostHeaders.Count(c => c == '\n') + 1)} themeMode={CoreThemeModes.ToSettingsValue(final.ThemeMode)} uiLanguage={UiLanguages.ToSettingsValue(final.UiLanguage)} warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged} quickSaveChanged={quickSaveChanged} quickPinChanged={quickPinChanged} quickOcrChanged={quickOcrChanged}");
+            return SettingsApplyResult.Ok(Loc.T("设置已保存"), warning);
         }
         catch (Exception ex)
         {
             AppLog.Error("apply settings failed", ex);
             RollbackHotkeys(oldHotkeys);
-            return SettingsApplyResult.Fail("保存设置失败：" + ex.Message + " 未保存任何更改。");
+            return SettingsApplyResult.Fail(Loc.T("保存设置失败：") + ex.Message + Loc.T(" 未保存任何更改。"));
         }
     }
 
@@ -2020,7 +2026,7 @@ public partial class XhaiApp : System.Windows.Application
         int changed = _pinManager?.DisableAllClickThrough("tray") ?? 0;
         _tray?.ShowBalloon(
             AppBrand.Name,
-            changed > 0 ? $"已取消 {changed} 个贴图的鼠标穿透，可继续拖动/缩放/右键操作。" : "当前没有开启鼠标穿透的贴图。",
+            changed > 0 ? Loc.F($"已取消 {changed} 个贴图的鼠标穿透，可继续拖动/缩放/右键操作。") : Loc.T("当前没有开启鼠标穿透的贴图。"),
             warning: false);
     }
 
@@ -2039,7 +2045,7 @@ public partial class XhaiApp : System.Windows.Application
         catch (Exception ex)
         {
             AppLog.Error("copy-on-save failed trigger=pin-save", ex);
-            _tray?.ShowBalloon("复制失败", "贴图已保存，但复制到剪贴板失败：" + ex.Message, warning: true);
+            _tray?.ShowBalloon(Loc.T("复制失败"), Loc.T("贴图已保存，但复制到剪贴板失败：") + ex.Message, warning: true);
         }
     }
 
@@ -2099,7 +2105,7 @@ public partial class XhaiApp : System.Windows.Application
         {
             AppLog.Error("history window failed", ex);
             _historyWindow = null;
-            _tray?.ShowBalloon("截图历史", "打开截图历史面板失败：" + ex.Message, warning: true);
+            _tray?.ShowBalloon(Loc.T("截图历史"), Loc.T("打开截图历史面板失败：") + ex.Message, warning: true);
         }
     }
 
@@ -2165,7 +2171,7 @@ public partial class XhaiApp : System.Windows.Application
         catch (Exception ex)
         {
             AppLog.Error($"copy-on-save failed trigger={trigger}", ex);
-            _tray?.ShowBalloon("复制失败", "图片已保存，但复制到剪贴板失败：" + ex.Message, warning: true);
+            _tray?.ShowBalloon(Loc.T("复制失败"), Loc.T("图片已保存，但复制到剪贴板失败：") + ex.Message, warning: true);
         }
     }
 
@@ -2191,7 +2197,7 @@ public partial class XhaiApp : System.Windows.Application
         catch (Exception ex)
         {
             AppLog.Error($"auto-save failed trigger={trigger}", ex);
-            _tray?.ShowBalloon("自动保存失败", "已复制到剪贴板，但自动保存图片失败：" + ex.Message, warning: true);
+            _tray?.ShowBalloon(Loc.T("自动保存失败"), Loc.T("已复制到剪贴板，但自动保存图片失败：") + ex.Message, warning: true);
         }
     }
 
@@ -2250,7 +2256,7 @@ public partial class XhaiApp : System.Windows.Application
         catch (Exception ex)
         {
             AppLog.Error("output failed", ex);
-            _tray?.ShowBalloon(result.SavePath is null ? "复制失败" : "保存失败", ex.Message, warning: true);
+            _tray?.ShowBalloon(result.SavePath is null ? Loc.T("复制失败") : Loc.T("保存失败"), ex.Message, warning: true);
         }
     }
 

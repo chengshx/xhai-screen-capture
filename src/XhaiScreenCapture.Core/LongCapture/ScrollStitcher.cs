@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using XhaiScreenCapture.Core.Ui;
 
 namespace XhaiScreenCapture.Core.LongCapture;
 
@@ -158,30 +159,30 @@ public sealed class ScrollStitcher
         {
             if (newFrame.Length != _width * _height * 4)
             {
-                return new StitchOutcome(StitchStatus.InvalidFrame, 0, _totalHeight, "新帧尺寸与首帧不一致，已忽略");
+                return new StitchOutcome(StitchStatus.InvalidFrame, 0, _totalHeight, Loc.T("新帧尺寸与首帧不一致，已忽略"));
             }
 
             if (_totalHeight >= _maxAllowedHeight)
             {
-                return new StitchOutcome(StitchStatus.MaxHeightReached, 0, _totalHeight, $"已达到最大高度/内存上限（{_maxAllowedHeight}px），停止继续拼接");
+                return new StitchOutcome(StitchStatus.MaxHeightReached, 0, _totalHeight, Loc.F($"已达到最大高度/内存上限（{_maxAllowedHeight}px），停止继续拼接"));
             }
 
             ReadOnlySpan<byte> previous = _buffer.AsSpan((_totalHeight - _height) * _width * 4, _height * _width * 4);
             int? offset = FindVerticalOffsetCore(previous, newFrame, _width, _height, _options);
             if (offset is null)
             {
-                return new StitchOutcome(StitchStatus.NoOverlap, 0, _totalHeight, "未找到重叠区域（滚动过快、画面变化过大或已越过末尾），已保留当前结果");
+                return new StitchOutcome(StitchStatus.NoOverlap, 0, _totalHeight, Loc.T("未找到重叠区域（滚动过快、画面变化过大或已越过末尾），已保留当前结果"));
             }
 
             int shift = offset.Value;
             if (shift == 0)
             {
-                return new StitchOutcome(StitchStatus.Duplicate, 0, _totalHeight, "画面未变化（位移 0，已忽略；可能已到末尾）");
+                return new StitchOutcome(StitchStatus.Duplicate, 0, _totalHeight, Loc.T("画面未变化（位移 0，已忽略；可能已到末尾）"));
             }
 
             if (_totalHeight + shift > _maxAllowedHeight)
             {
-                return new StitchOutcome(StitchStatus.MaxHeightReached, 0, _totalHeight, $"继续拼接将超过最大高度/内存上限（{_maxAllowedHeight}px），停止继续拼接");
+                return new StitchOutcome(StitchStatus.MaxHeightReached, 0, _totalHeight, Loc.F($"继续拼接将超过最大高度/内存上限（{_maxAllowedHeight}px），停止继续拼接"));
             }
 
             int newTotal = _totalHeight + shift;
@@ -191,7 +192,7 @@ public sealed class ScrollStitcher
                 .CopyTo(_buffer.AsSpan(_totalHeight * _width * 4, copyBytes));
             _totalHeight = newTotal;
 
-            return new StitchOutcome(StitchStatus.Appended, shift, _totalHeight, $"已拼接 +{shift}px，总高 {_totalHeight}px");
+            return new StitchOutcome(StitchStatus.Appended, shift, _totalHeight, Loc.F($"已拼接 +{shift}px，总高 {_totalHeight}px"));
         }
     }
 

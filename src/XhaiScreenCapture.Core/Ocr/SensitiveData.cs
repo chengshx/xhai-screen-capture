@@ -1,4 +1,5 @@
 using System.Text;
+using XhaiScreenCapture.Core.Ui;
 using System.Text.RegularExpressions;
 using XhaiScreenCapture.Core.Geometry;
 
@@ -29,11 +30,11 @@ public static class SensitiveKinds
 
     public static string ToDisplayName(SensitiveKind kind) => kind switch
     {
-        SensitiveKind.Phone => "手机号",
-        SensitiveKind.IdCard => "身份证号",
-        SensitiveKind.Email => "邮箱",
-        SensitiveKind.BankCard => "银行卡号",
-        _ => "敏感信息",
+        SensitiveKind.Phone => Loc.T("手机号"),
+        SensitiveKind.IdCard => Loc.T("身份证号"),
+        SensitiveKind.Email => Loc.T("邮箱"),
+        SensitiveKind.BankCard => Loc.T("银行卡号"),
+        _ => Loc.T("敏感信息"),
     };
 }
 
@@ -303,10 +304,10 @@ public sealed record AutoRedactPlan(IReadOnlyList<AutoRedactRegion> Regions)
         }
 
         IReadOnlyDictionary<SensitiveKind, int> counts = CountByKind();
-        string detail = string.Join("、", SensitiveKinds.DisplayOrder
+        string detail = string.Join(Loc.P("、", ", "), SensitiveKinds.DisplayOrder
             .Where(counts.ContainsKey)
             .Select(kind => $"{SensitiveKinds.ToDisplayName(kind)} ×{counts[kind]}"));
-        return $"已自动打码 {Regions.Count} 处：{detail}";
+        return Loc.F($"已自动打码 {Regions.Count} 处：{detail}");
     }
 
     public static AutoRedactPlan Empty { get; } = new(Array.Empty<AutoRedactRegion>());

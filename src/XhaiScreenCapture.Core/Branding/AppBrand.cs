@@ -1,3 +1,5 @@
+using XhaiScreenCapture.Core.Ui;
+
 namespace XhaiScreenCapture.Core.Branding;
 
 /// <summary>
@@ -7,13 +9,13 @@ namespace XhaiScreenCapture.Core.Branding;
 /// </summary>
 public static class AppBrand
 {
-    /// <summary>用户可见的中文应用名。</summary>
-    public const string Name = "便捷截屏小工具";
+    /// <summary>用户可见的应用名：中文模式为「便捷截屏小工具」，English 模式为 "Xhai Screen Capture"。</summary>
+    public static string Name => Loc.T("便捷截屏小工具");
 
     /// <summary>仓库/安装目录/进程/注册表值沿用的项目代号。</summary>
     public const string ProjectName = "xhai-screen-capture";
 
-    public const string Version = "0.20.0";
+    public const string Version = "0.21.0";
 
     /// <summary>作者署名（v0.9：侧栏底部版本胶囊与关于页 hero 展示）。</summary>
     public const string Author = "chengshx";
@@ -27,9 +29,13 @@ public static class AppBrand
 
     public static string AboutTitle => $"{Name} v{Version}";
 
-    public static string WindowTitle(string section) => $"{section} - {Name}";
+    public static string WindowTitle(string section) => $"{Loc.T(section)} - {Name}";
 
-    public static string TrayTooltip(string hotkey) => $"{Name} — {hotkey} 截图，双击打开设置，右键菜单";
+    public static string TrayTooltip(string hotkey) => Loc.P(
+        $"{Name} — {hotkey} 截图，双击打开设置，右键菜单",
+        $"{Name} — {hotkey} to capture, double-click to open Settings, right-click for menu");
 
-    public static string TrayTooltipUnavailable => $"{Name} — 全局热键不可用，请双击托盘或右键“设置…”更换热键";
+    public static string TrayTooltipUnavailable => Loc.P(
+        $"{Name} — 全局热键不可用，请双击托盘或右键“设置…”更换热键",
+        $"{Name} — global hotkey unavailable, double-click tray or right-click Settings… to change it");
 }

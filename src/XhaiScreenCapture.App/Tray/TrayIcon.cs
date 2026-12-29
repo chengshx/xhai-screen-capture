@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using XhaiScreenCapture.Core.Ui;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.Core.Branding;
@@ -150,20 +151,20 @@ internal sealed class TrayIcon : IDisposable
 
         try
         {
-            string captureLabel = string.IsNullOrEmpty(_hotkeyLabel) ? "截图" : $"截图 ({_hotkeyLabel})";
+            string captureLabel = string.IsNullOrEmpty(_hotkeyLabel) ? Loc.T("截图") : Loc.F($"截图 ({_hotkeyLabel})");
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandCapture), captureLabel);
             if (_delaySeconds > 0)
             {
                 // v0.14：设置延时截图后提供独立菜单项；无延时（0）时不显示。
-                NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandDelayedCapture), $"延时截图（{_delaySeconds} 秒）");
+                NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandDelayedCapture), Loc.F($"延时截图（{_delaySeconds} 秒）"));
             }
 
             NativeMethods.AppendMenu(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
-            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandHistory), "截图历史…");
-            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandSettings), "设置…");
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandHistory), Loc.T("截图历史…"));
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandSettings), Loc.T("设置…"));
             // v0.17：贴图鼠标穿透后唯一恢复入口（穿透状态不持久化）。
-            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandCancelPinClickThrough), "取消贴图鼠标穿透");
-            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandExit), "退出");
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandCancelPinClickThrough), Loc.T("取消贴图鼠标穿透"));
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandExit), Loc.T("退出"));
 
             NativeMethods.GetCursorPos(out NativeMethods.POINT pt);
             NativeMethods.SetForegroundWindow(_hwnd);

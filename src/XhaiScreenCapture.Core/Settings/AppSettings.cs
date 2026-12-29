@@ -173,6 +173,9 @@ public sealed record AppSettings
     /// <summary>v0.20：界面主题（浅色 Light 默认风格 A / 深色 Dark / 跟随系统 System）。</summary>
     public ThemeMode ThemeMode { get; init; } = ThemeMode.Light;
 
+    /// <summary>v0.21：界面语言（zh-CN 默认 / en-US）。</summary>
+    public UiLanguage UiLanguage { get; init; } = UiLanguage.ZhCn;
+
     public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
 
     public static AppSettings Default => new();

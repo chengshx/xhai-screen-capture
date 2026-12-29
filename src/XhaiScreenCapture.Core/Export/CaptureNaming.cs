@@ -1,4 +1,5 @@
 using System.Globalization;
+using XhaiScreenCapture.Core.Ui;
 using System.Text;
 
 namespace XhaiScreenCapture.Core.Export;
@@ -57,23 +58,23 @@ public static class CaptureNaming
 
     public static string GetTypeLabel(CaptureFileType type) => type switch
     {
-        CaptureFileType.Screenshot => "截图",
-        CaptureFileType.LongScreenshot => "长截图",
-        CaptureFileType.Pin => "贴图",
-        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "未知截图类型。"),
+        CaptureFileType.Screenshot => Loc.P("截图", "Screenshot"),
+        CaptureFileType.LongScreenshot => Loc.P("长截图", "Long"),
+        CaptureFileType.Pin => Loc.P("贴图", "Pin"),
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, Loc.P("未知截图类型。", "Unknown capture type.")),
     };
 
     /// <summary>默认截图文件名：截图_yyyyMMdd_HHmmss.png（本地时间）。</summary>
     public static string FormatPngFileName(DateTime localTime) =>
-        $"{FilePrefix}{localTime.ToString(FileNameTimestampFormat, CultureInfo.InvariantCulture)}.png";
+        $"{Loc.P("截图", "Screenshot")}_{localTime.ToString(FileNameTimestampFormat, CultureInfo.InvariantCulture)}.png";
 
     /// <summary>贴图另存为的默认文件名：贴图_yyyyMMdd_HHmmss.png（本地时间）。</summary>
     public static string FormatPinPngFileName(DateTime localTime) =>
-        $"{PinFilePrefix}{localTime.ToString(FileNameTimestampFormat, CultureInfo.InvariantCulture)}.png";
+        $"{Loc.P("贴图", "Pin")}_{localTime.ToString(FileNameTimestampFormat, CultureInfo.InvariantCulture)}.png";
 
     /// <summary>长截图另存为的默认文件名：长截图_yyyyMMdd_HHmmss.png（本地时间）。</summary>
     public static string FormatLongPngFileName(DateTime localTime) =>
-        $"{LongFilePrefix}{localTime.ToString(FileNameTimestampFormat, CultureInfo.InvariantCulture)}.png";
+        $"{Loc.P("长截图", "Long")}_{localTime.ToString(FileNameTimestampFormat, CultureInfo.InvariantCulture)}.png";
 
     /// <summary>
     /// 校验并规范化文件名模板：去首尾空白；空/过长/控制字符/Windows 非法字符（\ / : * ? " &lt; &gt; |）/
@@ -85,14 +86,14 @@ public static class CaptureNaming
         error = null;
         if (string.IsNullOrWhiteSpace(value))
         {
-            error = "不能为空";
+            error = Loc.T("不能为空");
             return false;
         }
 
         string trimmed = value.Trim();
         if (trimmed.Length > MaxFileNameTemplateLength)
         {
-            error = $"过长（最多 {MaxFileNameTemplateLength} 个字符）";
+            error = Loc.F($"过长（最多 {MaxFileNameTemplateLength} 个字符）");
             return false;
         }
 
@@ -101,13 +102,13 @@ public static class CaptureNaming
             char c = trimmed[i];
             if (char.IsControl(c))
             {
-                error = "包含控制字符";
+                error = Loc.T("包含控制字符");
                 return false;
             }
 
             if (Array.IndexOf(IllegalFileNameChars, c) >= 0)
             {
-                error = $"包含非法文件名字符「{c}」";
+                error = Loc.F($"包含非法文件名字符「{c}」");
                 return false;
             }
 
@@ -116,14 +117,14 @@ public static class CaptureNaming
                 int close = trimmed.IndexOf('}', i + 1);
                 if (close < 0)
                 {
-                    error = "占位符未闭合（缺少 }）";
+                    error = Loc.T("占位符未闭合（缺少 }）");
                     return false;
                 }
 
                 string token = trimmed.Substring(i + 1, close - i - 1);
                 if (!AllowedPlaceholders.Contains(token))
                 {
-                    error = $"未知占位符「{{{token}}}」";
+                    error = Loc.F($"未知占位符「{{{token}}}」");
                     return false;
                 }
 
@@ -131,7 +132,7 @@ public static class CaptureNaming
             }
             else if (c == '}')
             {
-                error = "存在多余的 }";
+                error = Loc.T("存在多余的 }");
                 return false;
             }
         }
@@ -148,7 +149,7 @@ public static class CaptureNaming
 
         if (!hasNonDotSpace)
         {
-            error = "不能仅由点号或空格组成";
+            error = Loc.T("不能仅由点号或空格组成");
             return false;
         }
 
@@ -161,19 +162,19 @@ public static class CaptureNaming
             string baseName = StripKnownImageExtension(rendered);
             if (baseName.Length == 0 || baseName.All(c => c == '.' || c == ' '))
             {
-                error = "生成的文件名为空或仅由点号/空格组成";
+                error = Loc.T("生成的文件名为空或仅由点号/空格组成");
                 return false;
             }
 
             if (baseName.EndsWith('.') || baseName.EndsWith(' '))
             {
-                error = "生成的文件名不能以点号或空格结尾";
+                error = Loc.T("生成的文件名不能以点号或空格结尾");
                 return false;
             }
 
             if (baseName.Length > MaxRenderedBaseNameLength)
             {
-                error = $"生成的文件名过长（基础名最多 {MaxRenderedBaseNameLength} 个字符）";
+                error = Loc.F($"生成的文件名过长（基础名最多 {MaxRenderedBaseNameLength} 个字符）");
                 return false;
             }
         }

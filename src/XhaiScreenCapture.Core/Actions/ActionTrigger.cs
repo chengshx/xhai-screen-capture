@@ -1,3 +1,5 @@
+using XhaiScreenCapture.Core.Ui;
+
 namespace XhaiScreenCapture.Core.Actions;
 
 /// <summary>v0.19 自定义命令触发时机：保存后（默认）/ 复制后 / 保存与复制后。</summary>
@@ -72,9 +74,9 @@ public static class ActionTriggers
 
     public static string GetDisplayName(CustomCommandTrigger trigger) => trigger switch
     {
-        CustomCommandTrigger.AfterSave => "保存后",
-        CustomCommandTrigger.AfterCopy => "复制后",
-        CustomCommandTrigger.AfterSaveAndCopy => "保存与复制后",
+        CustomCommandTrigger.AfterSave => Loc.T("保存后"),
+        CustomCommandTrigger.AfterCopy => Loc.T("复制后"),
+        CustomCommandTrigger.AfterSaveAndCopy => Loc.T("保存与复制后"),
         _ => throw new ArgumentOutOfRangeException(nameof(trigger), trigger, "未知自定义命令触发时机。"),
     };
 
@@ -116,10 +118,10 @@ public static class ActionTriggers
 
     public static string GetDisplayName(ImageHostTrigger trigger) => trigger switch
     {
-        ImageHostTrigger.Never => "不自动",
-        ImageHostTrigger.AfterSave => "保存后",
-        ImageHostTrigger.AfterCopy => "复制后",
-        ImageHostTrigger.AfterSaveAndCopy => "保存与复制后",
+        ImageHostTrigger.Never => Loc.T("不自动"),
+        ImageHostTrigger.AfterSave => Loc.T("保存后"),
+        ImageHostTrigger.AfterCopy => Loc.T("复制后"),
+        ImageHostTrigger.AfterSaveAndCopy => Loc.T("保存与复制后"),
         _ => throw new ArgumentOutOfRangeException(nameof(trigger), trigger, "未知图床上传时机。"),
     };
 

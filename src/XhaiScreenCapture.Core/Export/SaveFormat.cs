@@ -1,3 +1,5 @@
+using XhaiScreenCapture.Core.Ui;
+
 namespace XhaiScreenCapture.Core.Export;
 
 /// <summary>v0.18 保存图片格式：PNG（默认，无损）/ JPG / WebP。</summary>
@@ -73,9 +75,9 @@ public static class SaveFormats
     /// <summary>另存为对话框「保存类型」过滤器。</summary>
     public static string GetDialogFilter(SaveFormat format) => format switch
     {
-        SaveFormat.Png => "PNG 图片 (*.png)|*.png",
-        SaveFormat.Jpg => "JPG 图片 (*.jpg)|*.jpg",
-        SaveFormat.Webp => "WebP 图片 (*.webp)|*.webp",
+        SaveFormat.Png => Loc.T("PNG 图片 (*.png)|*.png"),
+        SaveFormat.Jpg => Loc.T("JPG 图片 (*.jpg)|*.jpg"),
+        SaveFormat.Webp => Loc.T("WebP 图片 (*.webp)|*.webp"),
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, "未知保存格式。"),
     };
 }
@@ -124,9 +126,9 @@ public static class ImageQualities
 
     public static string GetDisplayName(ImageQuality quality) => quality switch
     {
-        ImageQuality.Low => "低",
-        ImageQuality.Medium => "中",
-        ImageQuality.High => "高",
+        ImageQuality.Low => Loc.T("低"),
+        ImageQuality.Medium => Loc.T("中"),
+        ImageQuality.High => Loc.T("高"),
         _ => throw new ArgumentOutOfRangeException(nameof(quality), quality, "未知图片质量档位。"),
     };
 

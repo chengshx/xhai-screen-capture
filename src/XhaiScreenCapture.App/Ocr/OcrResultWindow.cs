@@ -1,4 +1,5 @@
 using System.Windows;
+using XhaiScreenCapture.Core.Ui;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -44,7 +45,7 @@ internal sealed class OcrResultWindow : Window
         _image = image;
         _languageMode = Enum.IsDefined(languageMode) ? languageMode : OcrLanguageMode.Auto;
 
-        Title = AppBrand.WindowTitle("文字识别结果");
+        Title = AppBrand.WindowTitle(Loc.T("文字识别结果"));
         Width = 740;
         Height = 640;
         MinWidth = 580;
@@ -63,7 +64,7 @@ internal sealed class OcrResultWindow : Window
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Win11Window.TitleBarHeight) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        Grid titleBar = Win11Window.CreateTitleBar(this, Title, "关闭 OCR 结果窗口");
+        Grid titleBar = Win11Window.CreateTitleBar(this, Title, Loc.T("关闭 OCR 结果窗口"));
         Grid.SetRow(titleBar, 0);
         layout.Children.Add(titleBar);
 
@@ -82,7 +83,7 @@ internal sealed class OcrResultWindow : Window
         var headerStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         headerStack.Children.Add(new TextBlock
         {
-            Text = "提取文字（Windows OCR）",
+            Text = Loc.T("提取文字（Windows OCR）"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 19,
             FontWeight = FontWeights.ExtraBold,
@@ -90,7 +91,7 @@ internal sealed class OcrResultWindow : Window
         });
         headerStack.Children.Add(new TextBlock
         {
-            Text = "识别选区冻结原图（不含标注）；结果可编辑后复制全部，也可逐行复制",
+            Text = Loc.T("识别选区冻结原图（不含标注）；结果可编辑后复制全部，也可逐行复制"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -112,7 +113,7 @@ internal sealed class OcrResultWindow : Window
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var hint = new TextBlock
         {
-            Text = "提示：识别完成后可直接修改文本框内容，再点“复制全部”；下方每行可单独复制。Esc 关闭面板后继续之前的操作。",
+            Text = Loc.T("提示：识别完成后可直接修改文本框内容，再点“复制全部”；下方每行可单独复制。Esc 关闭面板后继续之前的操作。"),
             FontFamily = AppTheme.FontFamily,
             Foreground = AppTheme.MutedBrush,
             FontSize = 12,
@@ -125,18 +126,18 @@ internal sealed class OcrResultWindow : Window
         footer.Children.Add(hint);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _copyButton = AppTheme.CreateButton("复制全部", AppButtonKind.Primary, 94, 36);
+        _copyButton = AppTheme.CreateButton(Loc.T("复制全部"), AppButtonKind.Primary, 94, 36);
         _copyButton.Padding = new Thickness(12, 0, 12, 0);
         _copyButton.IsEnabled = false;
-        AutomationProperties.SetName(_copyButton, "复制全部");
+        AutomationProperties.SetName(_copyButton, Loc.T("复制全部"));
         _copyButton.Click += (_, _) => CopyAll();
         buttons.Children.Add(_copyButton);
 
-        _closeButton = AppTheme.CreateButton("关闭", AppButtonKind.Secondary, 84, 36);
+        _closeButton = AppTheme.CreateButton(Loc.T("关闭"), AppButtonKind.Secondary, 84, 36);
         _closeButton.Padding = new Thickness(12, 0, 12, 0);
         _closeButton.Margin = new Thickness(8, 0, 0, 0);
         _closeButton.IsCancel = true;
-        AutomationProperties.SetName(_closeButton, "关闭");
+        AutomationProperties.SetName(_closeButton, Loc.T("关闭"));
         _closeButton.Click += (_, _) => Close();
         buttons.Children.Add(_closeButton);
         Grid.SetColumn(buttons, 1);
@@ -186,11 +187,11 @@ internal sealed class OcrResultWindow : Window
             Background = AppTheme.BorderBrush,
             BorderThickness = new Thickness(0),
         };
-        AutomationProperties.SetName(_progress, "OCR 进度");
+        AutomationProperties.SetName(_progress, Loc.T("OCR 进度"));
 
         _statusText = new TextBlock
         {
-            Text = "正在识别文字…",
+            Text = Loc.T("正在识别文字…"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12.5,
             FontWeight = FontWeights.Bold,
@@ -198,7 +199,7 @@ internal sealed class OcrResultWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
         };
-        AutomationProperties.SetName(_statusText, "OCR 状态");
+        AutomationProperties.SetName(_statusText, Loc.T("OCR 状态"));
 
         var statusPanel = new StackPanel { Orientation = Orientation.Horizontal };
         statusPanel.Children.Add(_statusIcon);
@@ -236,13 +237,13 @@ internal sealed class OcrResultWindow : Window
         _textBox.Padding = new Thickness(12, 10, 12, 10);
         _textBox.FontSize = 14;
         _textBox.TextWrapping = TextWrapping.Wrap;
-        AutomationProperties.SetName(_textBox, "OCR 结果文本");
+        AutomationProperties.SetName(_textBox, Loc.T("OCR 结果文本"));
         Grid.SetRow(_textBox, 1);
         cardGrid.Children.Add(_textBox);
 
         _lineSectionTitle = new TextBlock
         {
-            Text = "逐行复制",
+            Text = Loc.T("逐行复制"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12.5,
             FontWeight = FontWeights.Bold,
@@ -250,7 +251,7 @@ internal sealed class OcrResultWindow : Window
             Margin = new Thickness(0, 10, 0, 4),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        AutomationProperties.SetName(_lineSectionTitle, "OCR 逐行复制标题");
+        AutomationProperties.SetName(_lineSectionTitle, Loc.T("OCR 逐行复制标题"));
         var lineHeader = new Grid();
         lineHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         lineHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -258,7 +259,7 @@ internal sealed class OcrResultWindow : Window
         lineHeader.Children.Add(_lineSectionTitle);
         _lineHint = new TextBlock
         {
-            Text = "识别完成后在此列出每一行，点击「复制」复制该行",
+            Text = Loc.T("识别完成后在此列出每一行，点击「复制」复制该行"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 11.5,
             Foreground = AppTheme.MutedBrush,
@@ -272,7 +273,7 @@ internal sealed class OcrResultWindow : Window
         cardGrid.Children.Add(lineHeader);
 
         _lineListPanel = new StackPanel();
-        AutomationProperties.SetName(_lineListPanel, "OCR 逐行容器");
+        AutomationProperties.SetName(_lineListPanel, Loc.T("OCR 逐行容器"));
         var lineScroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -281,7 +282,7 @@ internal sealed class OcrResultWindow : Window
             MinHeight = 100,
             CanContentScroll = false,
         };
-        AutomationProperties.SetName(lineScroll, "OCR 逐行列表");
+        AutomationProperties.SetName(lineScroll, Loc.T("OCR 逐行列表"));
         Grid.SetRow(lineScroll, 3);
         cardGrid.Children.Add(lineScroll);
 
@@ -305,12 +306,12 @@ internal sealed class OcrResultWindow : Window
             {
                 ApplyStatusVisual(AppTheme.DangerBrush, error: true);
                 _statusText.Text = result.LanguageNotice is { Length: > 0 } notice
-                    ? $"{result.ErrorMessage ?? "OCR 识别失败。"}（{notice}）"
-                    : result.ErrorMessage ?? "OCR 识别失败。";
+                    ? $"{result.ErrorMessage ?? Loc.T("OCR 识别失败。")}{Loc.P($"（{notice}）", $" ({notice})")}"
+                    : result.ErrorMessage ?? Loc.T("OCR 识别失败。");
                 _textBox.Text = string.Empty;
                 _textBox.IsReadOnly = true;
                 _copyButton.IsEnabled = false;
-                _lineHint.Text = "OCR 识别失败，无逐行结果";
+                _lineHint.Text = Loc.T("OCR 识别失败，无逐行结果");
                 AppLog.Info($"ocr panel result=failed requested={OcrLanguageModes.ToSettingsValue(_languageMode)} message={_statusText.Text}");
                 return;
             }
@@ -318,14 +319,14 @@ internal sealed class OcrResultWindow : Window
             if (result.NoText)
             {
                 ApplyStatusVisual(AppTheme.DangerBrush, error: true);
-                string baseMessage = "未识别到文字（请检查选区是否包含清晰文字）。";
+                string baseMessage = Loc.T("未识别到文字（请检查选区是否包含清晰文字）。");
                 _statusText.Text = result.LanguageFallback && result.LanguageNotice is { Length: > 0 } notice
                     ? $"{baseMessage} {notice}"
                     : baseMessage;
                 _textBox.Text = string.Empty;
                 _textBox.IsReadOnly = true;
                 _copyButton.IsEnabled = false;
-                _lineHint.Text = "未识别到文字，无逐行结果";
+                _lineHint.Text = Loc.T("未识别到文字，无逐行结果");
                 AppLog.Info($"ocr panel result=no-text language={result.EngineLanguage} requested={OcrLanguageModes.ToSettingsValue(result.RequestedLanguage)} fallback={result.LanguageFallback}");
                 return;
             }
@@ -339,10 +340,10 @@ internal sealed class OcrResultWindow : Window
             string scaledInfo = string.Empty;
             if (result.Scale.WasScaled)
             {
-                scaledInfo = $"（原图 {result.Scale.SourceWidth}×{result.Scale.SourceHeight} 超出引擎上限，已缩小为 {result.Scale.TargetWidth}×{result.Scale.TargetHeight} 识别并映射回原图坐标）";
+                scaledInfo = Loc.F($"（原图 {result.Scale.SourceWidth}×{result.Scale.SourceHeight} 超出引擎上限，已缩小为 {result.Scale.TargetWidth}×{result.Scale.TargetHeight} 识别并映射回原图坐标）");
             }
 
-            string baseStatus = $"识别完成：{result.Lines.Count} 行、{result.Text.Length} 个字符 · 语言 {result.EngineLanguage}{scaledInfo}";
+            string baseStatus = Loc.F($"识别完成：{result.Lines.Count} 行、{result.Text.Length} 个字符 · 语言 {result.EngineLanguage}{scaledInfo}");
             if (result.LanguageFallback && result.LanguageNotice is { Length: > 0 } fallbackNotice)
             {
                 ApplyStatusVisual(AppTheme.WarningBrush, error: false, warningBackground: true);
@@ -365,10 +366,10 @@ internal sealed class OcrResultWindow : Window
 
             _progress.Visibility = Visibility.Collapsed;
             ApplyStatusVisual(AppTheme.DangerBrush, error: true);
-            _statusText.Text = "OCR 识别失败：" + ex.Message;
+            _statusText.Text = Loc.T("OCR 识别失败：") + ex.Message;
             _textBox.IsReadOnly = true;
             _copyButton.IsEnabled = false;
-            _lineHint.Text = "OCR 识别失败，无逐行结果";
+            _lineHint.Text = Loc.T("OCR 识别失败，无逐行结果");
             AppLog.Error("ocr panel unhandled failure", ex);
         }
     }
@@ -376,8 +377,8 @@ internal sealed class OcrResultWindow : Window
     private void PopulateLines(IReadOnlyList<OcrLineData> lines)
     {
         _lineListPanel.Children.Clear();
-        _lineSectionTitle.Text = $"逐行复制（{lines.Count} 行）";
-        _lineHint.Text = "点击每行右侧「复制」复制该行原始识别结果";
+        _lineSectionTitle.Text = Loc.F($"逐行复制（{lines.Count} 行）");
+        _lineHint.Text = Loc.T("点击每行右侧「复制」复制该行原始识别结果");
         for (int i = 0; i < lines.Count; i++)
         {
             string lineText = lines[i].Text;
@@ -420,15 +421,15 @@ internal sealed class OcrResultWindow : Window
                 VerticalAlignment = VerticalAlignment.Center,
                 LineHeight = 18,
             };
-            AutomationProperties.SetName(textBlock, $"OCR 行 {lineIndex + 1} 文本");
+            AutomationProperties.SetName(textBlock, Loc.F($"OCR 行 {lineIndex + 1} 文本"));
             Grid.SetColumn(textBlock, 1);
             grid.Children.Add(textBlock);
 
-            Button copyLineButton = AppTheme.CreateButton("复制", AppButtonKind.Secondary, 58, 28);
+            Button copyLineButton = AppTheme.CreateButton(Loc.T("复制"), AppButtonKind.Secondary, 58, 28);
             copyLineButton.Padding = new Thickness(6, 0, 6, 0);
             copyLineButton.FontSize = 12;
             copyLineButton.VerticalAlignment = VerticalAlignment.Center;
-            AutomationProperties.SetName(copyLineButton, $"复制第 {lineIndex + 1} 行");
+            AutomationProperties.SetName(copyLineButton, Loc.F($"复制第 {lineIndex + 1} 行"));
             copyLineButton.Click += (_, _) => CopyLine(lineIndex, lineText, copyLineButton);
             Grid.SetColumn(copyLineButton, 2);
             grid.Children.Add(copyLineButton);
@@ -470,14 +471,14 @@ internal sealed class OcrResultWindow : Window
         {
             ClipboardWriter.CopyText(lineText);
             ApplyStatusVisual(AppTheme.SuccessBrush, error: false);
-            _statusText.Text = $"已复制第 {index + 1} 行（{lineText.Length} 个字符）到剪贴板。";
+            _statusText.Text = Loc.F($"已复制第 {index + 1} 行（{lineText.Length} 个字符）到剪贴板。");
             AppLog.Info($"ocr action=copy-line index={index + 1} chars={lineText.Length}");
             FlashButton(button);
         }
         catch (Exception ex)
         {
             ApplyStatusVisual(AppTheme.DangerBrush, error: true);
-            _statusText.Text = "复制失败：" + ex.Message;
+            _statusText.Text = Loc.T("复制失败：") + ex.Message;
             AppLog.Error("ocr copy-line failed", ex);
         }
     }
@@ -489,14 +490,14 @@ internal sealed class OcrResultWindow : Window
             return;
         }
 
-        button.Content = "已复制";
+        button.Content = Loc.T("已复制");
         var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(1100) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
             if (!_closed)
             {
-                button.Content = "复制";
+                button.Content = Loc.T("复制");
             }
         };
         timer.Start();
@@ -519,14 +520,14 @@ internal sealed class OcrResultWindow : Window
         {
             ClipboardWriter.CopyText(text);
             ApplyStatusVisual(AppTheme.SuccessBrush, error: false);
-            _statusText.Text = $"已复制全部文字（{text.Length} 个字符）到剪贴板。";
+            _statusText.Text = Loc.F($"已复制全部文字（{text.Length} 个字符）到剪贴板。");
             bool edited = !string.Equals(text, _recognizedText, StringComparison.Ordinal);
             AppLog.Info($"ocr action=copy-all chars={text.Length} lines={text.Split('\n').Length} edited={edited}");
         }
         catch (Exception ex)
         {
             ApplyStatusVisual(AppTheme.DangerBrush, error: true);
-            _statusText.Text = "复制失败：" + ex.Message;
+            _statusText.Text = Loc.T("复制失败：") + ex.Message;
             AppLog.Error("ocr copy-all failed", ex);
         }
     }

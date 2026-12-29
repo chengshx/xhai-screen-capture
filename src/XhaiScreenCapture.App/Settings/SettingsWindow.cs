@@ -29,7 +29,7 @@ namespace XhaiScreenCapture.App.Settings;
 /// <summary>保存设置回调结果：成功时 DialogResult=true 并关闭窗口；失败时窗口保持打开并显示 Message。</summary>
 internal sealed record SettingsApplyResult(bool Success, string Message, string? Warning = null)
 {
-    public static SettingsApplyResult Ok(string message = "设置已保存", string? warning = null) => new(true, message, warning);
+    public static SettingsApplyResult Ok(string? message = null, string? warning = null) => new(true, message ?? Loc.T("设置已保存"), warning);
 
     public static SettingsApplyResult Fail(string message) => new(false, message);
 }
@@ -64,36 +64,36 @@ internal sealed class SettingsWindow : Window
         About,
     }
 
-    private static readonly (string NavName, string Title, string Subtitle, string IconPath)[] PageMeta =
+    private static (string NavName, string Title, string Subtitle, string IconPath)[] PageMeta => new[]
     {
         (
-            "设置分类 截图与热键",
-            "截图与热键",
-            "点击“保存”后立即生效并写入 settings.json；点击“取消”或关闭窗口不修改任何设置。",
+            Loc.T("设置分类 截图与热键"),
+            Loc.T("截图与热键"),
+            Loc.T("点击“保存”后立即生效并写入 settings.json；点击“取消”或关闭窗口不修改任何设置。"),
             "M1.5 4.2 A1.5 1.5 0 0 1 3 2.7 H13 A1.5 1.5 0 0 1 14.5 4.2 V11.8 A1.5 1.5 0 0 1 13 13.3 H3 A1.5 1.5 0 0 1 1.5 11.8 Z M3.8 6 H4 M6 6 H6.2 M8.2 6 H8.4 M10.4 6 H10.6 M12.6 6 H12.8 M4.5 9.4 H11.5"
         ),
         (
-            "设置分类 保存",
-            "保存",
-            "保存目录、保存格式与图片质量、文件名模板；保存后立即用于截图 / 长截图 / 贴图另存为、自动保存与快捷动作。",
+            Loc.T("设置分类 保存"),
+            Loc.T("保存"),
+            Loc.T("保存目录、保存格式与图片质量、文件名模板；保存后立即用于截图 / 长截图 / 贴图另存为、自动保存与快捷动作。"),
             "M1.8 4.5 A1 1 0 0 1 2.8 3.5 H5.8 L7.2 5 H13.2 A1 1 0 0 1 14.2 6 V11.8 A1 1 0 0 1 13.2 12.8 H2.8 A1 1 0 0 1 1.8 11.8 Z"
         ),
         (
-            "设置分类 功能开关",
-            "功能开关",
-            "常用开关与吸附参数；点击“保存”后立即生效。",
+            Loc.T("设置分类 功能开关"),
+            Loc.T("功能开关"),
+            Loc.T("常用开关与吸附参数；点击“保存”后立即生效。"),
             "M1.8 5 H8.5 M11.6 5 H14.2 M1.8 11 H4.3 M7.4 11 H14.2 M10 1.8 A1.8 1.8 0 1 1 9.99 1.8 Z M5.8 7.8 A1.8 1.8 0 1 1 5.79 7.8 Z"
         ),
         (
-            "设置分类 界面与外观",
-            "界面与外观",
-            "界面字体应用于设置页、OCR 结果面板、长截图 HUD、工具栏文字/提示与消息框；托盘原生菜单跟随系统字体。",
+            Loc.T("设置分类 界面与外观"),
+            Loc.T("界面与外观"),
+            Loc.T("界面字体应用于设置页、OCR 结果面板、长截图 HUD、工具栏文字/提示与消息框；托盘原生菜单跟随系统字体。"),
             "M3 13 L7.4 3 H8.8 L13.2 13 M4.8 9.8 H11.3"
         ),
         (
-            "设置分类 关于",
-            "关于",
-            "版本、作者与完整功能一览。",
+            Loc.T("设置分类 关于"),
+            Loc.T("关于"),
+            Loc.T("版本、作者与完整功能一览。"),
             "M8 1.5 A6.5 6.5 0 1 1 7.99 1.5 Z M8 7.2 V11.6 M8 4.8 V5.1"
         ),
     };
@@ -263,6 +263,8 @@ internal sealed class SettingsWindow : Window
     // 界面与外观页
     private AppThemeMode _themeMode = AppThemeMode.Light;
     private readonly Dictionary<AppThemeMode, Button> _themeButtons = new();
+    private UiLanguage _uiLanguage = UiLanguage.ZhCn;
+    private readonly Dictionary<UiLanguage, Button> _uiLanguageButtons = new();
     private CheckBox _toolbarLabelsBox = null!;
     private TextBox _fontBox = null!;
     private Button _fontDropButton = null!;
@@ -333,9 +335,10 @@ internal sealed class SettingsWindow : Window
         _customCommandTrigger = Enum.IsDefined(current.CustomCommandTrigger) ? current.CustomCommandTrigger : CustomCommandTrigger.AfterSave;
         _imageHostTrigger = Enum.IsDefined(current.ImageHostTrigger) ? current.ImageHostTrigger : ImageHostTrigger.Never;
         _themeMode = Enum.IsDefined(current.ThemeMode) ? (AppThemeMode)current.ThemeMode : AppThemeMode.Light;
+        _uiLanguage = Enum.IsDefined(current.UiLanguage) ? current.UiLanguage : UiLanguage.ZhCn;
         _installedFonts = UiFontCatalog.Installed;
 
-        Title = AppBrand.WindowTitle("设置");
+        Title = AppBrand.WindowTitle(Loc.T("设置"));
         Width = WindowWidthDip;
         Height = WindowHeightDip;
         SizeToContent = SizeToContent.Manual;
@@ -380,14 +383,14 @@ internal sealed class SettingsWindow : Window
         _hotkeyBox.FontSize = 14;
         _hotkeyBox.Padding = new Thickness(10, 0, 10, 0);
         _hotkeyBox.Text = current.Hotkey;
-        AutomationProperties.SetName(_hotkeyBox, "热键输入框");
+        AutomationProperties.SetName(_hotkeyBox, Loc.T("热键输入框"));
         _hotkeyHost.Children.Add(_hotkeyBox);
         _hotkeyBox.GotKeyboardFocus += (_, _) => UpdateHotkeyInputVisibility();
         _hotkeyBox.LostKeyboardFocus += (_, _) => UpdateHotkeyInputVisibility();
 
-        _recordButton = AppTheme.CreateButton("录制热键", AppButtonKind.Primary, 96, 38);
-        AutomationProperties.SetName(_recordButton, "录制热键");
-        AppTheme.SetToolTip(_recordButton, "录制新的全局热键组合");
+        _recordButton = AppTheme.CreateButton(Loc.T("录制热键"), AppButtonKind.Primary, Loc.IsEnglish ? 116 : 96, 38);
+        AutomationProperties.SetName(_recordButton, Loc.T("录制热键"));
+        AppTheme.SetToolTip(_recordButton, Loc.T("录制新的全局热键组合"));
         _recordButton.Click += (_, _) =>
         {
             if (_recording && !_recordingFullscreen && !_recordingFixedRegion && FindRecordingQuickRow() is null)
@@ -466,14 +469,14 @@ internal sealed class SettingsWindow : Window
         _fullscreenHotkeyBox.FontSize = 14;
         _fullscreenHotkeyBox.Padding = new Thickness(10, 0, 10, 0);
         _fullscreenHotkeyBox.Text = current.FullscreenHotkey;
-        AutomationProperties.SetName(_fullscreenHotkeyBox, "全屏热键输入框");
+        AutomationProperties.SetName(_fullscreenHotkeyBox, Loc.T("全屏热键输入框"));
         _fullscreenHotkeyHost.Children.Add(_fullscreenHotkeyBox);
         _fullscreenHotkeyBox.GotKeyboardFocus += (_, _) => UpdateFullscreenHotkeyInputVisibility();
         _fullscreenHotkeyBox.LostKeyboardFocus += (_, _) => UpdateFullscreenHotkeyInputVisibility();
 
-        _fullscreenRecordButton = AppTheme.CreateButton("录制全屏热键", AppButtonKind.Primary, 118, 38);
-        AutomationProperties.SetName(_fullscreenRecordButton, "录制全屏热键");
-        AppTheme.SetToolTip(_fullscreenRecordButton, "录制新的全屏截图全局热键组合");
+        _fullscreenRecordButton = AppTheme.CreateButton(Loc.T("录制全屏热键"), AppButtonKind.Primary, Loc.IsEnglish ? 166 : 118, 38);
+        AutomationProperties.SetName(_fullscreenRecordButton, Loc.T("录制全屏热键"));
+        AppTheme.SetToolTip(_fullscreenRecordButton, Loc.T("录制新的全屏截图全局热键组合"));
         _fullscreenRecordButton.Click += (_, _) =>
         {
             if (_recording && _recordingFullscreen)
@@ -491,9 +494,9 @@ internal sealed class SettingsWindow : Window
             }
         };
 
-        _fullscreenClearButton = AppTheme.CreateButton("清空", AppButtonKind.Ghost, 64, 38);
-        AutomationProperties.SetName(_fullscreenClearButton, "清空全屏热键");
-        AppTheme.SetToolTip(_fullscreenClearButton, "留空以禁用全屏截图热键");
+        _fullscreenClearButton = AppTheme.CreateButton(Loc.T("清空"), AppButtonKind.Ghost, 64, 38);
+        AutomationProperties.SetName(_fullscreenClearButton, Loc.T("清空全屏热键"));
+        AppTheme.SetToolTip(_fullscreenClearButton, Loc.T("留空以禁用全屏截图热键"));
         _fullscreenClearButton.Click += (_, _) =>
         {
             if (_recording)
@@ -540,9 +543,9 @@ internal sealed class SettingsWindow : Window
         // v0.14 延时截图选项（无延时 / 3 秒 / 5 秒 / 10 秒）
         foreach (int seconds in AppSettings.CaptureDelayOptions)
         {
-            string delayLabel = seconds == 0 ? "无延时" : $"{seconds} 秒";
+            string delayLabel = seconds == 0 ? Loc.T("无延时") : Loc.F($"{seconds} 秒");
             Button delayButton = AppTheme.CreateButton(delayLabel, AppButtonKind.Secondary, 84, 34);
-            AutomationProperties.SetName(delayButton, $"延时截图 {delayLabel}");
+            AutomationProperties.SetName(delayButton, Loc.F($"延时截图 {delayLabel}"));
             int capturedSeconds = seconds;
             delayButton.Click += (_, _) => SelectDelaySeconds(capturedSeconds);
             _delayButtons[seconds] = delayButton;
@@ -560,10 +563,10 @@ internal sealed class SettingsWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
         };
-        AutomationProperties.SetName(_fixedRegionValueText, "固定区域当前值");
-        _pickFixedRegionButton = AppTheme.CreateButton("框选固定区域…", AppButtonKind.Secondary, 132, 34);
-        AutomationProperties.SetName(_pickFixedRegionButton, "框选固定区域");
-        AppTheme.SetToolTip(_pickFixedRegionButton, "打开覆盖层框选固定区域（仅矩形）；Enter 确认，Esc 取消");
+        AutomationProperties.SetName(_fixedRegionValueText, Loc.T("固定区域当前值"));
+        _pickFixedRegionButton = AppTheme.CreateButton(Loc.T("框选固定区域…"), AppButtonKind.Secondary, Loc.IsEnglish ? 164 : 132, 34);
+        AutomationProperties.SetName(_pickFixedRegionButton, Loc.T("框选固定区域"));
+        AppTheme.SetToolTip(_pickFixedRegionButton, Loc.T("打开覆盖层框选固定区域（仅矩形）；Enter 确认，Esc 取消"));
         _pickFixedRegionButton.Click += (_, _) =>
         {
             if (_recording)
@@ -588,9 +591,9 @@ internal sealed class SettingsWindow : Window
             Focus();
         };
 
-        _clearFixedRegionButton = AppTheme.CreateButton("清除固定区域", AppButtonKind.Ghost, 118, 34);
-        AutomationProperties.SetName(_clearFixedRegionButton, "清除固定区域");
-        AppTheme.SetToolTip(_clearFixedRegionButton, "清除已保存的固定区域（点击“保存”后生效）");
+        _clearFixedRegionButton = AppTheme.CreateButton(Loc.T("清除固定区域"), AppButtonKind.Ghost, Loc.IsEnglish ? 152 : 118, 34);
+        AutomationProperties.SetName(_clearFixedRegionButton, Loc.T("清除固定区域"));
+        AppTheme.SetToolTip(_clearFixedRegionButton, Loc.T("清除已保存的固定区域（点击“保存”后生效）"));
         _clearFixedRegionButton.Click += (_, _) =>
         {
             _fixedRegion = null;
@@ -626,15 +629,15 @@ internal sealed class SettingsWindow : Window
         _fixedRegionHotkeyBox.FontSize = 14;
         _fixedRegionHotkeyBox.Padding = new Thickness(10, 0, 10, 0);
         _fixedRegionHotkeyBox.Text = current.FixedRegionHotkey;
-        AutomationProperties.SetName(_fixedRegionHotkeyBox, "固定区域热键输入框");
+        AutomationProperties.SetName(_fixedRegionHotkeyBox, Loc.T("固定区域热键输入框"));
         _fixedRegionHotkeyHost.Children.Add(_fixedRegionHotkeyBox);
         _fixedRegionHotkeyBox.GotKeyboardFocus += (_, _) => UpdateFixedRegionHotkeyInputVisibility();
         _fixedRegionHotkeyBox.LostKeyboardFocus += (_, _) => UpdateFixedRegionHotkeyInputVisibility();
         _fixedRegionHotkeyBox.TextChanged += OnFixedRegionHotkeyTextChanged;
 
-        _fixedRegionRecordButton = AppTheme.CreateButton("录制固定区域热键", AppButtonKind.Primary, 142, 38);
-        AutomationProperties.SetName(_fixedRegionRecordButton, "录制固定区域热键");
-        AppTheme.SetToolTip(_fixedRegionRecordButton, "录制固定区域截图的全局热键组合");
+        _fixedRegionRecordButton = AppTheme.CreateButton(Loc.T("录制固定区域热键"), AppButtonKind.Primary, Loc.IsEnglish ? 200 : 142, 38);
+        AutomationProperties.SetName(_fixedRegionRecordButton, Loc.T("录制固定区域热键"));
+        AppTheme.SetToolTip(_fixedRegionRecordButton, Loc.T("录制固定区域截图的全局热键组合"));
         _fixedRegionRecordButton.Click += (_, _) =>
         {
             if (_recording && _recordingFixedRegion)
@@ -652,9 +655,9 @@ internal sealed class SettingsWindow : Window
             }
         };
 
-        _fixedRegionClearButton = AppTheme.CreateButton("清空", AppButtonKind.Ghost, 64, 38);
-        AutomationProperties.SetName(_fixedRegionClearButton, "清空固定区域热键");
-        AppTheme.SetToolTip(_fixedRegionClearButton, "留空以禁用固定区域截图热键");
+        _fixedRegionClearButton = AppTheme.CreateButton(Loc.T("清空"), AppButtonKind.Ghost, 64, 38);
+        AutomationProperties.SetName(_fixedRegionClearButton, Loc.T("清空固定区域热键"));
+        AppTheme.SetToolTip(_fixedRegionClearButton, Loc.T("留空以禁用固定区域截图热键"));
         _fixedRegionClearButton.Click += (_, _) =>
         {
             if (_recording)
@@ -700,16 +703,16 @@ internal sealed class SettingsWindow : Window
         UpdateFixedRegionValueText();
 
         // v0.18 三个快捷动作热键行（构造顺序与注册顺序一致）
-        InitializeQuickHotkeyRow(0, HotkeySlot.QuickSave, "截图并保存", "quick-save-hotkey", current.CaptureSaveHotkey, captureSaveHotkeyRegistered);
-        InitializeQuickHotkeyRow(1, HotkeySlot.QuickPin, "截图并贴图", "quick-pin-hotkey", current.CapturePinHotkey, capturePinHotkeyRegistered);
-        InitializeQuickHotkeyRow(2, HotkeySlot.QuickOcr, "截图并 OCR", "quick-ocr-hotkey", current.CaptureOcrHotkey, captureOcrHotkeyRegistered);
+        InitializeQuickHotkeyRow(0, HotkeySlot.QuickSave, Loc.T("截图并保存"), "quick-save-hotkey", current.CaptureSaveHotkey, captureSaveHotkeyRegistered);
+        InitializeQuickHotkeyRow(1, HotkeySlot.QuickPin, Loc.T("截图并贴图"), "quick-pin-hotkey", current.CapturePinHotkey, capturePinHotkeyRegistered);
+        InitializeQuickHotkeyRow(2, HotkeySlot.QuickOcr, Loc.T("截图并 OCR"), "quick-ocr-hotkey", current.CaptureOcrHotkey, captureOcrHotkeyRegistered);
 
         // v0.15 马赛克样式 / 强度分段按钮
         foreach (MosaicStyle style in MosaicModes.AllStyles)
         {
-            string label = style == MosaicStyle.GaussianBlur ? "高斯模糊" : "像素化";
-            Button styleButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, style == MosaicStyle.GaussianBlur ? 92 : 82, 34);
-            AutomationProperties.SetName(styleButton, $"马赛克样式 {label}");
+            string label = style == MosaicStyle.GaussianBlur ? Loc.T("高斯模糊") : Loc.T("像素化");
+            Button styleButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, Loc.IsEnglish ? (style == MosaicStyle.GaussianBlur ? 130 : 96) : (style == MosaicStyle.GaussianBlur ? 92 : 82), 34);
+            AutomationProperties.SetName(styleButton, Loc.F($"马赛克样式 {label}"));
             MosaicStyle capturedStyle = style;
             styleButton.Click += (_, _) => SelectMosaicStyle(capturedStyle);
             _mosaicStyleButtons[style] = styleButton;
@@ -719,12 +722,12 @@ internal sealed class SettingsWindow : Window
         {
             string label = size switch
             {
-                MosaicSize.Small => "小",
-                MosaicSize.Medium => "中",
-                _ => "大",
+                MosaicSize.Small => Loc.T("小"),
+                MosaicSize.Medium => Loc.T("中"),
+                _ => Loc.T("大"),
             };
-            Button sizeButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 64, 34);
-            AutomationProperties.SetName(sizeButton, $"马赛克强度 {label}");
+            Button sizeButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, Loc.IsEnglish ? 78 : 64, 34);
+            AutomationProperties.SetName(sizeButton, Loc.F($"马赛克强度 {label}"));
             MosaicSize capturedSize = size;
             sizeButton.Click += (_, _) => SelectMosaicSize(capturedSize);
             _mosaicSizeButtons[size] = sizeButton;
@@ -737,12 +740,12 @@ internal sealed class SettingsWindow : Window
         {
             string label = size switch
             {
-                TextSize.Small => "小",
-                TextSize.Medium => "中",
-                _ => "大",
+                TextSize.Small => Loc.T("小"),
+                TextSize.Medium => Loc.T("中"),
+                _ => Loc.T("大"),
             };
-            Button sizeButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 64, 34);
-            AutomationProperties.SetName(sizeButton, $"文字标注字号 {label}");
+            Button sizeButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, Loc.IsEnglish ? 78 : 64, 34);
+            AutomationProperties.SetName(sizeButton, Loc.F($"文字标注字号 {label}"));
             TextSize capturedSize = size;
             sizeButton.Click += (_, _) => SelectTextSize(capturedSize);
             _textSizeButtons[size] = sizeButton;
@@ -752,20 +755,20 @@ internal sealed class SettingsWindow : Window
         {
             string label = background switch
             {
-                TextBackground.None => "无",
-                TextBackground.White => "白底",
-                _ => "黑底",
+                TextBackground.None => Loc.T("无"),
+                TextBackground.White => Loc.T("白底"),
+                _ => Loc.T("黑底"),
             };
-            Button backgroundButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, background == TextBackground.None ? 64 : 74, 34);
-            AutomationProperties.SetName(backgroundButton, $"文字标注底色 {label}");
+            Button backgroundButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, Loc.IsEnglish ? 78 : (background == TextBackground.None ? 64 : 74), 34);
+            AutomationProperties.SetName(backgroundButton, Loc.F($"文字标注底色 {label}"));
             TextBackground capturedBackground = background;
             backgroundButton.Click += (_, _) => SelectTextBackground(capturedBackground);
             _textBackgroundButtons[background] = backgroundButton;
         }
 
         // v0.16 水印控件
-        _watermarkEnabledBox = CreateCheckBox("启用文字水印", current.WatermarkEnabled);
-        _watermarkTextBox = CreateTextBox("水印文字输入框");
+        _watermarkEnabledBox = CreateCheckBox(Loc.T("启用文字水印"), current.WatermarkEnabled);
+        _watermarkTextBox = CreateTextBox(Loc.T("水印文字输入框"));
         _watermarkTextBox.Height = 34;
         _watermarkTextBox.MaxLength = AppSettings.MaxWatermarkTextLength;
         _watermarkTextBox.Text = current.WatermarkText;
@@ -775,14 +778,14 @@ internal sealed class SettingsWindow : Window
         {
             string label = position switch
             {
-                WatermarkPosition.BottomRight => "右下",
-                WatermarkPosition.BottomLeft => "左下",
-                WatermarkPosition.TopRight => "右上",
-                WatermarkPosition.TopLeft => "左上",
-                _ => "平铺",
+                WatermarkPosition.BottomRight => Loc.T("右下"),
+                WatermarkPosition.BottomLeft => Loc.T("左下"),
+                WatermarkPosition.TopRight => Loc.T("右上"),
+                WatermarkPosition.TopLeft => Loc.T("左上"),
+                _ => Loc.T("平铺"),
             };
-            Button positionButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 64, 34);
-            AutomationProperties.SetName(positionButton, $"水印位置 {label}");
+            Button positionButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, Loc.IsEnglish ? 104 : 64, 34);
+            AutomationProperties.SetName(positionButton, Loc.F($"水印位置 {label}"));
             WatermarkPosition capturedPosition = position;
             positionButton.Click += (_, _) => SelectWatermarkPosition(capturedPosition);
             _watermarkPositionButtons[position] = positionButton;
@@ -792,12 +795,12 @@ internal sealed class SettingsWindow : Window
         {
             string label = opacity switch
             {
-                WatermarkOpacity.Light => "浅 25%",
-                WatermarkOpacity.Medium => "中 45%",
-                _ => "深 65%",
+                WatermarkOpacity.Light => Loc.T("浅 25%"),
+                WatermarkOpacity.Medium => Loc.T("中 45%"),
+                _ => Loc.T("深 65%"),
             };
-            Button opacityButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 78, 34);
-            AutomationProperties.SetName(opacityButton, $"水印透明度 {label}");
+            Button opacityButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, Loc.IsEnglish ? 104 : 78, 34);
+            AutomationProperties.SetName(opacityButton, Loc.F($"水印透明度 {label}"));
             WatermarkOpacity capturedOpacity = opacity;
             opacityButton.Click += (_, _) => SelectWatermarkOpacity(capturedOpacity);
             _watermarkOpacityButtons[opacity] = opacityButton;
@@ -807,12 +810,12 @@ internal sealed class SettingsWindow : Window
         {
             string label = language switch
             {
-                OcrLanguageMode.ChineseSimplified => "简体中文",
-                OcrLanguageMode.English => "英文",
-                _ => "自动（中文优先）",
+                OcrLanguageMode.ChineseSimplified => Loc.T("简体中文"),
+                OcrLanguageMode.English => Loc.T("英文"),
+                _ => Loc.T("自动（中文优先）"),
             };
-            Button languageButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, language == OcrLanguageMode.Auto ? 126 : 88, 34);
-            AutomationProperties.SetName(languageButton, $"OCR 识别语言 {label}");
+            Button languageButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, Loc.IsEnglish ? (language == OcrLanguageMode.Auto ? 148 : 92) : (language == OcrLanguageMode.Auto ? 126 : 88), 34);
+            AutomationProperties.SetName(languageButton, Loc.F($"OCR 识别语言 {label}"));
             OcrLanguageMode capturedLanguage = language;
             languageButton.Click += (_, _) => SelectOcrLanguage(capturedLanguage);
             _ocrLanguageButtons[language] = languageButton;
@@ -823,25 +826,25 @@ internal sealed class SettingsWindow : Window
         UpdateOcrLanguageButtonVisuals();
 
         // v0.19 自定义动作 / 图床上传控件
-        _customCommandEnabledBox = CreateCheckBox("启用自定义命令", current.CustomCommandEnabled);
-        _customCommandBox = CreateTextBox("自定义命令输入框");
+        _customCommandEnabledBox = CreateCheckBox(Loc.T("启用自定义命令"), current.CustomCommandEnabled);
+        _customCommandBox = CreateTextBox(Loc.T("自定义命令输入框"));
         _customCommandBox.Height = 36;
         _customCommandBox.MaxLength = CustomCommandRules.MaxCommandLength;
         _customCommandBox.Padding = new Thickness(10, 0, 10, 0);
         _customCommandBox.FontFamily = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI");
         _customCommandBox.FontSize = 12.5;
         _customCommandBox.Text = current.CustomCommand;
-        AppTheme.SetToolTip(_customCommandBox, "命令模板，例如 powershell -NoProfile -File D:\\scripts\\upload.ps1 \"{file}\"");
+        AppTheme.SetToolTip(_customCommandBox, Loc.T("命令模板，例如 powershell -NoProfile -File D:\\scripts\\upload.ps1 \"{file}\""));
 
-        _imageHostEnabledBox = CreateCheckBox("启用图床上传", current.ImageHostEnabled);
-        _imageHostUrlBox = CreateTextBox("图床上传地址输入框");
+        _imageHostEnabledBox = CreateCheckBox(Loc.T("启用图床上传"), current.ImageHostEnabled);
+        _imageHostUrlBox = CreateTextBox(Loc.T("图床上传地址输入框"));
         _imageHostUrlBox.Height = 36;
         _imageHostUrlBox.MaxLength = ImageHostRules.MaxUrlLength;
         _imageHostUrlBox.Padding = new Thickness(10, 0, 10, 0);
         _imageHostUrlBox.FontFamily = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI");
         _imageHostUrlBox.FontSize = 12.5;
         _imageHostUrlBox.Text = current.ImageHostUrl;
-        AppTheme.SetToolTip(_imageHostUrlBox, "仅支持 http/https 上传地址；不会写入日志");
+        AppTheme.SetToolTip(_imageHostUrlBox, Loc.T("仅支持 http/https 上传地址；不会写入日志"));
 
         _imageHostHeadersBox = new TextBox
         {
@@ -857,17 +860,17 @@ internal sealed class SettingsWindow : Window
             FontSize = 12.5,
         };
         AppTheme.StyleTextBox(_imageHostHeadersBox);
-        AutomationProperties.SetName(_imageHostHeadersBox, "图床请求头输入框");
+        AutomationProperties.SetName(_imageHostHeadersBox, Loc.T("图床请求头输入框"));
         _imageHostHeadersBox.Text = (current.ImageHostHeaders ?? string.Empty).Replace("\r\n", "\n");
-        AppTheme.SetToolTip(_imageHostHeadersBox, "每行 Name: Value，可空；例如 Authorization: Bearer xxx；不会写入日志");
+        AppTheme.SetToolTip(_imageHostHeadersBox, Loc.T("每行 Name: Value，可空；例如 Authorization: Bearer xxx；不会写入日志"));
 
-        _imageHostFieldBox = CreateTextBox("图床文件字段名输入框");
+        _imageHostFieldBox = CreateTextBox(Loc.T("图床文件字段名输入框"));
         _imageHostFieldBox.Height = 34;
         _imageHostFieldBox.MaxLength = ImageHostRules.MaxFieldNameLength;
         _imageHostFieldBox.Padding = new Thickness(10, 0, 10, 0);
         _imageHostFieldBox.Text = string.IsNullOrWhiteSpace(current.ImageHostField) ? ImageHostRules.DefaultFieldName : current.ImageHostField;
 
-        _imageHostLinkPathBox = CreateTextBox("图床响应链接字段输入框");
+        _imageHostLinkPathBox = CreateTextBox(Loc.T("图床响应链接字段输入框"));
         _imageHostLinkPathBox.Height = 34;
         _imageHostLinkPathBox.MaxLength = ImageHostRules.MaxLinkPathLength;
         _imageHostLinkPathBox.Padding = new Thickness(10, 0, 10, 0);
@@ -877,8 +880,8 @@ internal sealed class SettingsWindow : Window
         foreach (CustomCommandTrigger trigger in Enum.GetValues<CustomCommandTrigger>())
         {
             string label = ActionTriggers.GetDisplayName(trigger);
-            Button triggerButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, trigger == CustomCommandTrigger.AfterSaveAndCopy ? 118 : 74, 34);
-            AutomationProperties.SetName(triggerButton, $"自定义命令触发时机 {label}");
+            Button triggerButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, Loc.IsEnglish ? (trigger == CustomCommandTrigger.AfterSaveAndCopy ? 152 : 100) : (trigger == CustomCommandTrigger.AfterSaveAndCopy ? 118 : 74), 34);
+            AutomationProperties.SetName(triggerButton, Loc.F($"自定义命令触发时机 {label}"));
             CustomCommandTrigger captured = trigger;
             triggerButton.Click += (_, _) => SelectCustomCommandTrigger(captured);
             _customCommandTriggerButtons[trigger] = triggerButton;
@@ -887,14 +890,16 @@ internal sealed class SettingsWindow : Window
         foreach (ImageHostTrigger trigger in Enum.GetValues<ImageHostTrigger>())
         {
             string label = ActionTriggers.GetDisplayName(trigger);
-            double width = trigger switch
-            {
-                ImageHostTrigger.Never => 74,
-                ImageHostTrigger.AfterSaveAndCopy => 118,
-                _ => 74,
-            };
+            double width = Loc.IsEnglish
+                ? (trigger == ImageHostTrigger.AfterSaveAndCopy ? 152 : 100)
+                : trigger switch
+                {
+                    ImageHostTrigger.Never => 74,
+                    ImageHostTrigger.AfterSaveAndCopy => 118,
+                    _ => 74,
+                };
             Button triggerButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, width, 34);
-            AutomationProperties.SetName(triggerButton, $"图床上传时机 {label}");
+            AutomationProperties.SetName(triggerButton, Loc.F($"图床上传时机 {label}"));
             ImageHostTrigger captured = trigger;
             triggerButton.Click += (_, _) => SelectImageHostTrigger(captured);
             _imageHostTriggerButtons[trigger] = triggerButton;
@@ -908,12 +913,12 @@ internal sealed class SettingsWindow : Window
         {
             string label = SaveFormats.GetDisplayName(format);
             Button formatButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 78, 34);
-            AutomationProperties.SetName(formatButton, $"保存格式 {label}");
+            AutomationProperties.SetName(formatButton, Loc.F($"保存格式 {label}"));
             AppTheme.SetToolTip(formatButton, format switch
             {
-                SaveFormat.Png => "PNG：无损，保留透明通道（默认）",
-                SaveFormat.Jpg => "JPG：有损压缩，透明像素合成到白底，按图片质量档位 65/80/92 编码",
-                _ => "WebP：有损压缩，保留透明通道，按图片质量档位 65/80/92 编码",
+                SaveFormat.Png => Loc.T("PNG：无损，保留透明通道（默认）"),
+                SaveFormat.Jpg => Loc.T("JPG：有损压缩，透明像素合成到白底，按图片质量档位 65/80/92 编码"),
+                _ => Loc.T("WebP：有损压缩，保留透明通道，按图片质量档位 65/80/92 编码"),
             });
             SaveFormat capturedFormat = format;
             formatButton.Click += (_, _) => SelectSaveFormat(capturedFormat);
@@ -923,9 +928,9 @@ internal sealed class SettingsWindow : Window
         foreach (ImageQuality quality in ImageQualities.All)
         {
             string label = ImageQualities.GetDisplayName(quality);
-            Button qualityButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 64, 34);
-            AutomationProperties.SetName(qualityButton, $"图片质量 {label}");
-            AppTheme.SetToolTip(qualityButton, $"质量档位 {ImageQualities.GetLevel(quality)}（仅 JPG / WebP 生效）");
+            Button qualityButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, Loc.IsEnglish ? 78 : 64, 34);
+            AutomationProperties.SetName(qualityButton, Loc.F($"图片质量 {label}"));
+            AppTheme.SetToolTip(qualityButton, Loc.F($"质量档位 {ImageQualities.GetLevel(quality)}（仅 JPG / WebP 生效）"));
             ImageQuality capturedQuality = quality;
             qualityButton.Click += (_, _) => SelectImageQuality(capturedQuality);
             _imageQualityButtons[quality] = qualityButton;
@@ -944,7 +949,7 @@ internal sealed class SettingsWindow : Window
         UpdateSaveFormatHints();
 
         // ---- 保存页控件 ----
-        _saveDirBox = CreateTextBox("保存目录输入框");
+        _saveDirBox = CreateTextBox(Loc.T("保存目录输入框"));
         _saveDirBox.Height = 36;
         _saveDirBox.MaxLength = 512;
         _saveDirBox.Padding = new Thickness(32, 0, 11, 0);
@@ -958,15 +963,15 @@ internal sealed class SettingsWindow : Window
         UpdateSaveDirectoryInfo();
 
         // v0.8 截图文件命名格式
-        _fileNameTemplateBox = CreateTextBox("截图文件命名格式输入框");
+        _fileNameTemplateBox = CreateTextBox(Loc.T("截图文件命名格式输入框"));
         _fileNameTemplateBox.Height = 36;
         _fileNameTemplateBox.MaxLength = 256;
         _fileNameTemplateBox.Text = current.FileNameTemplate;
-        AutomationProperties.SetName(_fileNameTemplateBox, "截图文件命名格式输入框");
-        _fileNameTemplateResetButton = AppTheme.CreateButton("恢复默认", AppButtonKind.Ghost, 88, 36);
+        AutomationProperties.SetName(_fileNameTemplateBox, Loc.T("截图文件命名格式输入框"));
+        _fileNameTemplateResetButton = AppTheme.CreateButton(Loc.T("恢复默认"), AppButtonKind.Ghost, Loc.IsEnglish ? 124 : 88, 36);
         _fileNameTemplateResetButton.Padding = new Thickness(8, 0, 8, 0);
-        AutomationProperties.SetName(_fileNameTemplateResetButton, "恢复默认文件名格式");
-        AppTheme.SetToolTip(_fileNameTemplateResetButton, $"恢复默认文件名模板：{AppSettings.DefaultFileNameTemplate}");
+        AutomationProperties.SetName(_fileNameTemplateResetButton, Loc.T("恢复默认文件名格式"));
+        AppTheme.SetToolTip(_fileNameTemplateResetButton, Loc.F($"恢复默认文件名模板：{AppSettings.DefaultFileNameTemplate}"));
         _fileNameTemplateResetButton.Click += (_, _) =>
         {
             _fileNameTemplateBox.Text = AppSettings.DefaultFileNameTemplate;
@@ -991,16 +996,16 @@ internal sealed class SettingsWindow : Window
         }
 
         // ---- 功能开关页控件 ----
-        _autostartBox = CreateCheckBox("开机自启", autostartEnabledActual);
-        _magnifierBox = CreateCheckBox("启用放大镜", current.Magnifier);
-        _snapBox = CreateCheckBox("启用边缘吸附", current.Snap);
-        _includeCursorBox = CreateCheckBox("截图时包含鼠标指针", current.IncludeCursor);
-        _hidePinsBox = CreateCheckBox("截图时隐藏贴图", current.HidePinsOnCapture);
-        _historyEnabledBox = CreateCheckBox("记录截图历史", current.HistoryEnabled);
-        _copyOnSaveBox = CreateCheckBox("保存时同时复制到剪贴板", current.CopyOnSave);
-        _autoSaveOnCopyBox = CreateCheckBox("复制时自动保存到保存目录", current.AutoSaveOnCopy);
-        _restorePinsOnStartupBox = CreateCheckBox("启动时恢复上次的贴图", current.RestorePinsOnStartup);
-        _thresholdBox = CreateTextBox("吸附阈值");
+        _autostartBox = CreateCheckBox(Loc.T("开机自启"), autostartEnabledActual);
+        _magnifierBox = CreateCheckBox(Loc.T("启用放大镜"), current.Magnifier);
+        _snapBox = CreateCheckBox(Loc.T("启用边缘吸附"), current.Snap);
+        _includeCursorBox = CreateCheckBox(Loc.T("截图时包含鼠标指针"), current.IncludeCursor);
+        _hidePinsBox = CreateCheckBox(Loc.T("截图时隐藏贴图"), current.HidePinsOnCapture);
+        _historyEnabledBox = CreateCheckBox(Loc.T("记录截图历史"), current.HistoryEnabled);
+        _copyOnSaveBox = CreateCheckBox(Loc.T("保存时同时复制到剪贴板"), current.CopyOnSave);
+        _autoSaveOnCopyBox = CreateCheckBox(Loc.T("复制时自动保存到保存目录"), current.AutoSaveOnCopy);
+        _restorePinsOnStartupBox = CreateCheckBox(Loc.T("启动时恢复上次的贴图"), current.RestorePinsOnStartup);
+        _thresholdBox = CreateTextBox(Loc.T("吸附阈值"));
         _thresholdBox.Width = 42;
         _thresholdBox.Height = 30;
         _thresholdBox.MaxLength = 3;
@@ -1013,8 +1018,8 @@ internal sealed class SettingsWindow : Window
         _thresholdBox.Padding = new Thickness(0);
         _thresholdBox.Text = current.SnapThresholdPx.ToString(CultureInfo.InvariantCulture);
 
-        _thresholdMinusButton = CreateStepperButton("−", "减少吸附阈值", () => AdjustThreshold(-1));
-        _thresholdPlusButton = CreateStepperButton("+", "增加吸附阈值", () => AdjustThreshold(1));
+        _thresholdMinusButton = CreateStepperButton("−", Loc.T("减少吸附阈值"), () => AdjustThreshold(-1));
+        _thresholdPlusButton = CreateStepperButton("+", Loc.T("增加吸附阈值"), () => AdjustThreshold(1));
         _snapBox.Checked += (_, _) => UpdateThresholdEnabled();
         _snapBox.Unchecked += (_, _) => UpdateThresholdEnabled();
         UpdateThresholdEnabled();
@@ -1025,12 +1030,12 @@ internal sealed class SettingsWindow : Window
             string label = AppThemeModes.GetDisplayName(mode);
             double width = mode == AppThemeMode.System ? 104 : 74;
             Button themeButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, width, 34);
-            AutomationProperties.SetName(themeButton, $"外观主题 {label}");
+            AutomationProperties.SetName(themeButton, Loc.F($"外观主题 {label}"));
             AppTheme.SetToolTip(themeButton, mode switch
             {
-                AppThemeMode.Light => "浅色：默认风格 A",
-                AppThemeMode.Dark => "深色：深色配色（保留蓝青强调色）",
-                _ => "跟随系统：读取 Windows 应用深浅色设置并随系统变化自动切换",
+                AppThemeMode.Light => Loc.T("浅色：默认风格 A"),
+                AppThemeMode.Dark => Loc.T("深色：深色配色（保留蓝青强调色）"),
+                _ => Loc.T("跟随系统：读取 Windows 应用深浅色设置并随系统变化自动切换"),
             });
             AppThemeMode capturedMode = mode;
             themeButton.Click += (_, _) => SelectThemeMode(capturedMode);
@@ -1038,7 +1043,21 @@ internal sealed class SettingsWindow : Window
         }
 
         UpdateThemeButtonVisuals();
-        _toolbarLabelsBox = CreateCheckBox("工具栏显示文字标签", current.ToolbarLabels);
+        foreach (UiLanguage language in UiLanguages.All)
+        {
+            string label = UiLanguages.GetNativeDisplayName(language);
+            Button languageButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 92, 34);
+            AutomationProperties.SetName(languageButton, Loc.P($"界面语言 {label}", $"Language {label}"));
+            AppTheme.SetToolTip(languageButton, language == UiLanguage.ZhCn
+                ? Loc.P("简体中文界面（默认）", "Simplified Chinese interface (default)")
+                : Loc.P("English 界面", "English interface"));
+            UiLanguage capturedLanguage = language;
+            languageButton.Click += (_, _) => SelectUiLanguage(capturedLanguage);
+            _uiLanguageButtons[language] = languageButton;
+        }
+
+        UpdateUiLanguageButtonVisuals();
+        _toolbarLabelsBox = CreateCheckBox(Loc.T("工具栏显示文字标签"), current.ToolbarLabels);
 
         _fontBox = new TextBox
         {
@@ -1056,8 +1075,8 @@ internal sealed class SettingsWindow : Window
         _fontBox.Padding = new Thickness(0);
         _fontBox.FontSize = 13;
         _fontBox.Text = current.UiFont;
-        AutomationProperties.SetName(_fontBox, "界面字体选择框");
-        AppTheme.SetToolTip(_fontBox, "输入字体名称筛选，或点击右侧按钮选择本机已安装字体");
+        AutomationProperties.SetName(_fontBox, Loc.T("界面字体选择框"));
+        AppTheme.SetToolTip(_fontBox, Loc.T("输入字体名称筛选，或点击右侧按钮选择本机已安装字体"));
 
         _fontDropButton = new Button
         {
@@ -1071,8 +1090,8 @@ internal sealed class SettingsWindow : Window
             Template = BuildFlatIconButtonTemplate(),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        AutomationProperties.SetName(_fontDropButton, "展开字体列表");
-        AppTheme.SetToolTip(_fontDropButton, "显示本机已安装字体列表");
+        AutomationProperties.SetName(_fontDropButton, Loc.T("展开字体列表"));
+        AppTheme.SetToolTip(_fontDropButton, Loc.T("显示本机已安装字体列表"));
         _fontDropButton.Click += (_, _) => ToggleFontPopup();
 
         _fontStatusPill = CreateStatusPill(out _fontStatusDot, out _fontHint);
@@ -1080,7 +1099,7 @@ internal sealed class SettingsWindow : Window
 
         _fontPreviewText = new TextBlock
         {
-            Text = "便捷截屏小工具 · 字体预览 Aa 0123 你好世界",
+            Text = Loc.T("便捷截屏小工具 · 字体预览 Aa 0123 你好世界"),
             FontSize = 18,
             FontWeight = FontWeights.SemiBold,
             Foreground = AppTheme.TextBrush,
@@ -1089,7 +1108,7 @@ internal sealed class SettingsWindow : Window
         };
         var fontPreviewHint = new TextBlock
         {
-            Text = "列表里每个字体都用自身字形显示预览，可输入名称筛选；默认等线，本机缺失时自动回退并提示。",
+            Text = Loc.T("列表里每个字体都用自身字形显示预览，可输入名称筛选；默认等线，本机缺失时自动回退并提示。"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 11,
             Foreground = AppTheme.MutedBrush,
@@ -1121,7 +1140,7 @@ internal sealed class SettingsWindow : Window
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(_fontList, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(_fontList, ScrollBarVisibility.Auto);
-        AutomationProperties.SetName(_fontList, "界面字体列表");
+        AutomationProperties.SetName(_fontList, Loc.T("界面字体列表"));
         _fontList.KeyDown += OnFontListKeyDown;
         AppTheme.ApplyThemedScrollBars(_fontList);
 
@@ -1158,19 +1177,19 @@ internal sealed class SettingsWindow : Window
             Margin = new Thickness(0, 0, 0, 6),
             Visibility = Visibility.Collapsed,
         };
-        AutomationProperties.SetName(_errorText, "设置错误信息");
+        AutomationProperties.SetName(_errorText, Loc.T("设置错误信息"));
 
-        _saveButton = AppTheme.CreateButton("保存", AppButtonKind.Primary, 88, 36);
+        _saveButton = AppTheme.CreateButton(Loc.T("保存"), AppButtonKind.Primary, 88, 36);
         _saveButton.IsDefault = true;
         _saveButton.Padding = new Thickness(20, 0, 20, 0);
-        AutomationProperties.SetName(_saveButton, "保存设置");
+        AutomationProperties.SetName(_saveButton, Loc.T("保存设置"));
         _saveButton.Click += (_, _) => OnSave();
 
-        _cancelButton = AppTheme.CreateButton("取消", AppButtonKind.Secondary, 80, 36);
+        _cancelButton = AppTheme.CreateButton(Loc.T("取消"), AppButtonKind.Secondary, 80, 36);
         _cancelButton.IsCancel = true;
         _cancelButton.Padding = new Thickness(20, 0, 20, 0);
         _cancelButton.Margin = new Thickness(0, 0, 9, 0);
-        AutomationProperties.SetName(_cancelButton, "取消设置");
+        AutomationProperties.SetName(_cancelButton, Loc.T("取消设置"));
         _cancelButton.Click += (_, _) => Close();
 
         _navButtons = new Button[PageMeta.Length];
@@ -1249,7 +1268,7 @@ internal sealed class SettingsWindow : Window
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         _layoutRoot = layout;
 
-        Grid titleBar = Win11Window.CreateTitleBar(this, Title, "关闭设置窗口");
+        Grid titleBar = Win11Window.CreateTitleBar(this, Title, Loc.T("关闭设置窗口"));
         Grid.SetRow(titleBar, 0);
         layout.Children.Add(titleBar);
 
@@ -1265,7 +1284,7 @@ internal sealed class SettingsWindow : Window
 
         var navCaption = new TextBlock
         {
-            Text = "首选项",
+            Text = Loc.T("首选项"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 10.5,
             FontWeight = FontWeights.Bold,
@@ -1294,7 +1313,7 @@ internal sealed class SettingsWindow : Window
             Margin = new Thickness(8, 8, 8, 2),
             Child = new TextBlock
             {
-                Text = $"v{version} · 作者 {AppBrand.Author}",
+                Text = Loc.F($"v{version} · 作者 {AppBrand.Author}"),
                 FontFamily = AppTheme.FontFamily,
                 FontSize = 11,
                 FontWeight = FontWeights.Bold,
@@ -1302,7 +1321,7 @@ internal sealed class SettingsWindow : Window
                 TextWrapping = TextWrapping.NoWrap,
             },
         };
-        AutomationProperties.SetName(versionPill, $"版本 {version} · 作者 {AppBrand.Author}");
+        AutomationProperties.SetName(versionPill, Loc.F($"版本 {version} · 作者 {AppBrand.Author}"));
         Grid.SetRow(versionPill, 2);
         navGrid.Children.Add(versionPill);
 
@@ -1359,7 +1378,7 @@ internal sealed class SettingsWindow : Window
         footerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var footerHint = new TextBlock
         {
-            Text = "修改后点「保存」统一生效；切换左侧栏目不会丢失未保存的修改",
+            Text = Loc.T("修改后点「保存」统一生效；切换左侧栏目不会丢失未保存的修改"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 11.5,
             Foreground = AppTheme.MutedBrush,
@@ -1424,7 +1443,7 @@ internal sealed class SettingsWindow : Window
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var cardTitle = CreateCardTitle("当前热键");
+        var cardTitle = CreateCardTitle(Loc.T("当前热键"));
         Grid.SetColumn(cardTitle, 0);
         header.Children.Add(cardTitle);
         Grid.SetColumn(_hotkeyStatusPill, 1);
@@ -1440,7 +1459,7 @@ internal sealed class SettingsWindow : Window
         stack.Children.Add(keyRow);
         stack.Children.Add(_hotkeyWarningBorder);
         stack.Children.Add(CreateHint(
-            "输入或录制新热键时立即检测占用；被占用或格式无效时红色提醒并禁止保存，原热键保持不变。保存时若注册失败也会回滚并提示。支持 Ctrl / Alt / Shift / Win 与主键组合，录制时按 Esc 取消。",
+            Loc.T("输入或录制新热键时立即检测占用；被占用或格式无效时红色提醒并禁止保存，原热键保持不变。保存时若注册失败也会回滚并提示。支持 Ctrl / Alt / Shift / Win 与主键组合，录制时按 Esc 取消。"),
             marginTop: 8));
 
         var card1 = AppTheme.CreateCard(stack, padding: 16, marginBottom: 11);
@@ -1449,7 +1468,7 @@ internal sealed class SettingsWindow : Window
         var fullscreenHeader = new Grid();
         fullscreenHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         fullscreenHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var fullscreenTitle = CreateCardTitle("全屏截图热键");
+        var fullscreenTitle = CreateCardTitle(Loc.T("全屏截图热键"));
         Grid.SetColumn(fullscreenTitle, 0);
         fullscreenHeader.Children.Add(fullscreenTitle);
         Grid.SetColumn(_fullscreenStatusPill, 1);
@@ -1467,17 +1486,17 @@ internal sealed class SettingsWindow : Window
         fullscreenStack.Children.Add(fullscreenKeyRow);
         fullscreenStack.Children.Add(_fullscreenWarningBorder);
         fullscreenStack.Children.Add(CreateHint(
-            "默认 Ctrl+Alt+A：按下后立即捕获光标所在显示器整屏并复制到剪贴板（不打开覆盖层）；留空表示禁用。输入或录制时实时检测占用与冲突，保存时若注册失败会回滚并提示。",
+            Loc.T("默认 Ctrl+Alt+A：按下后立即捕获光标所在显示器整屏并复制到剪贴板（不打开覆盖层）；留空表示禁用。输入或录制时实时检测占用与冲突，保存时若注册失败会回滚并提示。"),
             marginTop: 8));
         var fullscreenCard = AppTheme.CreateCard(fullscreenStack, padding: 12, marginBottom: 8);
-        AutomationProperties.SetName(fullscreenCard, "全屏截图热键卡片");
+        AutomationProperties.SetName(fullscreenCard, Loc.T("全屏截图热键卡片"));
 
         // v0.16 固定区域截图卡片（当前固定区域 + 框选/清除 + 固定区域热键）
         var fixedHeader = new Grid();
         fixedHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         fixedHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var fixedTitle = CreateCardTitle("固定区域截图");
-        AutomationProperties.SetName(fixedTitle, "设置项标题 固定区域截图");
+        var fixedTitle = CreateCardTitle(Loc.T("固定区域截图"));
+        AutomationProperties.SetName(fixedTitle, Loc.T("设置项标题 固定区域截图"));
         Grid.SetColumn(fixedTitle, 0);
         fixedHeader.Children.Add(fixedTitle);
         Grid.SetColumn(_fixedRegionStatusPill, 1);
@@ -1503,21 +1522,21 @@ internal sealed class SettingsWindow : Window
         fixedStack.Children.Add(fixedKeyRow);
         fixedStack.Children.Add(_fixedRegionWarningBorder);
         fixedStack.Children.Add(CreateHint(
-            "点击“框选固定区域…”打开覆盖层，拖拽或点击窗口选择（仅矩形），方向键微调，Enter 确认、Esc 取消；热键默认 Ctrl+Alt+F（可录制/修改/留空禁用）。按下热键直接捕获该区域并复制（含延时/指针/隐藏贴图/水印/历史/自动保存），不打开覆盖层。",
+            Loc.T("点击“框选固定区域…”打开覆盖层，拖拽或点击窗口选择（仅矩形），方向键微调，Enter 确认、Esc 取消；热键默认 Ctrl+Alt+F（可录制/修改/留空禁用）。按下热键直接捕获该区域并复制（含延时/指针/隐藏贴图/水印/历史/自动保存），不打开覆盖层。"),
             marginTop: 8));
         var fixedCard = AppTheme.CreateCard(fixedStack, padding: 12, marginBottom: 8);
-        AutomationProperties.SetName(fixedCard, "固定区域截图卡片");
+        AutomationProperties.SetName(fixedCard, Loc.T("固定区域截图卡片"));
 
         // v0.14 延时截图卡片（无延时 / 3 秒 / 5 秒 / 10 秒；与标题同行以便首屏直接可见）
         var delayHeader = new Grid();
         delayHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         delayHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var delayTitle = CreateCardTitle("延时截图");
-        AutomationProperties.SetName(delayTitle, "设置项标题 延时截图");
+        var delayTitle = CreateCardTitle(Loc.T("延时截图"));
+        AutomationProperties.SetName(delayTitle, Loc.T("设置项标题 延时截图"));
         Grid.SetColumn(delayTitle, 0);
         delayHeader.Children.Add(delayTitle);
         var delayRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(delayRow, "延时截图");
+        AutomationProperties.SetName(delayRow, Loc.T("延时截图"));
         foreach (Button delayButton in _delayButtons.Values)
         {
             delayButton.Margin = new Thickness(6, 0, 0, 0);
@@ -1529,37 +1548,37 @@ internal sealed class SettingsWindow : Window
         var delayStack = new StackPanel();
         delayStack.Children.Add(delayHeader);
         delayStack.Children.Add(CreateHint(
-            "触发截图或全屏截图热键前先显示顶部居中倒计时胶囊（不抢焦点、可继续操作目标界面），倒计时结束才冻结画面；期间按 Esc 或右键取消。",
+            Loc.T("触发截图或全屏截图热键前先显示顶部居中倒计时胶囊（不抢焦点、可继续操作目标界面），倒计时结束才冻结画面；期间按 Esc 或右键取消。"),
             marginTop: 6));
         var delayCard = AppTheme.CreateCard(delayStack, padding: 12, marginBottom: 8);
-        AutomationProperties.SetName(delayCard, "延时截图卡片");
+        AutomationProperties.SetName(delayCard, Loc.T("延时截图卡片"));
 
         // 快捷键速查卡片（含新增 G 多边形等最终快捷键）
         var quickStack = new StackPanel();
-        quickStack.Children.Add(CreateCardTitle("快捷键速查"));
+        quickStack.Children.Add(CreateCardTitle(Loc.T("快捷键速查")));
         var grid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var left = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         var right = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
-        left.Children.Add(CreateQuickRefRow(new[] { "Enter" }, "完成并复制到剪贴板"));
-        left.Children.Add(CreateQuickRefRow(new[] { "Ctrl", "Z" }, "撤销标注（Ctrl+Y 重做）"));
-        left.Children.Add(CreateQuickRefRow(new[] { "L" }, "长截图（滚动拼接）"));
-        left.Children.Add(CreateQuickRefRow(new[] { "O" }, "提取文字（OCR）"));
-        left.Children.Add(CreateQuickRefRow(new[] { "M" }, "自动打码敏感信息"));
-        left.Children.Add(CreateQuickRefRow(new[] { "G" }, "多边形截图"));
-        right.Children.Add(CreateQuickRefRow(new[] { "Ctrl", "S" }, "保存（当前格式）"));
-        right.Children.Add(CreateQuickRefRow(new[] { "C" }, "复制光标像素色值"));
-        right.Children.Add(CreateQuickRefRow(new[] { "P" }, "贴图置顶"));
-        right.Children.Add(CreateQuickRefRow(new[] { "Backspace" }, "多边形撤销上一顶点"));
-        right.Children.Add(CreateQuickRefRow(new[] { "Esc" }, "取消截图"));
+        left.Children.Add(CreateQuickRefRow(new[] { "Enter" }, Loc.T("完成并复制到剪贴板")));
+        left.Children.Add(CreateQuickRefRow(new[] { "Ctrl", "Z" }, Loc.T("撤销标注（Ctrl+Y 重做）")));
+        left.Children.Add(CreateQuickRefRow(new[] { "L" }, Loc.T("长截图（滚动拼接）")));
+        left.Children.Add(CreateQuickRefRow(new[] { "O" }, Loc.T("提取文字（OCR）")));
+        left.Children.Add(CreateQuickRefRow(new[] { "M" }, Loc.T("自动打码敏感信息")));
+        left.Children.Add(CreateQuickRefRow(new[] { "G" }, Loc.T("多边形截图")));
+        right.Children.Add(CreateQuickRefRow(new[] { "Ctrl", "S" }, Loc.T("保存（当前格式）")));
+        right.Children.Add(CreateQuickRefRow(new[] { "C" }, Loc.T("复制光标像素色值")));
+        right.Children.Add(CreateQuickRefRow(new[] { "P" }, Loc.T("贴图置顶")));
+        right.Children.Add(CreateQuickRefRow(new[] { "Backspace" }, Loc.T("多边形撤销上一顶点")));
+        right.Children.Add(CreateQuickRefRow(new[] { "Esc" }, Loc.T("取消截图")));
         Grid.SetColumn(left, 0);
         Grid.SetColumn(right, 1);
         grid.Children.Add(left);
         grid.Children.Add(right);
         quickStack.Children.Add(grid);
         var card2 = AppTheme.CreateCard(quickStack, padding: 16, marginBottom: 0);
-        AutomationProperties.SetName(card2, "快捷键速查");
+        AutomationProperties.SetName(card2, Loc.T("快捷键速查"));
 
         var page = new StackPanel();
         page.Children.Add(card1);
@@ -1576,8 +1595,8 @@ internal sealed class SettingsWindow : Window
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = CreateCardTitle("快捷动作热键");
-        AutomationProperties.SetName(title, "设置项标题 快捷动作热键");
+        var title = CreateCardTitle(Loc.T("快捷动作热键"));
+        AutomationProperties.SetName(title, Loc.T("设置项标题 快捷动作热键"));
         Grid.SetColumn(title, 0);
         header.Children.Add(title);
         var badge = new Border
@@ -1601,7 +1620,7 @@ internal sealed class SettingsWindow : Window
         var stack = new StackPanel();
         stack.Children.Add(header);
         stack.Children.Add(CreateHint(
-            "默认 Ctrl+Alt+S 截图并保存 / Ctrl+Alt+P 截图并贴图 / Ctrl+Alt+O 截图并 OCR；按下后立即捕获光标所在显示器整屏（遵循延时、包含指针、隐藏贴图），不打开覆盖层。截图并保存按当前保存格式/质量/保存目录/文件名模板直接保存并气泡提示路径；截图并贴图在原位置创建贴图；截图并 OCR 对截图运行 OCR 并打开结果面板。六个热键两两不得重复，留空禁用；录制时按 Esc 取消。",
+            Loc.T("默认 Ctrl+Alt+S 截图并保存 / Ctrl+Alt+P 截图并贴图 / Ctrl+Alt+O 截图并 OCR；按下后立即捕获光标所在显示器整屏（遵循延时、包含指针、隐藏贴图），不打开覆盖层。截图并保存按当前保存格式/质量/保存目录/文件名模板直接保存并气泡提示路径；截图并贴图在原位置创建贴图；截图并 OCR 对截图运行 OCR 并打开结果面板。六个热键两两不得重复，留空禁用；录制时按 Esc 取消。"),
             marginTop: 4,
             marginBottom: 0));
 
@@ -1609,7 +1628,7 @@ internal sealed class SettingsWindow : Window
         {
             QuickHotkeyRow row = _quickRows[i];
             var line = new Grid { Margin = new Thickness(0, 9, 0, 0) };
-            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Loc.IsEnglish ? 122 : 88) });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1647,12 +1666,12 @@ internal sealed class SettingsWindow : Window
             var rowStack = new StackPanel();
             rowStack.Children.Add(line);
             rowStack.Children.Add(row.WarningBorder);
-            AutomationProperties.SetName(rowStack, $"{row.CommandName}快捷动作热键行");
+            AutomationProperties.SetName(rowStack, Loc.F($"{row.CommandName}快捷动作热键行"));
             stack.Children.Add(rowStack);
         }
 
         var quickCard = AppTheme.CreateCard(stack, padding: 12, marginBottom: 8);
-        AutomationProperties.SetName(quickCard, "快捷动作热键卡片");
+        AutomationProperties.SetName(quickCard, Loc.T("快捷动作热键卡片"));
         return quickCard;
     }
 
@@ -1661,7 +1680,7 @@ internal sealed class SettingsWindow : Window
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = CreateCardTitle("保存目录");
+        var title = CreateCardTitle(Loc.T("保存目录"));
         Grid.SetColumn(title, 0);
         header.Children.Add(title);
         Grid.SetColumn(_saveDirStatusPill, 1);
@@ -1683,17 +1702,17 @@ internal sealed class SettingsWindow : Window
         Grid.SetColumn(inputHost, 0);
         dirRow.Children.Add(inputHost);
 
-        Button browse = AppTheme.CreateButton("更改…", AppButtonKind.Secondary, 78, 36);
+        Button browse = AppTheme.CreateButton(Loc.T("更改…"), AppButtonKind.Secondary, 78, 36);
         browse.Padding = new Thickness(8, 0, 8, 0);
         browse.Margin = new Thickness(0, 0, 6, 0);
-        AutomationProperties.SetName(browse, "更改保存目录");
+        AutomationProperties.SetName(browse, Loc.T("更改保存目录"));
         browse.Click += (_, _) => BrowseSaveDirectory();
         Grid.SetColumn(browse, 1);
         dirRow.Children.Add(browse);
 
-        Button reset = AppTheme.CreateButton("恢复默认", AppButtonKind.Ghost, 88, 36);
+        Button reset = AppTheme.CreateButton(Loc.T("恢复默认"), AppButtonKind.Ghost, Loc.IsEnglish ? 124 : 88, 36);
         reset.Padding = new Thickness(8, 0, 8, 0);
-        AutomationProperties.SetName(reset, "恢复默认目录");
+        AutomationProperties.SetName(reset, Loc.T("恢复默认目录"));
         reset.Click += (_, _) => _saveDirBox.Text = string.Empty;
         Grid.SetColumn(reset, 2);
         dirRow.Children.Add(reset);
@@ -1702,7 +1721,7 @@ internal sealed class SettingsWindow : Window
         stack.Children.Add(header);
         stack.Children.Add(dirRow);
         stack.Children.Add(_saveDirInfo);
-        stack.Children.Add(CreateHint("更改… 选择文件夹；恢复默认清空自定义目录。保存后立即用于后续截图、长截图与贴图另存为、自动保存及快捷动作。", marginTop: 8));
+        stack.Children.Add(CreateHint(Loc.T("更改… 选择文件夹；恢复默认清空自定义目录。保存后立即用于后续截图、长截图与贴图另存为、自动保存及快捷动作。"), marginTop: 8));
         var card1 = AppTheme.CreateCard(stack, padding: 16, marginBottom: 11);
 
         // v0.18 保存格式与图片质量卡片（PNG 默认无损 / JPG / WebP；质量低 65 / 中 80 / 高 92）
@@ -1710,8 +1729,8 @@ internal sealed class SettingsWindow : Window
         var formatHeader = new Grid();
         formatHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         formatHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var formatTitle = CreateCardTitle("保存格式与图片质量");
-        AutomationProperties.SetName(formatTitle, "设置项标题 保存格式与图片质量");
+        var formatTitle = CreateCardTitle(Loc.T("保存格式与图片质量"));
+        AutomationProperties.SetName(formatTitle, Loc.T("设置项标题 保存格式与图片质量"));
         Grid.SetColumn(formatTitle, 0);
         formatHeader.Children.Add(formatTitle);
         var formatBadge = new Border
@@ -1736,8 +1755,8 @@ internal sealed class SettingsWindow : Window
         var formatRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
         formatRow.Children.Add(new TextBlock
         {
-            Text = "保存格式",
-            Width = 68,
+            Text = Loc.T("保存格式"),
+            Width = Loc.IsEnglish ? 96 : 68,
             FontFamily = AppTheme.FontFamily,
             FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
@@ -1756,8 +1775,8 @@ internal sealed class SettingsWindow : Window
         var qualityRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
         qualityRow.Children.Add(new TextBlock
         {
-            Text = "图片质量",
-            Width = 68,
+            Text = Loc.T("图片质量"),
+            Width = Loc.IsEnglish ? 96 : 68,
             FontFamily = AppTheme.FontFamily,
             FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
@@ -1772,15 +1791,15 @@ internal sealed class SettingsWindow : Window
 
         formatStack.Children.Add(qualityRow);
         formatStack.Children.Add(_imageQualityHint);
-        formatStack.Children.Add(CreateHint("PNG 默认无损；JPG 含透明像素时合成到白色背景；WebP 保留透明通道。历史记录固定保存 PNG 副本，剪贴板始终复制位图/PNG，不受保存格式影响。", marginTop: 6, marginBottom: 0));
+        formatStack.Children.Add(CreateHint(Loc.T("PNG 默认无损；JPG 含透明像素时合成到白色背景；WebP 保留透明通道。历史记录固定保存 PNG 副本，剪贴板始终复制位图/PNG，不受保存格式影响。"), marginTop: 6, marginBottom: 0));
         var formatCard = AppTheme.CreateCard(formatStack, padding: 14, marginBottom: 11);
-        AutomationProperties.SetName(formatCard, "保存格式与图片质量卡片");
+        AutomationProperties.SetName(formatCard, Loc.T("保存格式与图片质量卡片"));
 
         // v0.8 截图文件命名格式卡片（实时预览截图/长截图/贴图三种默认文件名）
         var templateHeader = new Grid();
         templateHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         templateHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var templateTitle = CreateCardTitle("截图文件命名格式");
+        var templateTitle = CreateCardTitle(Loc.T("截图文件命名格式"));
         Grid.SetColumn(templateTitle, 0);
         templateHeader.Children.Add(templateTitle);
         Grid.SetColumn(_fileNameTemplateStatusPill, 1);
@@ -1807,14 +1826,14 @@ internal sealed class SettingsWindow : Window
         templateStack.Children.Add(templateHeader);
         templateStack.Children.Add(templateRow);
         templateStack.Children.Add(_fileNameTemplateHint);
-        templateStack.Children.Add(CreateHint("占位符：{type}（截图/长截图/贴图）、{yyyy} {MM} {dd} {HH} {mm} {ss}、{yyyyMMdd}、{HHmmss}、{seq}（流水号）、{w}/{h}（输出宽/高，物理像素；长截图=最终长图尺寸、贴图=贴图图像尺寸）、{window}/{app}（关联窗口标题/进程名；贴图与无关联窗口为空；非法字符/控制字符替换为 _、去首尾空白、截断 64 字符）。扩展名自动跟随保存格式（.png/.jpg/.webp，模板中写死的旧图片扩展名自动替换）。禁止 \\ / : * ? \" < > |、空/仅点号空格、超长（120）或未知占位符（保存时拒绝；旧配置非法回退默认）。", marginTop: 4, marginBottom: 0));
+        templateStack.Children.Add(CreateHint(Loc.T("占位符：{type}（截图/长截图/贴图）、{yyyy} {MM} {dd} {HH} {mm} {ss}、{yyyyMMdd}、{HHmmss}、{seq}（流水号）、{w}/{h}（输出宽/高，物理像素；长截图=最终长图尺寸、贴图=贴图图像尺寸）、{window}/{app}（关联窗口标题/进程名；贴图与无关联窗口为空；非法字符/控制字符替换为 _、去首尾空白、截断 64 字符）。扩展名自动跟随保存格式（.png/.jpg/.webp，模板中写死的旧图片扩展名自动替换）。禁止 \\ / : * ? \" < > |、空/仅点号空格、超长（120）或未知占位符（保存时拒绝；旧配置非法回退默认）。"), marginTop: 4, marginBottom: 0));
 
         var previewStack = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
-        string[] previewLabels = { "截图", "长截图", "贴图" };
+        string[] previewLabels = { Loc.T("截图"), Loc.T("长截图"), Loc.T("贴图") };
         for (int i = 0; i < previewLabels.Length; i++)
         {
             var previewRow = new Grid { Margin = new Thickness(0, 1, 0, 1) };
-            previewRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
+            previewRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Loc.IsEnglish ? 96 : 58) });
             previewRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var chip = new Border
             {
@@ -1841,7 +1860,7 @@ internal sealed class SettingsWindow : Window
 
         templateStack.Children.Add(new Border { Height = 1, Background = AppTheme.BorderBrush, Margin = new Thickness(0, 6, 0, 4) });
         templateStack.Children.Add(previewStack);
-        templateStack.Children.Add(CreateHint("上行为实时预览（示例尺寸：截图 1920×1080、长截图 1080×2400、贴图 800×600；截图/长截图示例窗口“示例窗口 / 示例应用”，贴图无关联窗口）；实际文件名取打开另存为/直接保存时的本地时间、真实尺寸、关联窗口与下一个流水号，取消对话框会留在覆盖层继续编辑。", marginTop: 4, marginBottom: 0));
+        templateStack.Children.Add(CreateHint(Loc.T("上行为实时预览（示例尺寸：截图 1920×1080、长截图 1080×2400、贴图 800×600；截图/长截图示例窗口“示例窗口 / 示例应用”，贴图无关联窗口）；实际文件名取打开另存为/直接保存时的本地时间、真实尺寸、关联窗口与下一个流水号，取消对话框会留在覆盖层继续编辑。"), marginTop: 4, marginBottom: 0));
         var card2 = AppTheme.CreateCard(templateStack, padding: 14, marginBottom: 0);
 
         var page = new StackPanel();
@@ -1854,14 +1873,14 @@ internal sealed class SettingsWindow : Window
     private UIElement BuildSwitchesPage()
     {
         var stack = new StackPanel { Margin = new Thickness(0, -2, 0, -2) };
-        AddSwitchRow(stack, "M8 2 V7.5 M4.6 4.2 A5.2 5.2 0 1 0 11.4 4.2", "开机自启", "静默常驻托盘",
-            "写入当前用户启动项（HKCU\\...\\Run\\XhaiScreenCapture），登录后带 --autostart 静默常驻托盘；关闭时仅删除本应用的值。", _autostartBox);
+        AddSwitchRow(stack, "M8 2 V7.5 M4.6 4.2 A5.2 5.2 0 1 0 11.4 4.2", Loc.T("开机自启"), Loc.T("静默常驻托盘"),
+            Loc.T("写入当前用户启动项（HKCU\\...\\Run\\XhaiScreenCapture），登录后带 --autostart 静默常驻托盘；关闭时仅删除本应用的值。"), _autostartBox);
         AddSeparator(stack);
-        AddSwitchRow(stack, "M7 2.6 A4.4 4.4 0 1 1 6.99 2.6 Z M10.4 10.4 L14 14", "显示放大镜", null,
-            "光标旁显示 15×15 像素放大镜；关闭后取色仍可按 C 使用。", _magnifierBox);
+        AddSwitchRow(stack, "M7 2.6 A4.4 4.4 0 1 1 6.99 2.6 Z M10.4 10.4 L14 14", Loc.T("显示放大镜"), null,
+            Loc.T("光标旁显示 15×15 像素放大镜；关闭后取色仍可按 C 使用。"), _magnifierBox);
         AddSeparator(stack);
-        AddSwitchRow(stack, "M6 2 H2 V6 M10 2 H14 V6 M14 10 V14 H10 M6 14 H2 V10 M5.6 5.6 H10.4 V10.4 H5.6 Z", "边缘与窗口吸附", null,
-            "拖拽或调整选区时自动吸附显示器边界与可见窗口边框；按住 Alt 临时禁用。", _snapBox);
+        AddSwitchRow(stack, "M6 2 H2 V6 M10 2 H14 V6 M14 10 V14 H10 M6 14 H2 V10 M5.6 5.6 H10.4 V10.4 H5.6 Z", Loc.T("边缘与窗口吸附"), null,
+            Loc.T("拖拽或调整选区时自动吸附显示器边界与可见窗口边框；按住 Alt 临时禁用。"), _snapBox);
         AddSeparator(stack);
 
         // 吸附阈值步进器行
@@ -1875,17 +1894,17 @@ internal sealed class SettingsWindow : Window
         var textStack = new StackPanel { Margin = new Thickness(12, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         var thresholdTitle = new TextBlock
         {
-            Text = "吸附阈值",
+            Text = Loc.T("吸附阈值"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 13,
             FontWeight = FontWeights.Bold,
             Foreground = AppTheme.TextBrush,
         };
-        AutomationProperties.SetName(thresholdTitle, "设置项标题 吸附阈值");
+        AutomationProperties.SetName(thresholdTitle, Loc.T("设置项标题 吸附阈值"));
         textStack.Children.Add(thresholdTitle);
         textStack.Children.Add(new TextBlock
         {
-            Text = "物理像素 · 1–32 · 默认 8；选区边/角距离目标不超过该值时吸附。",
+            Text = Loc.T("物理像素 · 1–32 · 默认 8；选区边/角距离目标不超过该值时吸附。"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -1921,23 +1940,23 @@ internal sealed class SettingsWindow : Window
         thresholdRow.Children.Add(stepper);
         stack.Children.Add(thresholdRow);
         AddSeparator(stack);
-        AddSwitchRow(stack, "M5 2.5 L13 9 L8.8 9.8 L7.2 14.5 Z", "截图时包含鼠标指针", null,
-            "开启后在冻结帧中绘制当前鼠标指针（形状/热点/DPI 正确）；复制、保存、长截图首帧与贴图均包含指针，失败时自动回退为不含指针。", _includeCursorBox);
+        AddSwitchRow(stack, "M5 2.5 L13 9 L8.8 9.8 L7.2 14.5 Z", Loc.T("截图时包含鼠标指针"), null,
+            Loc.T("开启后在冻结帧中绘制当前鼠标指针（形状/热点/DPI 正确）；复制、保存、长截图首帧与贴图均包含指针，失败时自动回退为不含指针。"), _includeCursorBox);
         AddSeparator(stack);
-        AddSwitchRow(stack, "M6 3.5 H12 M9 3.5 V7.8 M5.5 7.8 H12.5 L11 11 H7 Z M9 11 V15 M2.2 2.2 L14.2 14.2", "截图时隐藏贴图", null,
-            "开启后在冻结画面之前临时隐藏所有贴图窗口，覆盖层会话结束（复制/保存/取消/长截图完成）或全屏截图后自动恢复；贴图不会出现在截图中。", _hidePinsBox);
+        AddSwitchRow(stack, "M6 3.5 H12 M9 3.5 V7.8 M5.5 7.8 H12.5 L11 11 H7 Z M9 11 V15 M2.2 2.2 L14.2 14.2", Loc.T("截图时隐藏贴图"), null,
+            Loc.T("开启后在冻结画面之前临时隐藏所有贴图窗口，覆盖层会话结束（复制/保存/取消/长截图完成）或全屏截图后自动恢复；贴图不会出现在截图中。"), _hidePinsBox);
         AddSeparator(stack);
-        AddSwitchRow(stack, "M4 3 H12 V13 H4 Z M6 1.8 H10 V3 H6 Z M6 6 H10 M6 8.4 H10 M6 10.8 H8.6", "启动时恢复上次的贴图", "默认开启",
-            "退出时把仍存在的贴图（当前旋转/翻转后的图像 PNG + 位置/缩放/透明度）保存到 %LOCALAPPDATA%\\XhaiScreenCapture\\pins，下次启动自动恢复；索引损坏或缺图自动容错；已关闭的贴图不保存，关闭本开关退出时会清空持久化。", _restorePinsOnStartupBox);
+        AddSwitchRow(stack, "M4 3 H12 V13 H4 Z M6 1.8 H10 V3 H6 Z M6 6 H10 M6 8.4 H10 M6 10.8 H8.6", Loc.T("启动时恢复上次的贴图"), Loc.T("默认开启"),
+            Loc.T("退出时把仍存在的贴图（当前旋转/翻转后的图像 PNG + 位置/缩放/透明度）保存到 %LOCALAPPDATA%\\XhaiScreenCapture\\pins，下次启动自动恢复；索引损坏或缺图自动容错；已关闭的贴图不保存，关闭本开关退出时会清空持久化。"), _restorePinsOnStartupBox);
         AddSeparator(stack);
-        AddSwitchRow(stack, "M3 4.5 H15 V13.5 H3 Z M5.5 4.5 V2.8 H13.5 V4.5 M7 8.4 L9 10.4 L12.5 6.6", "记录截图历史", "默认开启",
-            "每次成功输出（复制/保存/长截图/贴图另存为/全屏/快捷动作）均以 PNG 副本记入历史（%LOCALAPPDATA%\\XhaiScreenCapture\\history，最近 50 条自动淘汰最旧）；关闭后不再新增，已有历史仍可在托盘「截图历史…」中查看/清理。", _historyEnabledBox);
+        AddSwitchRow(stack, "M3 4.5 H15 V13.5 H3 Z M5.5 4.5 V2.8 H13.5 V4.5 M7 8.4 L9 10.4 L12.5 6.6", Loc.T("记录截图历史"), Loc.T("默认开启"),
+            Loc.T("每次成功输出（复制/保存/长截图/贴图另存为/全屏/快捷动作）均以 PNG 副本记入历史（%LOCALAPPDATA%\\XhaiScreenCapture\\history，最近 50 条自动淘汰最旧）；关闭后不再新增，已有历史仍可在托盘「截图历史…」中查看/清理。"), _historyEnabledBox);
         AddSeparator(stack);
-        AddSwitchRow(stack, "M4 5.5 H13 V12.5 H4 Z M7 3.5 H9.5 V5.5 H7 Z M6.5 8.5 L8.4 10.4 L11.5 7.3", "保存时同时复制到剪贴板", null,
-            "Ctrl+S/保存（任意格式）成功后，把同一张合成图同时写入剪贴板（贴图另存为、快捷动作“截图并保存”同样生效）；自动保存产生的保存不会再次触发，避免递归。", _copyOnSaveBox);
+        AddSwitchRow(stack, "M4 5.5 H13 V12.5 H4 Z M7 3.5 H9.5 V5.5 H7 Z M6.5 8.5 L8.4 10.4 L11.5 7.3", Loc.T("保存时同时复制到剪贴板"), null,
+            Loc.T("Ctrl+S/保存（任意格式）成功后，把同一张合成图同时写入剪贴板（贴图另存为、快捷动作“截图并保存”同样生效）；自动保存产生的保存不会再次触发，避免递归。"), _copyOnSaveBox);
         AddSeparator(stack);
-        AddSwitchRow(stack, "M4 5.5 H13 V12.5 H4 Z M7 3.5 H9.5 V5.5 H7 Z M9 11 V7.2 M7.5 8.7 L9 7.2 L10.5 8.7", "复制时自动保存到保存目录", null,
-            "Enter/完成/双击/全屏热键/固定区域/长截图复制成功后，按当前保存格式/质量、保存目录与文件名模板直接保存；与已有文件重名时自动追加 _2、_3… 不覆盖，保存失败只提示不影响复制。", _autoSaveOnCopyBox);
+        AddSwitchRow(stack, "M4 5.5 H13 V12.5 H4 Z M7 3.5 H9.5 V5.5 H7 Z M9 11 V7.2 M7.5 8.7 L9 7.2 L10.5 8.7", Loc.T("复制时自动保存到保存目录"), null,
+            Loc.T("Enter/完成/双击/全屏热键/固定区域/长截图复制成功后，按当前保存格式/质量、保存目录与文件名模板直接保存；与已有文件重名时自动追加 _2、_3… 不覆盖，保存失败只提示不影响复制。"), _autoSaveOnCopyBox);
         AddSeparator(stack);
 
         var mosaicStyleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -1948,8 +1967,8 @@ internal sealed class SettingsWindow : Window
         }
 
         AddSegmentedRow(stack, "M3.5 3.5 H8.3 V8.3 H3.5 Z M9.7 3.5 H14.5 V8.3 H9.7 Z M3.5 9.7 H8.3 V14.5 H3.5 Z M9.7 9.7 H14.5 V14.5 H9.7 Z",
-            "马赛克样式", "设置项标题 马赛克样式",
-            "像素化（默认）或高斯模糊；仅影响之后新画的涂抹马赛克与区域马赛克标注，已有标注保持创建时样式。", mosaicStyleRow);
+            Loc.T("马赛克样式"), Loc.T("设置项标题 马赛克样式"),
+            Loc.T("像素化（默认）或高斯模糊；仅影响之后新画的涂抹马赛克与区域马赛克标注，已有标注保持创建时样式。"), mosaicStyleRow);
         AddSeparator(stack);
 
         var mosaicSizeRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -1960,8 +1979,8 @@ internal sealed class SettingsWindow : Window
         }
 
         AddSegmentedRow(stack, "M2 5 H14 M2 9 H14 M2 13 H14 M5 2 V16 M11 2 V16",
-            "马赛克强度 / 块大小", "设置项标题 马赛克强度",
-            "小 = 6 / 中 = 10（默认）/ 大 = 16 物理像素；像素化按块取平均，高斯模糊使用对应半径与高斯核。仅影响之后新画的马赛克标注。", mosaicSizeRow);
+            Loc.T("马赛克强度 / 块大小"), Loc.T("设置项标题 马赛克强度"),
+            Loc.T("小 = 6 / 中 = 10（默认）/ 大 = 16 物理像素；像素化按块取平均，高斯模糊使用对应半径与高斯核。仅影响之后新画的马赛克标注。"), mosaicSizeRow);
         AddSeparator(stack);
 
         // v0.16 文字标注字号 / 底色
@@ -1973,8 +1992,8 @@ internal sealed class SettingsWindow : Window
         }
 
         AddSegmentedRow(stack, "M4 6 H12 M4 10 H10 M4 14 H8",
-            "文字标注字号", "设置项标题 文字标注字号",
-            "小 18 / 中 24（默认）/ 大 32 DIP；新建文字使用当前设置，已有标注保持创建时字号（移动/编辑/撤销保持）。", textSizeRow);
+            Loc.T("文字标注字号"), Loc.T("设置项标题 文字标注字号"),
+            Loc.T("小 18 / 中 24（默认）/ 大 32 DIP；新建文字使用当前设置，已有标注保持创建时字号（移动/编辑/撤销保持）。"), textSizeRow);
         AddSeparator(stack);
 
         var textBackgroundRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -1985,14 +2004,14 @@ internal sealed class SettingsWindow : Window
         }
 
         AddSegmentedRow(stack, "M3 4 H13 V12 H3 Z M3 4 L13 12",
-            "文字标注底色", "设置项标题 文字标注底色",
-            "无（默认，文字色 + 阴影）/ 白底（半透明浅色圆角底 + 深色文字）/ 黑底（半透明深色圆角底 + 白色文字）；带内边距与圆角，导出一致。", textBackgroundRow);
+            Loc.T("文字标注底色"), Loc.T("设置项标题 文字标注底色"),
+            Loc.T("无（默认，文字色 + 阴影）/ 白底（半透明浅色圆角底 + 深色文字）/ 黑底（半透明深色圆角底 + 白色文字）；带内边距与圆角，导出一致。"), textBackgroundRow);
         AddSeparator(stack);
 
         // v0.16 文字水印区块
         AddSwitchRow(stack, "M2.5 4.5 H13.5 V11.5 H2.5 Z M5 4.5 V11.5 M8 4.5 V11.5 M11 4.5 V11.5",
-            "启用文字水印", "默认关闭",
-            "开启且水印文字非空时，所有输出图像（截图复制/保存、长截图、贴图、全屏、固定区域、历史、自动保存）在导出阶段叠加水印；覆盖层预览不显示，水印不进撤销栈、不可编辑。", _watermarkEnabledBox);
+            Loc.T("启用文字水印"), Loc.T("默认关闭"),
+            Loc.T("开启且水印文字非空时，所有输出图像（截图复制/保存、长截图、贴图、全屏、固定区域、历史、自动保存）在导出阶段叠加水印；覆盖层预览不显示，水印不进撤销栈、不可编辑。"), _watermarkEnabledBox);
         AddSeparator(stack);
         AddWatermarkTextRow(stack);
         AddSeparator(stack);
@@ -2005,8 +2024,8 @@ internal sealed class SettingsWindow : Window
         }
 
         AddSegmentedRow(stack, "M2.5 2.5 H13.5 V13.5 H2.5 Z M8 5 V11 M5 8 H11",
-            "水印位置", "设置项标题 水印位置",
-            "右下（默认）/ 左下 / 右上 / 左上 / 平铺（-30° 斜向重复网格）；边距约 16–24 px，字号按输出短边自适应 14–72 px。", watermarkPositionRow);
+            Loc.T("水印位置"), Loc.T("设置项标题 水印位置"),
+            Loc.T("右下（默认）/ 左下 / 右上 / 左上 / 平铺（-30° 斜向重复网格）；边距约 16–24 px，字号按输出短边自适应 14–72 px。"), watermarkPositionRow);
         AddSeparator(stack);
 
         var watermarkOpacityRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -2017,8 +2036,8 @@ internal sealed class SettingsWindow : Window
         }
 
         AddSegmentedRow(stack, "M8 6.5 A1.5 1.5 0 1 1 7.99 6.5 Z M2 8 H6.2 M9.8 8 H14",
-            "水印透明度", "设置项标题 水印透明度",
-            "浅 25% / 中 45%（默认）/ 深 65%；水印使用深色墨 #111827 乘以档位透明度。", watermarkOpacityRow);
+            Loc.T("水印透明度"), Loc.T("设置项标题 水印透明度"),
+            Loc.T("浅 25% / 中 45%（默认）/ 深 65%；水印使用深色墨 #111827 乘以档位透明度。"), watermarkOpacityRow);
         AddSeparator(stack);
 
         // v0.17 OCR 识别语言
@@ -2030,8 +2049,8 @@ internal sealed class SettingsWindow : Window
         }
 
         AddSegmentedRow(stack, "M3 4 H13 V12 H3 Z M5.5 7.2 L7.5 9.2 L10.8 5.8 M3 7.5 H1.8 M3 10 H2",
-            "OCR 识别语言", "设置项标题 OCR 识别语言",
-            "自动（中文优先，默认）：优先 zh-Hans-CN、其次 en-US；简体中文 zh-Hans-CN / 英文 en-US；所选语言包未安装时提示并回退自动。", ocrLanguageRow);
+            Loc.T("OCR 识别语言"), Loc.T("设置项标题 OCR 识别语言"),
+            Loc.T("自动（中文优先，默认）：优先 zh-Hans-CN、其次 en-US；简体中文 zh-Hans-CN / 英文 en-US；所选语言包未安装时提示并回退自动。"), ocrLanguageRow);
 
         var page = new StackPanel();
         page.Children.Add(AppTheme.CreateCard(stack, padding: 16, marginBottom: 11));
@@ -2046,8 +2065,8 @@ internal sealed class SettingsWindow : Window
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = CreateCardTitle("自定义动作");
-        AutomationProperties.SetName(title, "设置项标题 自定义动作");
+        var title = CreateCardTitle(Loc.T("自定义动作"));
+        AutomationProperties.SetName(title, Loc.T("设置项标题 自定义动作"));
         Grid.SetColumn(title, 0);
         header.Children.Add(title);
         var badge = new Border
@@ -2058,7 +2077,7 @@ internal sealed class SettingsWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
-                Text = "异步 · 30 秒超时",
+                Text = Loc.T("异步 · 30 秒超时"),
                 FontFamily = AppTheme.FontFamily,
                 FontSize = 11,
                 FontWeight = FontWeights.Bold,
@@ -2071,26 +2090,26 @@ internal sealed class SettingsWindow : Window
 
         AddSwitchRow(stack,
             "M3 4 H13 V12 H3 Z M5.5 7 L7.5 9 L10.8 5.6",
-            "启用自定义命令",
-            "默认关闭",
-            "开启后按触发时机异步执行下方命令模板；命令文本不写入日志（只记录长度）。",
+            Loc.T("启用自定义命令"),
+            Loc.T("默认关闭"),
+            Loc.T("开启后按触发时机异步执行下方命令模板；命令文本不写入日志（只记录长度）。"),
             _customCommandEnabledBox);
         AddSeparator(stack);
 
         var commandStack = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
         var commandTitle = new TextBlock
         {
-            Text = "命令",
+            Text = Loc.T("命令"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 13,
             FontWeight = FontWeights.Bold,
             Foreground = AppTheme.TextBrush,
         };
-        AutomationProperties.SetName(commandTitle, "设置项标题 自定义命令");
+        AutomationProperties.SetName(commandTitle, Loc.T("设置项标题 自定义命令"));
         commandStack.Children.Add(commandTitle);
         commandStack.Children.Add(new TextBlock
         {
-            Text = "命令行模板（单行，最长 2000 字符），例如 powershell -NoProfile -File D:\\scripts\\upload.ps1 \"{file}\"。占位符：{file}（图像文件路径；保存后为实际保存文件，复制后为临时 PNG）、{type}（截图/长截图/贴图）、{w}/{h}（物理像素）；路径含空格时请加引号。",
+            Text = Loc.T("命令行模板（单行，最长 2000 字符），例如 powershell -NoProfile -File D:\\scripts\\upload.ps1 \"{file}\"。占位符：{file}（图像文件路径；保存后为实际保存文件，复制后为临时 PNG）、{type}（截图/长截图/贴图）、{w}/{h}（物理像素）；路径含空格时请加引号。"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -2111,17 +2130,17 @@ internal sealed class SettingsWindow : Window
         }
 
         AddSegmentedRow(stack, "M3 4 H13 V12 H3 Z M5.5 7.2 L7.5 9.2 L10.8 5.8",
-            "触发时机", "设置项标题 自定义动作触发时机",
-            "保存后（默认）/ 复制后 / 保存与复制后。保存后=真实保存（Ctrl+S/长截图/贴图另存/快捷保存）；复制后=真实复制到剪贴板（编辑完成/全屏/固定区域），先把 PNG 写到 %TEMP%\\XhaiScreenCapture\\actions\\ 作为 {file}；保存与复制后=任一事件（同一次保存同时复制只执行一次）。自动保存/保存时复制等次级动作不触发，动作写剪贴板也不再次触发。",
+            Loc.T("触发时机"), Loc.T("设置项标题 自定义动作触发时机"),
+            Loc.T("保存后（默认）/ 复制后 / 保存与复制后。保存后=真实保存（Ctrl+S/长截图/贴图另存/快捷保存）；复制后=真实复制到剪贴板（编辑完成/全屏/固定区域），先把 PNG 写到 %TEMP%\\XhaiScreenCapture\\actions\\ 作为 {file}；保存与复制后=任一事件（同一次保存同时复制只执行一次）。自动保存/保存时复制等次级动作不触发，动作写剪贴板也不再次触发。"),
             triggerRow);
         AddSeparator(stack);
 
         stack.Children.Add(CreateHint(
-            "异步执行不阻塞界面；约 30 秒超时并结束进程树。退出码 0 → 气泡「自定义动作已执行」；stdout 非空时 trim 后自动写入剪贴板，并在气泡显示前 80 个字符摘要；非 0/超时/启动失败 → 气泡错误并写日志（不含命令原文）。",
+            Loc.T("异步执行不阻塞界面；约 30 秒超时并结束进程树。退出码 0 → 气泡「自定义动作已执行」；stdout 非空时 trim 后自动写入剪贴板，并在气泡显示前 80 个字符摘要；非 0/超时/启动失败 → 气泡错误并写日志（不含命令原文）。"),
             marginTop: 8,
             marginBottom: 0));
         var card = AppTheme.CreateCard(stack, padding: 16, marginBottom: 11);
-        AutomationProperties.SetName(card, "自定义动作卡片");
+        AutomationProperties.SetName(card, Loc.T("自定义动作卡片"));
         return card;
     }
 
@@ -2131,8 +2150,8 @@ internal sealed class SettingsWindow : Window
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = CreateCardTitle("图床上传");
-        AutomationProperties.SetName(title, "设置项标题 图床上传");
+        var title = CreateCardTitle(Loc.T("图床上传"));
+        AutomationProperties.SetName(title, Loc.T("设置项标题 图床上传"));
         Grid.SetColumn(title, 0);
         header.Children.Add(title);
         var badge = new Border
@@ -2156,26 +2175,26 @@ internal sealed class SettingsWindow : Window
 
         AddSwitchRow(stack,
             "M8 2.5 V10.5 M4.8 7.4 L8 10.6 L11.2 7.4 M3 13.5 H13",
-            "启用图床上传",
-            "默认关闭",
-            "开启后可按自动时机上传输出 PNG，且在截图历史面板启用「上传到图床」按钮；上传地址与请求头不会写入日志。",
+            Loc.T("启用图床上传"),
+            Loc.T("默认关闭"),
+            Loc.T("开启后可按自动时机上传输出 PNG，且在截图历史面板启用「上传到图床」按钮；上传地址与请求头不会写入日志。"),
             _imageHostEnabledBox);
         AddSeparator(stack);
 
         var urlStack = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
         var urlTitle = new TextBlock
         {
-            Text = "上传地址",
+            Text = Loc.T("上传地址"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 13,
             FontWeight = FontWeights.Bold,
             Foreground = AppTheme.TextBrush,
         };
-        AutomationProperties.SetName(urlTitle, "设置项标题 图床上传地址");
+        AutomationProperties.SetName(urlTitle, Loc.T("设置项标题 图床上传地址"));
         urlStack.Children.Add(urlTitle);
         urlStack.Children.Add(new TextBlock
         {
-            Text = "仅支持 http/https 绝对 URL（最长 2048 字符）；POST 到该地址。不会写入日志。",
+            Text = Loc.T("仅支持 http/https 绝对 URL（最长 2048 字符）；POST 到该地址。不会写入日志。"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -2191,17 +2210,17 @@ internal sealed class SettingsWindow : Window
         var headersStack = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
         var headersTitle = new TextBlock
         {
-            Text = "请求头",
+            Text = Loc.T("请求头"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 13,
             FontWeight = FontWeights.Bold,
             Foreground = AppTheme.TextBrush,
         };
-        AutomationProperties.SetName(headersTitle, "设置项标题 图床请求头");
+        AutomationProperties.SetName(headersTitle, Loc.T("设置项标题 图床请求头"));
         headersStack.Children.Add(headersTitle);
         headersStack.Children.Add(new TextBlock
         {
-            Text = "每行一条 Name: Value，可空；例如 Authorization: Bearer xxx（最长 8192 字符）。不会写入日志；Content-Type / Content-Length 由上传器管理。",
+            Text = Loc.T("每行一条 Name: Value，可空；例如 Authorization: Bearer xxx（最长 8192 字符）。不会写入日志；Content-Type / Content-Length 由上传器管理。"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -2221,17 +2240,17 @@ internal sealed class SettingsWindow : Window
         var fieldStack = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         var fieldTitle = new TextBlock
         {
-            Text = "文件字段名",
+            Text = Loc.T("文件字段名"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 13,
             FontWeight = FontWeights.Bold,
             Foreground = AppTheme.TextBrush,
         };
-        AutomationProperties.SetName(fieldTitle, "设置项标题 图床文件字段名");
+        AutomationProperties.SetName(fieldTitle, Loc.T("设置项标题 图床文件字段名"));
         fieldStack.Children.Add(fieldTitle);
         fieldStack.Children.Add(new TextBlock
         {
-            Text = "multipart/form-data 文件字段名，默认 file（最长 128 字符）。",
+            Text = Loc.T("multipart/form-data 文件字段名，默认 file（最长 128 字符）。"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -2247,17 +2266,17 @@ internal sealed class SettingsWindow : Window
         var linkStack = new StackPanel();
         var linkTitle = new TextBlock
         {
-            Text = "响应链接字段",
+            Text = Loc.T("响应链接字段"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 13,
             FontWeight = FontWeights.Bold,
             Foreground = AppTheme.TextBrush,
         };
-        AutomationProperties.SetName(linkTitle, "设置项标题 图床响应链接字段");
+        AutomationProperties.SetName(linkTitle, Loc.T("设置项标题 图床响应链接字段"));
         linkStack.Children.Add(linkTitle);
         linkStack.Children.Add(new TextBlock
         {
-            Text = "dot 路径，如 data.url（支持 a.b[0].c 与 $.data.url）；留空则取整个响应文本。",
+            Text = Loc.T("dot 路径，如 data.url（支持 a.b[0].c 与 $.data.url）；留空则取整个响应文本。"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -2280,17 +2299,17 @@ internal sealed class SettingsWindow : Window
         }
 
         AddSegmentedRow(stack, "M3 4 H13 V12 H3 Z M5.5 7.2 L7.5 9.2 L10.8 5.8",
-            "自动上传时机", "设置项标题 图床上传时机",
-            "不自动（默认）/ 保存后 / 复制后 / 保存与复制后；语义与自定义动作相同（真实保存/复制事件、防递归；保存与复制后同一事件只上传一次）。历史面板「上传到图床」为手动入口，需启用且地址有效。",
+            Loc.T("自动上传时机"), Loc.T("设置项标题 图床上传时机"),
+            Loc.T("不自动（默认）/ 保存后 / 复制后 / 保存与复制后；语义与自定义动作相同（真实保存/复制事件、防递归；保存与复制后同一事件只上传一次）。历史面板「上传到图床」为手动入口，需启用且地址有效。"),
             triggerRow);
         AddSeparator(stack);
 
         stack.Children.Add(CreateHint(
-            "POST multipart/form-data：文件字段名=上方设置，文件名按文件名模板/时间命名 .png，Content-Type image/png（无论当前保存格式）。2xx 成功后按响应链接字段从 JSON 提取链接；响应非 JSON、字段缺失或为空时回退整个响应文本（trim 后非空）→ 写入剪贴板并气泡「已上传，链接已复制」；HTTP 非 2xx/网络错误/空响应/超时（约 30 秒）→ 气泡错误并写日志。异步不阻塞 UI；URL、请求头与响应链接不写入日志。",
+            Loc.T("POST multipart/form-data：文件字段名=上方设置，文件名按文件名模板/时间命名 .png，Content-Type image/png（无论当前保存格式）。2xx 成功后按响应链接字段从 JSON 提取链接；响应非 JSON、字段缺失或为空时回退整个响应文本（trim 后非空）→ 写入剪贴板并气泡「已上传，链接已复制」；HTTP 非 2xx/网络错误/空响应/超时（约 30 秒）→ 气泡错误并写日志。异步不阻塞 UI；URL、请求头与响应链接不写入日志。"),
             marginTop: 8,
             marginBottom: 0));
         var card = AppTheme.CreateCard(stack, padding: 16, marginBottom: 0);
-        AutomationProperties.SetName(card, "图床上传卡片");
+        AutomationProperties.SetName(card, Loc.T("图床上传卡片"));
         return card;
     }
 
@@ -2307,17 +2326,17 @@ internal sealed class SettingsWindow : Window
         var textStack = new StackPanel { Margin = new Thickness(12, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         var titleBlock = new TextBlock
         {
-            Text = "水印文字",
+            Text = Loc.T("水印文字"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 13,
             FontWeight = FontWeights.Bold,
             Foreground = AppTheme.TextBrush,
         };
-        AutomationProperties.SetName(titleBlock, "设置项标题 水印文字");
+        AutomationProperties.SetName(titleBlock, Loc.T("设置项标题 水印文字"));
         textStack.Children.Add(titleBlock);
         textStack.Children.Add(new TextBlock
         {
-            Text = $"默认「{WatermarkLayout.DefaultText}」，最多 {AppSettings.MaxWatermarkTextLength} 个字符；留空时不叠加水印。",
+            Text = Loc.F($"默认「{Loc.P(WatermarkLayout.DefaultText, "Xhai Screen Capture")}」，最多 {AppSettings.MaxWatermarkTextLength} 个字符；留空时不叠加水印。"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -2356,7 +2375,7 @@ internal sealed class SettingsWindow : Window
             Foreground = AppTheme.TextBrush,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        AutomationProperties.SetName(titleBlock, $"设置项标题 {title}");
+        AutomationProperties.SetName(titleBlock, Loc.F($"设置项标题 {title}"));
         titleRow.Children.Add(titleBlock);
         if (!string.IsNullOrEmpty(badge))
         {
@@ -2401,6 +2420,54 @@ internal sealed class SettingsWindow : Window
 
     private static void AddSegmentedRow(StackPanel parent, string iconPath, string title, string titleAutomationName, string desc, StackPanel buttons)
     {
+        if (Loc.IsEnglish)
+        {
+            // 英文标签更长：标题与说明占满整行，分段按钮另起一行，避免挤窄说明文字。
+            var englishRow = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
+            var header = new Grid();
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var englishIcon = AppTheme.CreateIconTile(iconPath, 34, 17);
+            Grid.SetColumn(englishIcon, 0);
+            header.Children.Add(englishIcon);
+            var englishText = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var englishTitle = new TextBlock
+            {
+                Text = title,
+                FontFamily = AppTheme.FontFamily,
+                FontSize = 13,
+                FontWeight = FontWeights.Bold,
+                Foreground = AppTheme.TextBrush,
+            };
+            AutomationProperties.SetName(englishTitle, titleAutomationName);
+            englishText.Children.Add(englishTitle);
+            englishText.Children.Add(new TextBlock
+            {
+                Text = desc,
+                FontFamily = AppTheme.FontFamily,
+                FontSize = 12,
+                Foreground = AppTheme.MutedBrush,
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = 18,
+                Margin = new Thickness(0, 2, 0, 0),
+            });
+            Grid.SetColumn(englishText, 1);
+            header.Children.Add(englishText);
+            englishRow.Children.Add(header);
+            var buttonWrap = new WrapPanel { Margin = new Thickness(46, 8, 0, 0), Orientation = Orientation.Horizontal };
+            buttons.VerticalAlignment = VerticalAlignment.Center;
+            while (buttons.Children.Count > 0)
+            {
+                UIElement child = buttons.Children[0];
+                buttons.Children.RemoveAt(0);
+                buttonWrap.Children.Add(child);
+            }
+
+            englishRow.Children.Add(buttonWrap);
+            parent.Children.Add(englishRow);
+            return;
+        }
+
         var row = new Grid { Margin = new Thickness(0, 10, 0, 10) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -2447,10 +2514,10 @@ internal sealed class SettingsWindow : Window
     private UIElement BuildAppearancePage()
     {
         // v0.20 外观主题卡片（浅色 / 深色 / 跟随系统）
-        var themeTitle = CreateCardTitle("外观主题");
-        AutomationProperties.SetName(themeTitle, "设置项标题 外观主题");
+        var themeTitle = CreateCardTitle(Loc.T("外观主题"));
+        AutomationProperties.SetName(themeTitle, Loc.T("设置项标题 外观主题"));
         var themeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-        AutomationProperties.SetName(themeRow, "外观主题选项");
+        AutomationProperties.SetName(themeRow, Loc.T("外观主题选项"));
         foreach (AppThemeMode mode in AppThemeModes.All)
         {
             Button themeButton = _themeButtons[mode];
@@ -2462,16 +2529,39 @@ internal sealed class SettingsWindow : Window
         themeStack.Children.Add(themeTitle);
         themeStack.Children.Add(themeRow);
         themeStack.Children.Add(CreateHint(
-            "浅色为默认风格 A；深色使用深色配色并保留品牌蓝青渐变强调色；跟随系统读取 Windows 应用深浅色设置（AppsUseLightTheme），系统切换时自动更新。保存后立即生效、无需重启；截图与 OCR/预览内容不受主题影响。",
+            Loc.T("浅色为默认风格 A；深色使用深色配色并保留品牌蓝青渐变强调色；跟随系统读取 Windows 应用深浅色设置（AppsUseLightTheme），系统切换时自动更新。保存后立即生效、无需重启；截图与 OCR/预览内容不受主题影响。"),
             marginTop: 8));
         var themeCard = AppTheme.CreateCard(themeStack, padding: 16, marginBottom: 11);
-        AutomationProperties.SetName(themeCard, "外观主题卡片");
+        AutomationProperties.SetName(themeCard, Loc.T("外观主题卡片"));
+
+        // v0.21 界面语言卡片（简体中文 / English）
+        var languageTitle = CreateCardTitle(Loc.P("界面语言", "Language"));
+        AutomationProperties.SetName(languageTitle, Loc.P("设置项标题 界面语言", "Language section title"));
+        var languageRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        AutomationProperties.SetName(languageRow, Loc.P("界面语言选项", "Language options"));
+        foreach (UiLanguage language in UiLanguages.All)
+        {
+            Button languageButton = _uiLanguageButtons[language];
+            languageButton.Margin = new Thickness(0, 0, 8, 0);
+            languageRow.Children.Add(languageButton);
+        }
+
+        var languageStack = new StackPanel();
+        languageStack.Children.Add(languageTitle);
+        languageStack.Children.Add(languageRow);
+        languageStack.Children.Add(CreateHint(
+            Loc.P(
+                Loc.T("简体中文为默认界面；选择 English 并保存后全部界面（设置、OCR/二维码/历史面板、对话框、覆盖层工具栏与提示、托盘菜单、保存对话框、关于页功能一览）立即切换为英文，无需重启；中文模式文案与 UIA 名称保持 v0.20 不变。"),
+                "Simplified Chinese is the default. Choose English and save to switch all UI (settings, OCR/QR/history panels, dialogs, overlay toolbar and hints, tray menu, save dialogs, About feature list) to English immediately without restarting; Chinese UI and UIA names remain unchanged."),
+            marginTop: 8));
+        var languageCard = AppTheme.CreateCard(languageStack, padding: 16, marginBottom: 11);
+        AutomationProperties.SetName(languageCard, Loc.P("界面语言卡片", "Language card"));
 
         // 界面字体卡片
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = CreateCardTitle("界面字体");
+        var title = CreateCardTitle(Loc.T("界面字体"));
         Grid.SetColumn(title, 0);
         header.Children.Add(title);
         Grid.SetColumn(_fontStatusPill, 1);
@@ -2491,10 +2581,10 @@ internal sealed class SettingsWindow : Window
             SnapsToDevicePixels = true,
         };
         fontRow.Children.Add(fontHost);
-        Button resetFontButton = AppTheme.CreateButton($"恢复默认（{AppBrand.DefaultUiFont}）", AppButtonKind.Ghost, 138, 36);
+        Button resetFontButton = AppTheme.CreateButton(Loc.F($"恢复默认（{AppBrand.DefaultUiFont}）"), AppButtonKind.Ghost, Loc.IsEnglish ? 172 : 138, 36);
         resetFontButton.Padding = new Thickness(8, 0, 8, 0);
-        AutomationProperties.SetName(resetFontButton, $"恢复默认（{AppBrand.DefaultUiFont}）");
-        AppTheme.SetToolTip(resetFontButton, $"恢复默认界面字体：{AppBrand.DefaultUiFont}");
+        AutomationProperties.SetName(resetFontButton, Loc.F($"恢复默认（{AppBrand.DefaultUiFont}）"));
+        AppTheme.SetToolTip(resetFontButton, Loc.F($"恢复默认界面字体：{AppBrand.DefaultUiFont}"));
         resetFontButton.Click += (_, _) => ResetFontToDefault();
         fontRow.Children.Add(resetFontButton);
 
@@ -2506,12 +2596,13 @@ internal sealed class SettingsWindow : Window
 
         // 工具栏文字标签开关卡片
         var toggleStack = new StackPanel { Margin = new Thickness(0, -2, 0, -2) };
-        AddSwitchRow(toggleStack, "M2 3 H14 V13 H2 Z M2 6.5 H14 M6.5 6.5 V13", "工具栏显示文字标签", null,
-            "默认开启：截图工具栏显示「图标 + 中文名」；关闭后仅显示图标（悬停提示名称与快捷键），窄选区下自动换行。", _toolbarLabelsBox);
+        AddSwitchRow(toggleStack, "M2 3 H14 V13 H2 Z M2 6.5 H14 M6.5 6.5 V13", Loc.T("工具栏显示文字标签"), null,
+            Loc.T("默认开启：截图工具栏显示「图标 + 中文名」；关闭后仅显示图标（悬停提示名称与快捷键），窄选区下自动换行。"), _toolbarLabelsBox);
         var toggleCard = AppTheme.CreateCard(toggleStack, padding: 16, marginBottom: 0);
 
         var page = new StackPanel();
         page.Children.Add(themeCard);
+        page.Children.Add(languageCard);
         page.Children.Add(fontCard);
         page.Children.Add(toggleCard);
         return page;
@@ -2576,7 +2667,7 @@ internal sealed class SettingsWindow : Window
             Foreground = AppTheme.ChipForegroundBrush,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        AutomationProperties.SetName(versionText, $"版本 {version}");
+        AutomationProperties.SetName(versionText, Loc.F($"版本 {version}"));
         nameRow.Children.Add(new Border
         {
             Background = AppTheme.ChipBackgroundBrush,
@@ -2591,7 +2682,7 @@ internal sealed class SettingsWindow : Window
         var metaRow = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
         metaRow.Children.Add(new TextBlock
         {
-            Text = "Windows 桌面截图工具 · C# WPF · .NET 10 · 仅 Windows",
+            Text = Loc.T("Windows 桌面截图工具 · C# WPF · .NET 10 · 仅 Windows"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12.5,
             Foreground = AppTheme.MutedBrush,
@@ -2599,7 +2690,7 @@ internal sealed class SettingsWindow : Window
         });
         metaRow.Children.Add(new TextBlock
         {
-            Text = $"作者：{AppBrand.Author}",
+            Text = Loc.F($"作者：{AppBrand.Author}"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
@@ -2608,7 +2699,7 @@ internal sealed class SettingsWindow : Window
         text.Children.Add(metaRow);
 
         var tags = new WrapPanel { Margin = new Thickness(0, 9, 0, 0) };
-        foreach (string tag in new[] { "截图标注", "多边形截图", "长截图", "贴图置顶", "OCR 提取", "取色放大镜", "窗口吸附" })
+        foreach (string tag in new[] { Loc.T("截图标注"), Loc.T("多边形截图"), Loc.T("长截图"), Loc.T("贴图置顶"), Loc.T("OCR 提取"), Loc.T("取色放大镜"), Loc.T("窗口吸附") })
         {
             tags.Children.Add(new Border
             {
@@ -2633,12 +2724,12 @@ internal sealed class SettingsWindow : Window
 
         var foot = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         foot.Children.Add(new Border { Height = 1, Background = AppTheme.BorderBrush, Margin = new Thickness(0, 0, 0, 11) });
-        foot.Children.Add(CreateHint("默认热键 Alt+A；截图时按 C 复制光标像素色值（#RRGGBB）；长截图 L、贴图 P、提取文字 O、自动打码 M、识别二维码 Q、多边形截图 G；固定区域热键 Ctrl+Alt+F。", marginTop: 0, marginBottom: 4, small: true));
-        foot.Children.Add(CreateHint("项目代号 xhai-screen-capture。", marginTop: 0, marginBottom: 0, small: true));
+        foot.Children.Add(CreateHint(Loc.T("默认热键 Alt+A；截图时按 C 复制光标像素色值（#RRGGBB）；长截图 L、贴图 P、提取文字 O、自动打码 M、识别二维码 Q、多边形截图 G；固定区域热键 Ctrl+Alt+F。"), marginTop: 0, marginBottom: 4, small: true));
+        foot.Children.Add(CreateHint(Loc.T("项目代号 xhai-screen-capture。"), marginTop: 0, marginBottom: 0, small: true));
         stack.Children.Add(foot);
 
         var card = AppTheme.CreateCard(stack, padding: 18, marginBottom: 11);
-        AutomationProperties.SetName(card, "关于信息");
+        AutomationProperties.SetName(card, Loc.T("关于信息"));
 
         // 页面在 ScrollViewer 内滚动；900×600 窗口与底部取消/保存固定，功能一览用 2×2 分组卡片完整展示。
         var page = new StackPanel();
@@ -2662,10 +2753,10 @@ internal sealed class SettingsWindow : Window
             SnapsToDevicePixels = true,
         });
         var headerText = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        headerText.Children.Add(CreateCardTitle("功能一览"));
+        headerText.Children.Add(CreateCardTitle(Loc.T("功能一览")));
         headerText.Children.Add(new TextBlock
         {
-            Text = $"v{GetVersion()} 全部能力，按使用流程分组",
+            Text = Loc.F($"v{GetVersion()} 全部能力，按使用流程分组"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 11.5,
             Foreground = AppTheme.MutedBrush,
@@ -2697,7 +2788,7 @@ internal sealed class SettingsWindow : Window
 
         stack.Children.Add(grid);
         var card = AppTheme.CreateCard(stack, padding: 16, marginBottom: 0);
-        AutomationProperties.SetName(card, "功能一览卡片");
+        AutomationProperties.SetName(card, Loc.T("功能一览卡片"));
         return card;
     }
 
@@ -2977,7 +3068,7 @@ internal sealed class SettingsWindow : Window
         _pageSubtitle.Text = PageMeta[selected].Subtitle;
         _pageIconPath.Data = Geometry.Parse(PageMeta[selected].IconPath);
         _pageIconPath.Stroke = AppTheme.AccentBrush;
-        AutomationProperties.SetName(_pageTitle, $"页面标题 {PageMeta[selected].Title}");
+        AutomationProperties.SetName(_pageTitle, Loc.F($"页面标题 {PageMeta[selected].Title}"));
         if (page == SettingsPage.Save)
         {
             UpdateFileNameTemplatePreview();
@@ -3048,7 +3139,7 @@ internal sealed class SettingsWindow : Window
         string raw = _hotkeyBox.Text.Trim();
         if (raw.Length == 0)
         {
-            _keycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && !_recordingFullscreen && !_recordingFixedRegion && FindRecordingQuickRow() is null ? "按下组合键…" : "未设置", 13, 44, 96, 12));
+            _keycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && !_recordingFullscreen && !_recordingFixedRegion && FindRecordingQuickRow() is null ? Loc.T("按下组合键…") : Loc.T("未设置"), 13, 44, 96, 12));
             return;
         }
 
@@ -3098,7 +3189,7 @@ internal sealed class SettingsWindow : Window
         string raw = _fullscreenHotkeyBox.Text.Trim();
         if (raw.Length == 0)
         {
-            _fullscreenKeycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && _recordingFullscreen ? "按下组合键…" : "未设置（已禁用）", 13, 44, 118, 12));
+            _fullscreenKeycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && _recordingFullscreen ? Loc.T("按下组合键…") : Loc.T("未设置（已禁用）"), 13, 44, 118, 12));
             return;
         }
 
@@ -3148,7 +3239,7 @@ internal sealed class SettingsWindow : Window
         string raw = _fixedRegionHotkeyBox.Text.Trim();
         if (raw.Length == 0)
         {
-            _fixedRegionKeycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && _recordingFixedRegion ? "按下组合键…" : "未设置（已禁用）", 13, 44, 118, 12));
+            _fixedRegionKeycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && _recordingFixedRegion ? Loc.T("按下组合键…") : Loc.T("未设置（已禁用）"), 13, 44, 118, 12));
             return;
         }
 
@@ -3231,20 +3322,20 @@ internal sealed class SettingsWindow : Window
         row.Box.Padding = new Thickness(10, 0, 10, 0);
         row.Box.Text = initialText;
         string uiaLabel = QuickHotkeyUiaLabel(commandName);
-        AutomationProperties.SetName(row.Box, $"{uiaLabel}输入框");
+        AutomationProperties.SetName(row.Box, Loc.F($"{uiaLabel}输入框"));
         row.Host.Children.Add(row.Box);
         row.Box.GotKeyboardFocus += (_, _) => UpdateQuickHotkeyInputVisibility(row);
         row.Box.LostKeyboardFocus += (_, _) => UpdateQuickHotkeyInputVisibility(row);
         row.Box.TextChanged += (_, _) => OnQuickHotkeyTextChanged(row);
 
-        row.RecordButton = AppTheme.CreateButton("录制", AppButtonKind.Primary, 76, 36);
-        AutomationProperties.SetName(row.RecordButton, $"录制{uiaLabel}");
-        AppTheme.SetToolTip(row.RecordButton, $"录制“{commandName}”快捷动作的全局热键组合");
+        row.RecordButton = AppTheme.CreateButton(Loc.T("录制"), AppButtonKind.Primary, 76, 36);
+        AutomationProperties.SetName(row.RecordButton, Loc.F($"录制{uiaLabel}"));
+        AppTheme.SetToolTip(row.RecordButton, Loc.F($"录制“{commandName}”快捷动作的全局热键组合"));
         row.RecordButton.Click += (_, _) => ToggleQuickRecording(row);
 
-        row.ClearButton = AppTheme.CreateButton("清空", AppButtonKind.Ghost, 56, 36);
-        AutomationProperties.SetName(row.ClearButton, $"清空{uiaLabel}");
-        AppTheme.SetToolTip(row.ClearButton, $"留空以禁用“{commandName}”热键");
+        row.ClearButton = AppTheme.CreateButton(Loc.T("清空"), AppButtonKind.Ghost, 56, 36);
+        AutomationProperties.SetName(row.ClearButton, Loc.F($"清空{uiaLabel}"));
+        AppTheme.SetToolTip(row.ClearButton, Loc.F($"留空以禁用“{commandName}”热键"));
         row.ClearButton.Click += (_, _) => ClearQuickHotkey(row);
 
         row.StatusPill = CreateStatusPill(out row.StatusPillDot, out row.StatusPillText);
@@ -3283,7 +3374,7 @@ internal sealed class SettingsWindow : Window
     }
 
     private static string QuickHotkeyUiaLabel(string commandName) =>
-        commandName.EndsWith("OCR", StringComparison.Ordinal) ? commandName + " 热键" : commandName + "热键";
+        commandName.EndsWith("OCR", StringComparison.Ordinal) ? commandName + Loc.T(" 热键") : commandName + Loc.T("热键");
 
     private void RefreshQuickKeycaps()
     {
@@ -3304,7 +3395,7 @@ internal sealed class SettingsWindow : Window
         string raw = row.Box.Text.Trim();
         if (raw.Length == 0)
         {
-            row.KeycapPanel.Children.Add(AppTheme.CreateKeycap(row.Recording ? "按下组合键…" : "未设置（已禁用）", 11.5, 40, 108, 11));
+            row.KeycapPanel.Children.Add(AppTheme.CreateKeycap(row.Recording ? Loc.T("按下组合键…") : Loc.T("未设置（已禁用）"), 11.5, 40, 108, 11));
             return;
         }
 
@@ -3449,16 +3540,16 @@ internal sealed class SettingsWindow : Window
         string extension = SaveFormats.GetExtension(_saveFormat);
         string formatDetail = _saveFormat switch
         {
-            SaveFormat.Png => "无损压缩，保留透明通道；图片质量档位不生效",
-            SaveFormat.Jpg => "有损压缩，透明像素合成到白色背景；按图片质量档位编码",
-            _ => "有损压缩，保留透明通道；按图片质量档位编码",
+            SaveFormat.Png => Loc.T("无损压缩，保留透明通道；图片质量档位不生效"),
+            SaveFormat.Jpg => Loc.T("有损压缩，透明像素合成到白色背景；按图片质量档位编码"),
+            _ => Loc.T("有损压缩，保留透明通道；按图片质量档位编码"),
         };
-        _saveFormatHint.Text = $"当前：{formatName}（{extension}）· {formatDetail}。Ctrl+S / 保存对话框 / 自动保存 / 快捷动作“截图并保存”按此格式；历史记录与剪贴板始终为 PNG。";
+        _saveFormatHint.Text = Loc.F($"当前：{formatName}（{extension}）· {formatDetail}。Ctrl+S / 保存对话框 / 自动保存 / 快捷动作“截图并保存”按此格式；历史记录与剪贴板始终为 PNG。");
         int level = ImageQualities.GetLevel(_imageQuality);
         string qualityEffect = _saveFormat == SaveFormat.Png
-            ? "当前为 PNG（无损），质量档位不生效；切换 JPG / WebP 后生效"
-            : $"当前 {formatName} 按质量 {level} 编码";
-        _imageQualityHint.Text = $"低 65 / 中 80（默认）/ 高 92 · 当前：{ImageQualities.GetDisplayName(_imageQuality)}（{level}）· {qualityEffect}。";
+            ? Loc.T("当前为 PNG（无损），质量档位不生效；切换 JPG / WebP 后生效")
+            : Loc.F($"当前 {formatName} 按质量 {level} 编码");
+        _imageQualityHint.Text = Loc.F($"低 65 / 中 80（默认）/ 高 92 · 当前：{ImageQualities.GetDisplayName(_imageQuality)}（{level}）· {qualityEffect}。");
         AutomationProperties.SetName(_saveFormatHint, _saveFormatHint.Text);
         AutomationProperties.SetName(_imageQualityHint, _imageQualityHint.Text);
     }
@@ -3472,13 +3563,13 @@ internal sealed class SettingsWindow : Window
 
         if (_fixedRegion is PixelRect region)
         {
-            _fixedRegionValueText.Text = $"当前固定区域：{FixedRegionRules.Format(region)}";
-            AutomationProperties.SetName(_fixedRegionValueText, $"当前固定区域 {FixedRegionRules.Format(region)}");
+            _fixedRegionValueText.Text = Loc.F($"当前固定区域：{FixedRegionRules.Format(region)}");
+            AutomationProperties.SetName(_fixedRegionValueText, Loc.F($"当前固定区域 {FixedRegionRules.Format(region)}"));
         }
         else
         {
-            _fixedRegionValueText.Text = "当前固定区域：未设置";
-            AutomationProperties.SetName(_fixedRegionValueText, "当前固定区域 未设置");
+            _fixedRegionValueText.Text = Loc.T("当前固定区域：未设置");
+            AutomationProperties.SetName(_fixedRegionValueText, Loc.T("当前固定区域 未设置"));
         }
 
         if (_clearFixedRegionButton is not null)
@@ -3623,13 +3714,27 @@ internal sealed class SettingsWindow : Window
 
     private void UpdateThemeButtonVisuals() => ApplySegmentState(_themeButtons, _themeMode);
 
+    private void SelectUiLanguage(UiLanguage language)
+    {
+        if (!Enum.IsDefined(language))
+        {
+            return;
+        }
+
+        _uiLanguage = language;
+        UpdateUiLanguageButtonVisuals();
+        AppLog.Info($"settings ui-language selected={UiLanguages.ToSettingsValue(language)}");
+    }
+
+    private void UpdateUiLanguageButtonVisuals() => ApplySegmentState(_uiLanguageButtons, _uiLanguage);
+
     private static void StyleSegmentButton(Button button, bool active)
     {
         button.Background = active ? AppTheme.AccentGradientBrush : AppTheme.SurfaceBrush;
         button.Foreground = active ? Brushes.White : AppTheme.TextSecondaryBrush;
         button.BorderBrush = active ? Brushes.Transparent : AppTheme.BorderStrongBrush;
         button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
-        AutomationProperties.SetHelpText(button, active ? "已选中" : string.Empty);
+        AutomationProperties.SetHelpText(button, active ? Loc.T("已选中") : string.Empty);
     }
 
     private void SetHotkeyPill(string text, Brush foreground, Brush background) =>
@@ -3685,7 +3790,7 @@ internal sealed class SettingsWindow : Window
 
             HotkeySlot first = (int)otherSlot < (int)slot ? otherSlot : slot;
             HotkeySlot second = (int)otherSlot < (int)slot ? slot : otherSlot;
-            string message = $"{HotkeySetRules.GetSlotDisplayName(second)}不能与{HotkeySetRules.GetSlotDisplayName(first)}相同（{own.ToDisplayString()}）。";
+            string message = Loc.F($"{HotkeySetRules.GetSlotDisplayName(second)}不能与{HotkeySetRules.GetSlotDisplayName(first)}相同（{own.ToDisplayString()}）。");
             return new HotkeyConflict(first, second, own, message);
         }
 
@@ -3707,15 +3812,15 @@ internal sealed class SettingsWindow : Window
         {
             _fullscreenHotkeyAvailable = true;
             HideFullscreenBanner();
-            SetFullscreenHotkeyPill("已禁用 · 不注册", AppTheme.MutedBrush, AppTheme.ChipBackgroundBrush);
+            SetFullscreenHotkeyPill(Loc.T("已禁用 · 不注册"), AppTheme.MutedBrush, AppTheme.ChipBackgroundBrush);
             return;
         }
 
         if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
         {
             _fullscreenHotkeyAvailable = false;
-            ShowFullscreenBanner($"全屏热键无效：{parseError}", danger: true);
-            SetFullscreenHotkeyPill("热键无效 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowFullscreenBanner(Loc.F($"全屏热键无效：{parseError}"), danger: true);
+            SetFullscreenHotkeyPill(Loc.T("热键无效 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
 
@@ -3723,8 +3828,8 @@ internal sealed class SettingsWindow : Window
         if (conflict is not null)
         {
             _fullscreenHotkeyAvailable = false;
-            ShowFullscreenBanner(conflict.Message + "请更换。", danger: true);
-            SetFullscreenHotkeyPill($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.Fullscreen))}冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowFullscreenBanner(conflict.Message + Loc.T("请更换。"), danger: true);
+            SetFullscreenHotkeyPill(Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.Fullscreen))}冲突 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
 
@@ -3734,7 +3839,7 @@ internal sealed class SettingsWindow : Window
         {
             _fullscreenHotkeyAvailable = true;
             HideFullscreenBanner();
-            SetFullscreenHotkeyPill("已注册 · 可正常使用", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            SetFullscreenHotkeyPill(Loc.T("已注册 · 可正常使用"), AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
             return;
         }
 
@@ -3746,13 +3851,13 @@ internal sealed class SettingsWindow : Window
             _fullscreenHotkeyAvailable = true;
             if (sameAsInitial && !_initialFullscreenRegistered)
             {
-                ShowFullscreenBanner($"当前全屏热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。", danger: false);
-                SetFullscreenHotkeyPill("当前可用 · 待保存", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+                ShowFullscreenBanner(Loc.F($"当前全屏热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。"), danger: false);
+                SetFullscreenHotkeyPill(Loc.T("当前可用 · 待保存"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
             }
             else
             {
                 HideFullscreenBanner();
-                SetFullscreenHotkeyPill("可用 · 点击保存生效", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+                SetFullscreenHotkeyPill(Loc.T("可用 · 点击保存生效"), AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
             }
 
             return;
@@ -3760,10 +3865,10 @@ internal sealed class SettingsWindow : Window
 
         _fullscreenHotkeyAvailable = false;
         string message = sameAsInitial && !_initialFullscreenRegistered
-            ? $"当前全屏热键 {display} 被占用，无法注册，请更换或留空禁用"
-            : $"全屏热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用";
+            ? Loc.F($"当前全屏热键 {display} 被占用，无法注册，请更换或留空禁用")
+            : Loc.F($"全屏热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用");
         ShowFullscreenBanner(message, danger: true);
-        SetFullscreenHotkeyPill("被占用 · 无法注册", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+        SetFullscreenHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
     }
 
     private void ValidateFixedRegionHotkey()
@@ -3778,15 +3883,15 @@ internal sealed class SettingsWindow : Window
         {
             _fixedRegionHotkeyAvailable = true;
             HideFixedRegionBanner();
-            SetFixedRegionHotkeyPill("已禁用 · 不注册", AppTheme.MutedBrush, AppTheme.ChipBackgroundBrush);
+            SetFixedRegionHotkeyPill(Loc.T("已禁用 · 不注册"), AppTheme.MutedBrush, AppTheme.ChipBackgroundBrush);
             return;
         }
 
         if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
         {
             _fixedRegionHotkeyAvailable = false;
-            ShowFixedRegionBanner($"固定区域热键无效：{parseError}", danger: true);
-            SetFixedRegionHotkeyPill("热键无效 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowFixedRegionBanner(Loc.F($"固定区域热键无效：{parseError}"), danger: true);
+            SetFixedRegionHotkeyPill(Loc.T("热键无效 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
 
@@ -3794,8 +3899,8 @@ internal sealed class SettingsWindow : Window
         if (conflict is not null)
         {
             _fixedRegionHotkeyAvailable = false;
-            ShowFixedRegionBanner(conflict.Message + "请更换。", danger: true);
-            SetFixedRegionHotkeyPill($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.FixedRegion))}冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowFixedRegionBanner(conflict.Message + Loc.T("请更换。"), danger: true);
+            SetFixedRegionHotkeyPill(Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.FixedRegion))}冲突 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
 
@@ -3805,7 +3910,7 @@ internal sealed class SettingsWindow : Window
         {
             _fixedRegionHotkeyAvailable = true;
             HideFixedRegionBanner();
-            SetFixedRegionHotkeyPill("已注册 · 可正常使用", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            SetFixedRegionHotkeyPill(Loc.T("已注册 · 可正常使用"), AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
             return;
         }
 
@@ -3817,13 +3922,13 @@ internal sealed class SettingsWindow : Window
             _fixedRegionHotkeyAvailable = true;
             if (sameAsInitial && !_initialFixedRegionRegistered)
             {
-                ShowFixedRegionBanner($"当前固定区域热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。", danger: false);
-                SetFixedRegionHotkeyPill("当前可用 · 待保存", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+                ShowFixedRegionBanner(Loc.F($"当前固定区域热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。"), danger: false);
+                SetFixedRegionHotkeyPill(Loc.T("当前可用 · 待保存"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
             }
             else
             {
                 HideFixedRegionBanner();
-                SetFixedRegionHotkeyPill("可用 · 点击保存生效", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+                SetFixedRegionHotkeyPill(Loc.T("可用 · 点击保存生效"), AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
             }
 
             return;
@@ -3831,10 +3936,10 @@ internal sealed class SettingsWindow : Window
 
         _fixedRegionHotkeyAvailable = false;
         string message = sameAsInitial && !_initialFixedRegionRegistered
-            ? $"当前固定区域热键 {display} 被占用，无法注册，请更换或留空禁用"
-            : $"固定区域热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用";
+            ? Loc.F($"当前固定区域热键 {display} 被占用，无法注册，请更换或留空禁用")
+            : Loc.F($"固定区域热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用");
         ShowFixedRegionBanner(message, danger: true);
-        SetFixedRegionHotkeyPill("被占用 · 无法注册", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+        SetFixedRegionHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
     }
 
     private void ValidateQuickHotkey(QuickHotkeyRow row)
@@ -3849,15 +3954,15 @@ internal sealed class SettingsWindow : Window
         {
             row.Available = true;
             HideQuickBanner(row);
-            SetQuickHotkeyPill(row, "已禁用 · 不注册", AppTheme.MutedBrush, AppTheme.ChipBackgroundBrush);
+            SetQuickHotkeyPill(row, Loc.T("已禁用 · 不注册"), AppTheme.MutedBrush, AppTheme.ChipBackgroundBrush);
             return;
         }
 
         if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
         {
             row.Available = false;
-            ShowQuickBanner(row, $"{row.CommandName}热键无效：{parseError}", danger: true);
-            SetQuickHotkeyPill(row, "热键无效 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowQuickBanner(row, Loc.F($"{row.CommandName}热键无效：{parseError}"), danger: true);
+            SetQuickHotkeyPill(row, Loc.T("热键无效 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
 
@@ -3865,8 +3970,8 @@ internal sealed class SettingsWindow : Window
         if (conflict is not null)
         {
             row.Available = false;
-            ShowQuickBanner(row, conflict.Message + "请更换。", danger: true);
-            SetQuickHotkeyPill(row, $"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, row.Slot))}冲突", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowQuickBanner(row, conflict.Message + Loc.T("请更换。"), danger: true);
+            SetQuickHotkeyPill(row, Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, row.Slot))}冲突"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
 
@@ -3876,7 +3981,7 @@ internal sealed class SettingsWindow : Window
         {
             row.Available = true;
             HideQuickBanner(row);
-            SetQuickHotkeyPill(row, "已注册 · 可正常使用", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            SetQuickHotkeyPill(row, Loc.T("已注册 · 可正常使用"), AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
             return;
         }
 
@@ -3888,13 +3993,13 @@ internal sealed class SettingsWindow : Window
             row.Available = true;
             if (sameAsInitial && !row.InitialRegistered)
             {
-                ShowQuickBanner(row, $"当前{row.CommandName}热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。", danger: false);
-                SetQuickHotkeyPill(row, "当前可用 · 待保存", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+                ShowQuickBanner(row, Loc.F($"当前{row.CommandName}热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。"), danger: false);
+                SetQuickHotkeyPill(row, Loc.T("当前可用 · 待保存"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
             }
             else
             {
                 HideQuickBanner(row);
-                SetQuickHotkeyPill(row, "可用 · 点击保存生效", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+                SetQuickHotkeyPill(row, Loc.T("可用 · 点击保存生效"), AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
             }
 
             return;
@@ -3902,10 +4007,10 @@ internal sealed class SettingsWindow : Window
 
         row.Available = false;
         string message = sameAsInitial && !row.InitialRegistered
-            ? $"当前{row.CommandName}热键 {display} 被占用，无法注册，请更换或留空禁用"
-            : $"{row.CommandName}热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用";
+            ? Loc.F($"当前{row.CommandName}热键 {display} 被占用，无法注册，请更换或留空禁用")
+            : Loc.F($"{row.CommandName}热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用");
         ShowQuickBanner(row, message, danger: true);
-        SetQuickHotkeyPill(row, "被占用 · 无法注册", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+        SetQuickHotkeyPill(row, Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
     }
 
     private void ShowFixedRegionBanner(string message, bool danger)
@@ -3963,7 +4068,7 @@ internal sealed class SettingsWindow : Window
             button.Foreground = active ? Brushes.White : AppTheme.TextSecondaryBrush;
             button.BorderBrush = active ? Brushes.Transparent : AppTheme.BorderStrongBrush;
             button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
-            AutomationProperties.SetHelpText(button, active ? "已选中" : string.Empty);
+            AutomationProperties.SetHelpText(button, active ? Loc.T("已选中") : string.Empty);
         }
     }
 
@@ -4006,7 +4111,7 @@ internal sealed class SettingsWindow : Window
             button.Foreground = active ? Brushes.White : AppTheme.TextSecondaryBrush;
             button.BorderBrush = active ? Brushes.Transparent : AppTheme.BorderStrongBrush;
             button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
-            AutomationProperties.SetHelpText(button, active ? "已选中" : string.Empty);
+            AutomationProperties.SetHelpText(button, active ? Loc.T("已选中") : string.Empty);
         }
     }
 
@@ -4021,8 +4126,8 @@ internal sealed class SettingsWindow : Window
         if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
         {
             _hotkeyAvailable = false;
-            ShowHotkeyBanner($"热键无效：{parseError}", danger: true);
-            SetHotkeyPill("热键无效 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowHotkeyBanner(Loc.F($"热键无效：{parseError}"), danger: true);
+            SetHotkeyPill(Loc.T("热键无效 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             _saveButton.IsEnabled = false;
             return;
         }
@@ -4031,8 +4136,8 @@ internal sealed class SettingsWindow : Window
         if (conflict is not null)
         {
             _hotkeyAvailable = false;
-            ShowHotkeyBanner(conflict.Message + "请更换。", danger: true);
-            SetHotkeyPill($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.Primary))}冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowHotkeyBanner(conflict.Message + Loc.T("请更换。"), danger: true);
+            SetHotkeyPill(Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.Primary))}冲突 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             _saveButton.IsEnabled = false;
             return;
         }
@@ -4042,7 +4147,7 @@ internal sealed class SettingsWindow : Window
         {
             _hotkeyAvailable = true;
             HideHotkeyBanner();
-            SetHotkeyPill("已注册 · 可正常使用", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            SetHotkeyPill(Loc.T("已注册 · 可正常使用"), AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
             _saveButton.IsEnabled = true;
             return;
         }
@@ -4056,13 +4161,13 @@ internal sealed class SettingsWindow : Window
             _hotkeyAvailable = true;
             if (sameAsInitial && !_initialHotkeyRegistered)
             {
-                ShowHotkeyBanner($"当前热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。", danger: false);
-                SetHotkeyPill("当前可用 · 待保存", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+                ShowHotkeyBanner(Loc.F($"当前热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。"), danger: false);
+                SetHotkeyPill(Loc.T("当前可用 · 待保存"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
             }
             else
             {
                 HideHotkeyBanner();
-                SetHotkeyPill("可用 · 点击保存生效", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+                SetHotkeyPill(Loc.T("可用 · 点击保存生效"), AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
             }
 
             _saveButton.IsEnabled = true;
@@ -4071,10 +4176,10 @@ internal sealed class SettingsWindow : Window
 
         _hotkeyAvailable = false;
         string message = sameAsInitial && !_initialHotkeyRegistered
-            ? $"当前热键 {display} 被占用，无法注册，请更换"
-            : $"热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换其他热键";
+            ? Loc.F($"当前热键 {display} 被占用，无法注册，请更换")
+            : Loc.F($"热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换其他热键");
         ShowHotkeyBanner(message, danger: true);
-        SetHotkeyPill("被占用 · 无法注册", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+        SetHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
         _saveButton.IsEnabled = false;
     }
 
@@ -4123,26 +4228,26 @@ internal sealed class SettingsWindow : Window
         {
             quickRow.Recording = true;
             quickRow.BeforeRecording = quickRow.Box.Text;
-            quickRow.RecordButton.Content = "停止录制";
-            SetQuickHotkeyPill(quickRow, "正在录制 · 按 Esc 取消", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+            quickRow.RecordButton.Content = Loc.T("停止录制");
+            SetQuickHotkeyPill(quickRow, Loc.T("正在录制 · 按 Esc 取消"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
         }
         else if (fixedRegion)
         {
             _fixedRegionHotkeyBeforeRecording = _fixedRegionHotkeyBox.Text;
-            _fixedRegionRecordButton.Content = "停止录制";
-            SetFixedRegionHotkeyPill("正在录制 · 按 Esc 取消", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+            _fixedRegionRecordButton.Content = Loc.T("停止录制");
+            SetFixedRegionHotkeyPill(Loc.T("正在录制 · 按 Esc 取消"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
         }
         else if (fullscreen)
         {
             _fullscreenHotkeyBeforeRecording = _fullscreenHotkeyBox.Text;
-            _fullscreenRecordButton.Content = "停止录制";
-            SetFullscreenHotkeyPill("正在录制 · 按 Esc 取消", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+            _fullscreenRecordButton.Content = Loc.T("停止录制");
+            SetFullscreenHotkeyPill(Loc.T("正在录制 · 按 Esc 取消"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
         }
         else
         {
             _hotkeyBeforeRecording = _hotkeyBox.Text;
-            _recordButton.Content = "停止录制";
-            SetHotkeyPill("正在录制 · 按 Esc 取消", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+            _recordButton.Content = Loc.T("停止录制");
+            SetHotkeyPill(Loc.T("正在录制 · 按 Esc 取消"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
         }
 
         ShowError(string.Empty);
@@ -4177,7 +4282,7 @@ internal sealed class SettingsWindow : Window
         if (wasQuick is not null)
         {
             wasQuick.Recording = false;
-            wasQuick.RecordButton.Content = "录制";
+            wasQuick.RecordButton.Content = Loc.T("录制");
             if (restoreOriginal)
             {
                 wasQuick.Box.Text = wasQuick.BeforeRecording;
@@ -4185,7 +4290,7 @@ internal sealed class SettingsWindow : Window
         }
         else if (wasFixedRegion)
         {
-            _fixedRegionRecordButton.Content = "录制固定区域热键";
+            _fixedRegionRecordButton.Content = Loc.T("录制固定区域热键");
             if (restoreOriginal)
             {
                 _fixedRegionHotkeyBox.Text = _fixedRegionHotkeyBeforeRecording;
@@ -4193,7 +4298,7 @@ internal sealed class SettingsWindow : Window
         }
         else if (wasFullscreen)
         {
-            _fullscreenRecordButton.Content = "录制全屏热键";
+            _fullscreenRecordButton.Content = Loc.T("录制全屏热键");
             if (restoreOriginal)
             {
                 _fullscreenHotkeyBox.Text = _fullscreenHotkeyBeforeRecording;
@@ -4201,7 +4306,7 @@ internal sealed class SettingsWindow : Window
         }
         else
         {
-            _recordButton.Content = "录制热键";
+            _recordButton.Content = Loc.T("录制热键");
             if (restoreOriginal)
             {
                 _hotkeyBox.Text = _hotkeyBeforeRecording;
@@ -4291,25 +4396,25 @@ internal sealed class SettingsWindow : Window
             if (quickRow is not null)
             {
                 quickRow.Recording = false;
-                quickRow.RecordButton.Content = "录制";
+                quickRow.RecordButton.Content = Loc.T("录制");
                 quickRow.Box.Text = gesture.ToDisplayString();
                 AppLog.Info($"{quickRow.LogName} recorded gesture={gesture.ToDisplayString()}");
             }
             else if (fixedRegion)
             {
-                _fixedRegionRecordButton.Content = "录制固定区域热键";
+                _fixedRegionRecordButton.Content = Loc.T("录制固定区域热键");
                 _fixedRegionHotkeyBox.Text = gesture.ToDisplayString();
                 AppLog.Info($"fixed-region-hotkey recorded gesture={gesture.ToDisplayString()}");
             }
             else if (fullscreen)
             {
-                _fullscreenRecordButton.Content = "录制全屏热键";
+                _fullscreenRecordButton.Content = Loc.T("录制全屏热键");
                 _fullscreenHotkeyBox.Text = gesture.ToDisplayString();
                 AppLog.Info($"fullscreen-hotkey recorded gesture={gesture.ToDisplayString()}");
             }
             else
             {
-                _recordButton.Content = "录制热键";
+                _recordButton.Content = Loc.T("录制热键");
                 _hotkeyBox.Text = gesture.ToDisplayString();
                 AppLog.Info($"hotkey recorded gesture={gesture.ToDisplayString()}");
             }
@@ -4351,13 +4456,13 @@ internal sealed class SettingsWindow : Window
         _fontPreviewText.FontFamily = AppTheme.FontFamilyForSource(resolution.EffectiveSource);
         if (resolution.IsFallback)
         {
-            string message = resolution.Notice ?? $"本机未安装「{requested}」，当前使用 {resolution.EffectiveDisplayName}";
+            string message = resolution.Notice ?? Loc.F($"本机未安装「{requested}」，当前使用 {resolution.EffectiveDisplayName}");
             _fontHint.Text = message;
             StyleStatusPill(_fontStatusPill, _fontStatusDot, _fontHint, message, AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
         }
         else
         {
-            string message = $"当前使用：{resolution.EffectiveDisplayName}（{resolution.EffectiveSource}）";
+            string message = Loc.F($"当前使用：{resolution.EffectiveDisplayName}（{resolution.EffectiveSource}）");
             _fontHint.Text = message;
             StyleStatusPill(_fontStatusPill, _fontStatusDot, _fontHint, message, AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
         }
@@ -4420,7 +4525,7 @@ internal sealed class SettingsWindow : Window
         {
             var empty = new TextBlock
             {
-                Text = "未找到匹配的已安装字体",
+                Text = Loc.T("未找到匹配的已安装字体"),
                 FontFamily = AppTheme.FontFamily,
                 FontSize = 12.5,
                 Foreground = AppTheme.MutedBrush,
@@ -4631,9 +4736,9 @@ internal sealed class SettingsWindow : Window
         string entered = _saveDirBox.Text.Trim();
         string resolved = CaptureNaming.ResolveSaveDirectory(entered);
         _saveDirInfo.Text = entered.Length == 0
-            ? $"当前使用默认目录：{resolved}\n默认目录来自 Windows“图片”已知文件夹下的 Screenshots。"
-            : $"当前生效目录：{resolved}\n留空或点击“恢复默认”即回到默认目录：{_defaultDirectory}";
-        string pillText = entered.Length == 0 ? "当前使用默认目录" : "当前使用自定义目录";
+            ? Loc.F($"当前使用默认目录：{resolved}\n默认目录来自 Windows“图片”已知文件夹下的 Screenshots。")
+            : Loc.F($"当前生效目录：{resolved}\n留空或点击“恢复默认”即回到默认目录：{_defaultDirectory}");
+        string pillText = entered.Length == 0 ? Loc.T("当前使用默认目录") : Loc.T("当前使用自定义目录");
         Brush fg = entered.Length == 0 ? AppTheme.SuccessBrush : AppTheme.AccentTextBrush;
         Brush bg = entered.Length == 0 ? AppTheme.SuccessSoftBrush : AppTheme.AccentSoftBrush;
         StyleStatusPill(_saveDirStatusPill, _saveDirStatusDot, _saveDirStatusText, pillText, fg, bg);
@@ -4646,7 +4751,7 @@ internal sealed class SettingsWindow : Window
             string current = CaptureNaming.ResolveSaveDirectory(_saveDirBox.Text);
             var dialog = new OpenFolderDialog
             {
-                Title = "选择截图保存目录",
+                Title = Loc.T("选择截图保存目录"),
                 Multiselect = false,
             };
             if (Directory.Exists(current))
@@ -4661,7 +4766,7 @@ internal sealed class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            ShowError("无法打开文件夹选择对话框：" + ex.Message);
+            ShowError(Loc.T("无法打开文件夹选择对话框：") + ex.Message);
         }
     }
 
@@ -4717,8 +4822,8 @@ internal sealed class SettingsWindow : Window
         int sequence = CaptureNaming.PeekSequence();
         if (!CaptureNaming.TryNormalizeFileNameTemplate(raw, out string normalized, out string? error))
         {
-            StyleStatusPill(_fileNameTemplateStatusPill, _fileNameTemplateStatusDot, _fileNameTemplateStatusText, "模板无效", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
-            _fileNameTemplateHint.Text = $"模板无效：{error}（保存时会拒绝，可点击“恢复默认”）。";
+            StyleStatusPill(_fileNameTemplateStatusPill, _fileNameTemplateStatusDot, _fileNameTemplateStatusText, Loc.T("模板无效"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            _fileNameTemplateHint.Text = Loc.F($"模板无效：{error}（保存时会拒绝，可点击“恢复默认”）。");
             _fileNameTemplateHint.Foreground = AppTheme.DangerBrush;
             foreach (TextBlock preview in _fileNamePreviewTexts)
             {
@@ -4734,18 +4839,18 @@ internal sealed class SettingsWindow : Window
             _fileNameTemplateStatusPill,
             _fileNameTemplateStatusDot,
             _fileNameTemplateStatusText,
-            isDefault ? "默认模板" : "自定义模板",
+            isDefault ? Loc.T("默认模板") : Loc.T("自定义模板"),
             isDefault ? AppTheme.SuccessBrush : AppTheme.AccentTextBrush,
             isDefault ? AppTheme.SuccessSoftBrush : AppTheme.AccentSoftBrush);
-        _fileNameTemplateHint.Text = $"示例时间：{now:yyyy-MM-dd HH:mm:ss} · 下一个流水号 #{sequence} · 扩展名 {SaveFormats.GetExtension(_saveFormat)} 跟随当前保存格式 {SaveFormats.GetDisplayName(_saveFormat)}（实际取打开另存为对话框/直接保存时的本地时间、真实尺寸与关联窗口）";
+        _fileNameTemplateHint.Text = Loc.F($"示例时间：{now:yyyy-MM-dd HH:mm:ss} · 下一个流水号 #{sequence} · 扩展名 {SaveFormats.GetExtension(_saveFormat)} 跟随当前保存格式 {SaveFormats.GetDisplayName(_saveFormat)}（实际取打开另存为对话框/直接保存时的本地时间、真实尺寸与关联窗口）");
         _fileNameTemplateHint.Foreground = AppTheme.MutedBrush;
         CaptureFileType[] types = { CaptureFileType.Screenshot, CaptureFileType.LongScreenshot, CaptureFileType.Pin };
         int[] sampleWidths = { 1920, 1080, 800 };
         int[] sampleHeights = { 1080, 2400, 600 };
         for (int i = 0; i < types.Length; i++)
         {
-            string? sampleWindow = types[i] == CaptureFileType.Pin ? null : "示例窗口";
-            string? sampleApp = types[i] == CaptureFileType.Pin ? null : "示例应用";
+            string? sampleWindow = types[i] == CaptureFileType.Pin ? null : Loc.T("示例窗口");
+            string? sampleApp = types[i] == CaptureFileType.Pin ? null : Loc.T("示例应用");
             _fileNamePreviewTexts[i].Text = CaptureNaming.FormatFileName(now, types[i], normalized, sequence, _saveFormat, sampleWidths[i], sampleHeights[i], sampleWindow, sampleApp);
             _fileNamePreviewTexts[i].Foreground = AppTheme.TextBrush;
             AutomationProperties.SetName(_fileNamePreviewTexts[i], _fileNamePreviewTexts[i].Text);
@@ -4766,9 +4871,9 @@ internal sealed class SettingsWindow : Window
         string hotkeyText = _hotkeyBox.Text.Trim();
         if (!HotkeyGesture.TryParse(hotkeyText, out HotkeyGesture gesture, out string hotkeyError))
         {
-            string message = $"热键无效：{hotkeyError} 未保存任何更改，原热键保持不变。";
+            string message = Loc.F($"热键无效：{hotkeyError} 未保存任何更改，原热键保持不变。");
             SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-            ShowHotkeyBanner($"热键无效：{hotkeyError}", danger: true);
+            ShowHotkeyBanner(Loc.F($"热键无效：{hotkeyError}"), danger: true);
             ShowError(message);
             _saveButton.IsEnabled = false;
             _hotkeyBox.Focus();
@@ -4777,7 +4882,7 @@ internal sealed class SettingsWindow : Window
 
         if (!_hotkeyAvailable)
         {
-            string message = $"热键 {gesture.ToDisplayString()} 不可用（被占用），已禁止保存该热键；请更换其他热键。原热键保持不变，未保存任何更改。";
+            string message = Loc.F($"热键 {gesture.ToDisplayString()} 不可用（被占用），已禁止保存该热键；请更换其他热键。原热键保持不变，未保存任何更改。");
             SelectPage(SettingsPage.Hotkey, focusPrimary: false);
             ShowError(message);
             _hotkeyBox.Focus();
@@ -4791,9 +4896,9 @@ internal sealed class SettingsWindow : Window
         {
             if (!HotkeyGesture.TryParse(fullscreenText, out HotkeyGesture parsedFullscreen, out string fullscreenError))
             {
-                string message = $"全屏截图热键无效：{fullscreenError} 未保存任何更改，原热键保持不变。";
+                string message = Loc.F($"全屏截图热键无效：{fullscreenError} 未保存任何更改，原热键保持不变。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-                ShowFullscreenBanner($"全屏热键无效：{fullscreenError}", danger: true);
+                ShowFullscreenBanner(Loc.F($"全屏热键无效：{fullscreenError}"), danger: true);
                 ShowError(message);
                 _saveButton.IsEnabled = false;
                 _fullscreenHotkeyBox.Focus();
@@ -4803,9 +4908,9 @@ internal sealed class SettingsWindow : Window
             HotkeyConflict? fsConflict = FindConflictAgainstAll(HotkeySlot.Fullscreen, parsedFullscreen);
             if (fsConflict is not null)
             {
-                string message = fsConflict.Message + "未保存任何更改；请更换全屏热键或留空禁用。";
+                string message = fsConflict.Message + Loc.T("未保存任何更改；请更换全屏热键或留空禁用。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-                ShowFullscreenBanner(fsConflict.Message + "请更换或留空禁用。", danger: true);
+                ShowFullscreenBanner(fsConflict.Message + Loc.T("请更换或留空禁用。"), danger: true);
                 ShowError(message);
                 _saveButton.IsEnabled = false;
                 _fullscreenHotkeyBox.Focus();
@@ -4814,7 +4919,7 @@ internal sealed class SettingsWindow : Window
 
             if (!_fullscreenHotkeyAvailable)
             {
-                string message = $"全屏截图热键 {parsedFullscreen.ToDisplayString()} 不可用（被占用或与截图热键冲突），已禁止保存；请更换全屏热键或留空禁用。原热键保持不变，未保存任何更改。";
+                string message = Loc.F($"全屏截图热键 {parsedFullscreen.ToDisplayString()} 不可用（被占用或与截图热键冲突），已禁止保存；请更换全屏热键或留空禁用。原热键保持不变，未保存任何更改。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
                 ShowError(message);
                 _fullscreenHotkeyBox.Focus();
@@ -4831,9 +4936,9 @@ internal sealed class SettingsWindow : Window
         {
             if (!HotkeyGesture.TryParse(fixedRegionText, out HotkeyGesture parsedFixedRegion, out string fixedRegionError))
             {
-                string message = $"固定区域截图热键无效：{fixedRegionError} 未保存任何更改，原热键保持不变。";
+                string message = Loc.F($"固定区域截图热键无效：{fixedRegionError} 未保存任何更改，原热键保持不变。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-                ShowFixedRegionBanner($"固定区域热键无效：{fixedRegionError}", danger: true);
+                ShowFixedRegionBanner(Loc.F($"固定区域热键无效：{fixedRegionError}"), danger: true);
                 ShowError(message);
                 _saveButton.IsEnabled = false;
                 _fixedRegionHotkeyBox.Focus();
@@ -4843,9 +4948,9 @@ internal sealed class SettingsWindow : Window
             HotkeyConflict? fixedConflict = FindConflictAgainstAll(HotkeySlot.FixedRegion, parsedFixedRegion);
             if (fixedConflict is not null)
             {
-                string message = fixedConflict.Message + "未保存任何更改；请更换固定区域热键或留空禁用。";
+                string message = fixedConflict.Message + Loc.T("未保存任何更改；请更换固定区域热键或留空禁用。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-                ShowFixedRegionBanner(fixedConflict.Message + "请更换或留空禁用。", danger: true);
+                ShowFixedRegionBanner(fixedConflict.Message + Loc.T("请更换或留空禁用。"), danger: true);
                 ShowError(message);
                 _saveButton.IsEnabled = false;
                 _fixedRegionHotkeyBox.Focus();
@@ -4854,7 +4959,7 @@ internal sealed class SettingsWindow : Window
 
             if (!_fixedRegionHotkeyAvailable)
             {
-                string message = $"固定区域截图热键 {parsedFixedRegion.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换固定区域热键或留空禁用。原热键保持不变，未保存任何更改。";
+                string message = Loc.F($"固定区域截图热键 {parsedFixedRegion.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换固定区域热键或留空禁用。原热键保持不变，未保存任何更改。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
                 ShowError(message);
                 _fixedRegionHotkeyBox.Focus();
@@ -4877,9 +4982,9 @@ internal sealed class SettingsWindow : Window
 
             if (!HotkeyGesture.TryParse(quickText, out HotkeyGesture parsedQuick, out string quickError))
             {
-                string message = $"{row.CommandName}热键无效：{quickError} 未保存任何更改，原热键保持不变。";
+                string message = Loc.F($"{row.CommandName}热键无效：{quickError} 未保存任何更改，原热键保持不变。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-                ShowQuickBanner(row, $"{row.CommandName}热键无效：{quickError}", danger: true);
+                ShowQuickBanner(row, Loc.F($"{row.CommandName}热键无效：{quickError}"), danger: true);
                 ShowError(message);
                 _saveButton.IsEnabled = false;
                 row.Box.Focus();
@@ -4889,9 +4994,9 @@ internal sealed class SettingsWindow : Window
             HotkeyConflict? quickConflict = FindConflictAgainstAll(row.Slot, parsedQuick);
             if (quickConflict is not null)
             {
-                string message = quickConflict.Message + "未保存任何更改；请更换该热键或留空禁用。";
+                string message = quickConflict.Message + Loc.T("未保存任何更改；请更换该热键或留空禁用。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-                ShowQuickBanner(row, quickConflict.Message + "请更换或留空禁用。", danger: true);
+                ShowQuickBanner(row, quickConflict.Message + Loc.T("请更换或留空禁用。"), danger: true);
                 ShowError(message);
                 _saveButton.IsEnabled = false;
                 row.Box.Focus();
@@ -4900,7 +5005,7 @@ internal sealed class SettingsWindow : Window
 
             if (!row.Available)
             {
-                string message = $"{row.CommandName}热键 {parsedQuick.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换或留空禁用。原热键保持不变，未保存任何更改。";
+                string message = Loc.F($"{row.CommandName}热键 {parsedQuick.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换或留空禁用。原热键保持不变，未保存任何更改。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
                 ShowError(message);
                 row.Box.Focus();
@@ -4912,7 +5017,7 @@ internal sealed class SettingsWindow : Window
 
         if (!SettingsCodec.TryNormalizeWatermarkText(_watermarkTextBox.Text, out string watermarkText))
         {
-            string message = $"水印文字无效（最多 {AppSettings.MaxWatermarkTextLength} 个字符且不能包含控制字符），未保存任何更改。";
+            string message = Loc.F($"水印文字无效（最多 {AppSettings.MaxWatermarkTextLength} 个字符且不能包含控制字符），未保存任何更改。");
             SelectPage(SettingsPage.Switches, focusPrimary: false);
             ShowError(message);
             _watermarkTextBox.Focus();
@@ -4922,7 +5027,7 @@ internal sealed class SettingsWindow : Window
         if (!int.TryParse(_thresholdBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int threshold) ||
             threshold < AppSettings.MinSnapThresholdPx || threshold > AppSettings.MaxSnapThresholdPx)
         {
-            string message = $"吸附阈值需为 {AppSettings.MinSnapThresholdPx}–{AppSettings.MaxSnapThresholdPx} 的整数（物理像素），未保存任何更改。";
+            string message = Loc.F($"吸附阈值需为 {AppSettings.MinSnapThresholdPx}–{AppSettings.MaxSnapThresholdPx} 的整数（物理像素），未保存任何更改。");
             SelectPage(SettingsPage.Switches, focusPrimary: false);
             ShowError(message);
             _thresholdBox.Focus();
@@ -4931,7 +5036,7 @@ internal sealed class SettingsWindow : Window
 
         if (!CaptureNaming.TryNormalizeFileNameTemplate(_fileNameTemplateBox.Text, out string fileNameTemplate, out string? templateError))
         {
-            string message = $"文件名模板无效：{templateError}；未保存任何更改（可点击“恢复默认”）。";
+            string message = Loc.F($"文件名模板无效：{templateError}；未保存任何更改（可点击“恢复默认”）。");
             SelectPage(SettingsPage.Save, focusPrimary: false);
             ShowError(message);
             _fileNameTemplateBox.Focus();
@@ -4941,7 +5046,7 @@ internal sealed class SettingsWindow : Window
         // v0.19 自定义命令 / 图床上传校验
         if (!CustomCommandRules.TryNormalizeCommand(_customCommandBox.Text, out string customCommand, out string? customCommandError))
         {
-            string message = $"自定义命令无效：{customCommandError} 未保存任何更改。";
+            string message = Loc.F($"自定义命令无效：{customCommandError} 未保存任何更改。");
             SelectPage(SettingsPage.Switches, focusPrimary: false);
             ShowError(message);
             _customCommandBox.Focus();
@@ -4950,7 +5055,7 @@ internal sealed class SettingsWindow : Window
 
         if (_customCommandEnabledBox.IsChecked == true && customCommand.Length == 0)
         {
-            string message = "已启用自定义命令但命令为空，请填写命令或关闭开关。未保存任何更改。";
+            string message = Loc.T("已启用自定义命令但命令为空，请填写命令或关闭开关。未保存任何更改。");
             SelectPage(SettingsPage.Switches, focusPrimary: false);
             ShowError(message);
             _customCommandBox.Focus();
@@ -4959,7 +5064,7 @@ internal sealed class SettingsWindow : Window
 
         if (!ImageHostRules.TryNormalizeUrl(_imageHostUrlBox.Text, out string imageHostUrl, out string? imageHostUrlError))
         {
-            string message = $"图床上传地址无效：{imageHostUrlError} 未保存任何更改。";
+            string message = Loc.F($"图床上传地址无效：{imageHostUrlError} 未保存任何更改。");
             SelectPage(SettingsPage.Switches, focusPrimary: false);
             ShowError(message);
             _imageHostUrlBox.Focus();
@@ -4968,7 +5073,7 @@ internal sealed class SettingsWindow : Window
 
         if (_imageHostEnabledBox.IsChecked == true && imageHostUrl.Length == 0)
         {
-            string message = "已启用图床上传但上传地址为空，请填写 http/https 地址或关闭开关。未保存任何更改。";
+            string message = Loc.T("已启用图床上传但上传地址为空，请填写 http/https 地址或关闭开关。未保存任何更改。");
             SelectPage(SettingsPage.Switches, focusPrimary: false);
             ShowError(message);
             _imageHostUrlBox.Focus();
@@ -4977,7 +5082,7 @@ internal sealed class SettingsWindow : Window
 
         if (!ImageHostRules.TryNormalizeHeaders(_imageHostHeadersBox.Text, out string imageHostHeaders, out string? imageHostHeadersError))
         {
-            string message = $"图床请求头无效：{imageHostHeadersError} 未保存任何更改。";
+            string message = Loc.F($"图床请求头无效：{imageHostHeadersError} 未保存任何更改。");
             SelectPage(SettingsPage.Switches, focusPrimary: false);
             ShowError(message);
             _imageHostHeadersBox.Focus();
@@ -4986,7 +5091,7 @@ internal sealed class SettingsWindow : Window
 
         if (!ImageHostRules.TryNormalizeFieldName(_imageHostFieldBox.Text, out string imageHostField, out string? imageHostFieldError))
         {
-            string message = $"图床文件字段名无效：{imageHostFieldError} 未保存任何更改。";
+            string message = Loc.F($"图床文件字段名无效：{imageHostFieldError} 未保存任何更改。");
             SelectPage(SettingsPage.Switches, focusPrimary: false);
             ShowError(message);
             _imageHostFieldBox.Focus();
@@ -4995,7 +5100,7 @@ internal sealed class SettingsWindow : Window
 
         if (!ImageHostRules.TryNormalizeLinkPath(_imageHostLinkPathBox.Text, out string imageHostLinkPath, out string? imageHostLinkPathError))
         {
-            string message = $"图床响应链接字段无效：{imageHostLinkPathError} 未保存任何更改。";
+            string message = Loc.F($"图床响应链接字段无效：{imageHostLinkPathError} 未保存任何更改。");
             SelectPage(SettingsPage.Switches, focusPrimary: false);
             ShowError(message);
             _imageHostLinkPathBox.Focus();
@@ -5006,7 +5111,7 @@ internal sealed class SettingsWindow : Window
         string uiFontCandidate = requestedFontText.Length == 0 ? AppBrand.DefaultUiFont : requestedFontText;
         if (!SettingsCodec.TryNormalizeUiFont(uiFontCandidate, out string uiFont))
         {
-            string message = $"界面字体无效（为空、超过 {AppSettings.MaxUiFontLength} 个字符或包含控制字符），未保存任何更改。";
+            string message = Loc.F($"界面字体无效（为空、超过 {AppSettings.MaxUiFontLength} 个字符或包含控制字符），未保存任何更改。");
             SelectPage(SettingsPage.Appearance, focusPrimary: false);
             ShowError(message);
             _fontBox.Focus();
@@ -5061,6 +5166,7 @@ internal sealed class SettingsWindow : Window
             ImageHostLinkPath = imageHostLinkPath,
             ImageHostTrigger = _imageHostTrigger,
             ThemeMode = _themeMode,
+            UiLanguage = _uiLanguage,
         };
 
         SettingsApplyResult result;
@@ -5070,7 +5176,7 @@ internal sealed class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            result = SettingsApplyResult.Fail("保存设置失败：" + ex.Message);
+            result = SettingsApplyResult.Fail(Loc.T("保存设置失败：") + ex.Message);
         }
 
         if (!result.Success)

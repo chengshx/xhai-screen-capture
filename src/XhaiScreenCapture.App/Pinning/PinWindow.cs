@@ -1,4 +1,5 @@
 using System.IO;
+using XhaiScreenCapture.Core.Ui;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -135,7 +136,7 @@ internal sealed class PinWindow : Window
             FocusVisualStyle = null,
             IsHitTestVisible = true,
         };
-        AutomationProperties.SetName(_frameBorder, $"贴图 {id}");
+        AutomationProperties.SetName(_frameBorder, Loc.F($"贴图 {id}"));
         _frameBorder.PreviewMouseWheel += OnFramePreviewMouseWheel;
 
         _contextMenu = BuildContextMenu();
@@ -191,63 +192,63 @@ internal sealed class PinWindow : Window
         var menu = new ContextMenu();
         AppTheme.ApplyDarkContextMenuStyle(menu);
 
-        var copyItem = new MenuItem { Header = "复制图像" };
+        var copyItem = new MenuItem { Header = Loc.T("复制图像") };
         AppTheme.StyleDarkMenuItem(copyItem);
-        AutomationProperties.SetName(copyItem, "复制图像");
+        AutomationProperties.SetName(copyItem, Loc.T("复制图像"));
         copyItem.Click += (_, _) => CopyImage();
         menu.Items.Add(copyItem);
 
-        var saveItem = new MenuItem { Header = "另存为…" };
+        var saveItem = new MenuItem { Header = Loc.T("另存为…") };
         AppTheme.StyleDarkMenuItem(saveItem);
-        AutomationProperties.SetName(saveItem, "贴图另存为");
+        AutomationProperties.SetName(saveItem, Loc.T("贴图另存为"));
         saveItem.Click += (_, _) => SaveAsPng();
         menu.Items.Add(saveItem);
 
-        var ocrItem = new MenuItem { Header = "提取文字" };
+        var ocrItem = new MenuItem { Header = Loc.T("提取文字") };
         AppTheme.StyleDarkMenuItem(ocrItem);
-        AutomationProperties.SetName(ocrItem, "提取文字");
+        AutomationProperties.SetName(ocrItem, Loc.T("提取文字"));
         ocrItem.Click += (_, _) => ExtractText();
         menu.Items.Add(ocrItem);
 
         menu.Items.Add(CreateSeparator());
 
-        var rotateRightItem = new MenuItem { Header = "向右旋转 90°" };
+        var rotateRightItem = new MenuItem { Header = Loc.T("向右旋转 90°") };
         AppTheme.StyleDarkMenuItem(rotateRightItem);
-        AutomationProperties.SetName(rotateRightItem, "向右旋转 90°");
+        AutomationProperties.SetName(rotateRightItem, Loc.T("向右旋转 90°"));
         rotateRightItem.Click += (_, _) => ApplyTransform(PinTransformKind.RotateRight90);
         menu.Items.Add(rotateRightItem);
 
-        var rotateLeftItem = new MenuItem { Header = "向左旋转 90°" };
+        var rotateLeftItem = new MenuItem { Header = Loc.T("向左旋转 90°") };
         AppTheme.StyleDarkMenuItem(rotateLeftItem);
-        AutomationProperties.SetName(rotateLeftItem, "向左旋转 90°");
+        AutomationProperties.SetName(rotateLeftItem, Loc.T("向左旋转 90°"));
         rotateLeftItem.Click += (_, _) => ApplyTransform(PinTransformKind.RotateLeft90);
         menu.Items.Add(rotateLeftItem);
 
-        var flipHorizontalItem = new MenuItem { Header = "水平翻转" };
+        var flipHorizontalItem = new MenuItem { Header = Loc.T("水平翻转") };
         AppTheme.StyleDarkMenuItem(flipHorizontalItem);
-        AutomationProperties.SetName(flipHorizontalItem, "水平翻转");
+        AutomationProperties.SetName(flipHorizontalItem, Loc.T("水平翻转"));
         flipHorizontalItem.Click += (_, _) => ApplyTransform(PinTransformKind.FlipHorizontal);
         menu.Items.Add(flipHorizontalItem);
 
-        var flipVerticalItem = new MenuItem { Header = "垂直翻转" };
+        var flipVerticalItem = new MenuItem { Header = Loc.T("垂直翻转") };
         AppTheme.StyleDarkMenuItem(flipVerticalItem);
-        AutomationProperties.SetName(flipVerticalItem, "垂直翻转");
+        AutomationProperties.SetName(flipVerticalItem, Loc.T("垂直翻转"));
         flipVerticalItem.Click += (_, _) => ApplyTransform(PinTransformKind.FlipVertical);
         menu.Items.Add(flipVerticalItem);
 
         menu.Items.Add(CreateSeparator());
 
-        var clickThroughItem = new MenuItem { Header = "鼠标穿透", IsCheckable = true, IsChecked = false };
+        var clickThroughItem = new MenuItem { Header = Loc.T("鼠标穿透"), IsCheckable = true, IsChecked = false };
         AppTheme.StyleDarkMenuItem(clickThroughItem);
-        AutomationProperties.SetName(clickThroughItem, "鼠标穿透");
+        AutomationProperties.SetName(clickThroughItem, Loc.T("鼠标穿透"));
         clickThroughItem.Click += (_, _) => SetClickThrough(!_clickThrough);
         menu.Items.Add(clickThroughItem);
 
         menu.Items.Add(CreateSeparator());
 
-        var closeItem = new MenuItem { Header = "关闭" };
+        var closeItem = new MenuItem { Header = Loc.T("关闭") };
         AppTheme.StyleDarkMenuItem(closeItem);
-        AutomationProperties.SetName(closeItem, "关闭贴图");
+        AutomationProperties.SetName(closeItem, Loc.T("关闭贴图"));
         closeItem.Click += (_, _) => Close();
         menu.Items.Add(closeItem);
 
@@ -670,7 +671,7 @@ internal sealed class PinWindow : Window
 
         var dialog = new SaveFileDialog
         {
-            Title = $"贴图另存为 {SaveFormats.GetDisplayName(format)}",
+            Title = Loc.F($"贴图另存为 {SaveFormats.GetDisplayName(format)}"),
             Filter = SaveFormats.GetDialogFilter(format),
             DefaultExt = SaveFormats.GetExtension(format),
             AddExtension = true,

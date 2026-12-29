@@ -1,3 +1,5 @@
+using XhaiScreenCapture.Core.Ui;
+
 namespace XhaiScreenCapture.Core.Ocr;
 
 /// <summary>v0.17 OCR 识别语言设置：自动（中文优先，默认）/ 简体中文 / 英文。</summary>
@@ -61,9 +63,9 @@ public static class OcrLanguageModes
 
     public static string ToDisplayName(OcrLanguageMode mode) => mode switch
     {
-        OcrLanguageMode.ChineseSimplified => "简体中文 (zh-Hans-CN)",
-        OcrLanguageMode.English => "英文 (en-US)",
-        _ => "自动（中文优先）",
+        OcrLanguageMode.ChineseSimplified => Loc.T("简体中文 (zh-Hans-CN)"),
+        OcrLanguageMode.English => Loc.T("英文 (en-US)"),
+        _ => Loc.T("自动（中文优先）"),
     };
 
     /// <summary>显式语言模式对应的 BCP-47 语言标签；自动模式返回 null（由 OCR 服务按中文→英文选择）。</summary>
@@ -111,14 +113,14 @@ public static class OcrLanguagePlanner
         }
 
         string? autoTag = Find(available, ChineseTag) ?? Find(available, EnglishTag);
-        string availableText = available.Count == 0 ? "无" : string.Join(", ", available);
+        string availableText = available.Count == 0 ? Loc.T("无") : string.Join(", ", available);
 
         if (requested == OcrLanguageMode.Auto)
         {
             if (autoTag is null)
             {
                 return new OcrLanguageSelection(false, requested, string.Empty, false, null,
-                    $"未找到可用的 OCR 语言包（需要 {ChineseTag} 或 {EnglishTag}；已安装：[{availableText}]）。请在 Windows 设置中安装对应语言的 OCR 功能。");
+                    Loc.F($"未找到可用的 OCR 语言包（需要 {ChineseTag} 或 {EnglishTag}；已安装：[{availableText}]）。请在 Windows 设置中安装对应语言的 OCR 功能。"));
             }
 
             return new OcrLanguageSelection(true, requested, autoTag, false, null, null);
@@ -133,12 +135,12 @@ public static class OcrLanguagePlanner
 
         if (autoTag is not null)
         {
-            string notice = $"未安装所选 OCR 语言包（{OcrLanguageModes.ToDisplayName(requested)}），已回退自动识别（实际使用 {autoTag}）。";
+            string notice = Loc.F($"未安装所选 OCR 语言包（{OcrLanguageModes.ToDisplayName(requested)}），已回退自动识别（实际使用 {autoTag}）。");
             return new OcrLanguageSelection(true, requested, autoTag, true, notice, null);
         }
 
         return new OcrLanguageSelection(false, requested, string.Empty, true, null,
-            $"未安装所选 OCR 语言包（{OcrLanguageModes.ToDisplayName(requested)}），且没有可回退的 OCR 语言包（已安装：[{availableText}]）。请在 Windows 设置中安装 OCR 语言功能。");
+            Loc.F($"未安装所选 OCR 语言包（{OcrLanguageModes.ToDisplayName(requested)}），且没有可回退的 OCR 语言包（已安装：[{availableText}]）。请在 Windows 设置中安装 OCR 语言功能。"));
     }
 
     private static string? Find(List<string> available, string wanted)

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using XhaiScreenCapture.Core.Ui;
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
@@ -751,7 +752,7 @@ internal sealed class CaptureSession
 
         if (requester.IsPolygonSelection)
         {
-            string notice = "长截图仅支持矩形选区；请取消当前多边形或重新框选矩形。";
+            string notice = Loc.T("长截图仅支持矩形选区；请取消当前多边形或重新框选矩形。");
             AppLog.Info($"longcapture disabled reason=polygon vertices={requester.PolygonVertexCount}");
             requester.ShowOverlayNotice(notice);
             _notifyError(notice);
@@ -786,7 +787,7 @@ internal sealed class CaptureSession
 
             requester.ActivateForInput();
             requester.FocusView();
-            _notifyError("无法开始长截图：" + ex.Message);
+            _notifyError(Loc.T("无法开始长截图：") + ex.Message);
         }
     }
 
@@ -812,7 +813,7 @@ internal sealed class CaptureSession
         catch (Exception ex)
         {
             AppLog.Error("pin compose failed", ex);
-            _notifyError("生成贴图失败：" + ex.Message);
+            _notifyError(Loc.T("生成贴图失败：") + ex.Message);
             return;
         }
 
@@ -845,7 +846,7 @@ internal sealed class CaptureSession
         catch (Exception ex)
         {
             AppLog.Error("ocr crop failed", ex);
-            _notifyError("无法准备 OCR 图像：" + ex.Message);
+            _notifyError(Loc.T("无法准备 OCR 图像：") + ex.Message);
             return;
         }
 
@@ -860,7 +861,7 @@ internal sealed class CaptureSession
         catch (Exception ex)
         {
             AppLog.Error("ocr dialog failed", ex);
-            _notifyError("无法打开文字识别面板：" + ex.Message);
+            _notifyError(Loc.T("无法打开文字识别面板：") + ex.Message);
         }
         finally
         {
@@ -876,7 +877,7 @@ internal sealed class CaptureSession
 
     // ------------------------------------------------------------------ v0.16 自动打码
 
-    private const string NoSensitiveMessage = "未发现敏感信息（手机号 / 身份证号 / 邮箱 / 银行卡号）";
+    private static string NoSensitiveMessage => Loc.T("未发现敏感信息（手机号 / 身份证号 / 邮箱 / 银行卡号）");
 
     /// <summary>
     /// v0.16 自动打码：对选区原图（冻结帧裁剪、不含标注）异步 OCR → 本地正则识别敏感信息 →
@@ -903,7 +904,7 @@ internal sealed class CaptureSession
         catch (Exception ex)
         {
             AppLog.Error("autoredact crop failed", ex);
-            _notifyError("无法准备自动打码图像：" + ex.Message);
+            _notifyError(Loc.T("无法准备自动打码图像：") + ex.Message);
             return;
         }
 
@@ -918,7 +919,7 @@ internal sealed class CaptureSession
         catch (Exception ex)
         {
             AppLog.Error("autoredact ocr failed", ex);
-            result = OcrRecognitionResult.Failure("OCR 识别失败：" + ex.Message);
+            result = OcrRecognitionResult.Failure(Loc.T("OCR 识别失败：") + ex.Message);
         }
         finally
         {
@@ -941,9 +942,9 @@ internal sealed class CaptureSession
 
         if (!result.Success)
         {
-            string error = result.ErrorMessage ?? "OCR 识别失败";
+            string error = result.ErrorMessage ?? Loc.T("OCR 识别失败");
             AppLog.Info($"autoredact failed reason=ocr-error detail=\"{error}\"");
-            _notifyError("自动打码失败：" + error);
+            _notifyError(Loc.T("自动打码失败：") + error);
             requester.ActivateForInput();
             requester.FocusView();
             return;
@@ -992,7 +993,7 @@ internal sealed class CaptureSession
 
     // ------------------------------------------------------------------ v0.17 二维码 / 条形码识别
 
-    private const string NoQrMessage = "未识别到二维码或条形码";
+    private static string NoQrMessage => Loc.T("未识别到二维码或条形码");
 
     /// <summary>
     /// v0.17 识别二维码/条形码：对选区冻结原图（不含标注）用 ZXing.Net 本地解码（不联网）；
@@ -1020,7 +1021,7 @@ internal sealed class CaptureSession
         catch (Exception ex)
         {
             AppLog.Error("qr crop failed", ex);
-            _notifyError("无法准备二维码识别图像：" + ex.Message);
+            _notifyError(Loc.T("无法准备二维码识别图像：") + ex.Message);
             return;
         }
 
@@ -1035,7 +1036,7 @@ internal sealed class CaptureSession
 
         if (!result.Success)
         {
-            string error = result.ErrorMessage ?? "识别二维码/条形码失败";
+            string error = result.ErrorMessage ?? Loc.T("识别二维码/条形码失败");
             AppLog.Info($"qr failed detail=\"{error}\"");
             _notifyError(error);
             requester.ActivateForInput();
@@ -1068,7 +1069,7 @@ internal sealed class CaptureSession
         catch (Exception ex)
         {
             AppLog.Error("qr dialog failed", ex);
-            _notifyError("无法打开二维码结果面板：" + ex.Message);
+            _notifyError(Loc.T("无法打开二维码结果面板：") + ex.Message);
         }
         finally
         {
@@ -1142,7 +1143,7 @@ internal sealed class CaptureSession
         catch (Exception ex)
         {
             AppLog.Error("合成输出失败", ex);
-            _notifyError("合成截图失败：" + ex.Message);
+            _notifyError(Loc.T("合成截图失败：") + ex.Message);
             return;
         }
 
@@ -1190,7 +1191,7 @@ internal sealed class CaptureSession
         (string windowTitle, string appName) = requester.GetAssociatedWindowIdentity();
         var dialog = new SaveFileDialog
         {
-            Title = "保存截图",
+            Title = Loc.T("保存截图"),
             Filter = SaveFormats.GetDialogFilter(format),
             DefaultExt = SaveFormats.GetExtension(format),
             AddExtension = true,
@@ -1209,7 +1210,7 @@ internal sealed class CaptureSession
         catch (Exception ex)
         {
             AppLog.Error("打开保存对话框失败", ex);
-            _notifyError("无法打开保存对话框：" + ex.Message);
+            _notifyError(Loc.T("无法打开保存对话框：") + ex.Message);
             accepted = false;
         }
         finally
@@ -1237,7 +1238,7 @@ internal sealed class CaptureSession
         catch (Exception ex)
         {
             AppLog.Error("合成输出失败", ex);
-            _notifyError("合成截图失败：" + ex.Message);
+            _notifyError(Loc.T("合成截图失败：") + ex.Message);
             requester.FocusView();
             return;
         }

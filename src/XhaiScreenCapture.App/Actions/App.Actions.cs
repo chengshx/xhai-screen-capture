@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using XhaiScreenCapture.Core.Ui;
 using System.IO;
 using System.Net.Http;
 using System.Windows.Media.Imaging;
@@ -236,9 +237,9 @@ public partial class XhaiApp
                 }
 
                 bool clipboardFailed = stdout.Length > 0 && !copied;
-                string message = clipboardFailed ? "自定义动作已执行，但 stdout 写入剪贴板失败" : CustomCommandText.BuildSuccessMessage(result.Stdout);
+                string message = clipboardFailed ? Loc.T("自定义动作已执行，但 stdout 写入剪贴板失败") : CustomCommandText.BuildSuccessMessage(result.Stdout);
                 AppLog.Info($"event=custom-action done source={context.Source} event={context.EventKind.ToString().ToLowerInvariant()} type={CaptureNaming.GetTypeLabel(context.FileType)} exit=0 elapsed_ms={result.ElapsedMs} stdout_chars={result.Stdout.Length} stderr_chars={result.Stderr.Length} clipboard_copied={copied} file_kind={(useSaved ? "saved" : "temp")}");
-                await ShowActionBalloonAsync("自定义动作", message, warning: clipboardFailed).ConfigureAwait(false);
+                await ShowActionBalloonAsync(Loc.T("自定义动作"), message, warning: clipboardFailed).ConfigureAwait(false);
             }
             else
             {
@@ -247,13 +248,13 @@ public partial class XhaiApp
                     : (result.StartError is not null || result.ExitCode < 0 ? "start-failed" : "exit-nonzero");
                 AppLog.Info($"event=custom-action failed source={context.Source} event={context.EventKind.ToString().ToLowerInvariant()} type={CaptureNaming.GetTypeLabel(context.FileType)} reason={reason} timed_out={result.TimedOut} exit={result.ExitCode} elapsed_ms={result.ElapsedMs} stdout_chars={result.Stdout.Length} stderr_chars={result.Stderr.Length} {ActionLogFields.CommandSummary(command)}");
                 string message = CustomCommandText.BuildFailureMessage(result, ActionTimeouts.DefaultTimeoutSeconds);
-                await ShowActionBalloonAsync("自定义动作", message, warning: true).ConfigureAwait(false);
+                await ShowActionBalloonAsync(Loc.T("自定义动作"), message, warning: true).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
         {
             AppLog.Info($"event=custom-action error source={context.Source} type={ex.GetType().Name} {ActionLogFields.CommandSummary(command)}");
-            await ShowActionBalloonAsync("自定义动作", "自定义动作执行失败：内部错误", warning: true).ConfigureAwait(false);
+            await ShowActionBalloonAsync(Loc.T("自定义动作"), Loc.T("自定义动作执行失败：内部错误"), warning: true).ConfigureAwait(false);
         }
     }
 
@@ -281,7 +282,7 @@ public partial class XhaiApp
         catch (Exception ex)
         {
             AppLog.Info($"event=image-host error source={context.Source} stage=prepare type={ex.GetType().Name}");
-            await ShowActionBalloonAsync("图床上传", "图床上传失败：准备图像失败", warning: true).ConfigureAwait(false);
+            await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.T("图床上传失败：准备图像失败"), warning: true).ConfigureAwait(false);
         }
     }
 
@@ -293,7 +294,7 @@ public partial class XhaiApp
         if (!settings.ImageHostEnabled || !ImageHostRules.TryNormalizeUrl(settings.ImageHostUrl, out string normalizedUrl, out _) || normalizedUrl.Length == 0)
         {
             AppLog.Info("event=image-host skipped source=history reason=disabled");
-            _tray?.ShowBalloon("图床上传", "图床上传未启用或上传地址无效，请先在 设置 → 功能开关 中配置。", warning: true);
+            _tray?.ShowBalloon(Loc.T("图床上传"), Loc.T("图床上传未启用或上传地址无效，请先在 设置 → 功能开关 中配置。"), warning: true);
             return;
         }
 
@@ -301,7 +302,7 @@ public partial class XhaiApp
         if (!_historyStore.TryGetPngPath(entry, out string path) || !File.Exists(path))
         {
             AppLog.Info($"event=image-host skipped source=history reason=file-missing id={entry.Id}");
-            _tray?.ShowBalloon("图床上传", "历史文件不存在或已被移动。", warning: true);
+            _tray?.ShowBalloon(Loc.T("图床上传"), Loc.T("历史文件不存在或已被移动。"), warning: true);
             return;
         }
 
@@ -329,7 +330,7 @@ public partial class XhaiApp
             catch (Exception ex)
             {
                 AppLog.Info($"event=image-host error source=history stage=read type={ex.GetType().Name}");
-                await ShowActionBalloonAsync("图床上传", "图床上传失败：读取历史文件失败", warning: true).ConfigureAwait(false);
+                await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.T("图床上传失败：读取历史文件失败"), warning: true).ConfigureAwait(false);
             }
         });
     }
@@ -346,14 +347,14 @@ public partial class XhaiApp
         if (!ImageHostHeaders.TryParse(settings.ImageHostHeaders, out IReadOnlyList<ImageHostHeader> headers, out _))
         {
             AppLog.Info($"event=image-host failed source={source} reason=invalid-headers {ActionLogFields.HeadersSummary(settings.ImageHostHeaders)}");
-            await ShowActionBalloonAsync("图床上传", "图床上传失败：请求头配置无效", warning: true).ConfigureAwait(false);
+            await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.T("图床上传失败：请求头配置无效"), warning: true).ConfigureAwait(false);
             return;
         }
 
         if (!ImageHostRules.TryNormalizeUrl(settings.ImageHostUrl, out string url, out _) || url.Length == 0)
         {
             AppLog.Info($"event=image-host failed source={source} reason=invalid-url {ActionLogFields.UrlSummary(settings.ImageHostUrl)}");
-            await ShowActionBalloonAsync("图床上传", "图床上传失败：上传地址无效", warning: true).ConfigureAwait(false);
+            await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.T("图床上传失败：上传地址无效"), warning: true).ConfigureAwait(false);
             return;
         }
 
@@ -390,7 +391,7 @@ public partial class XhaiApp
             if (!response.IsSuccessStatusCode)
             {
                 AppLog.Info($"event=image-host failed source={source} reason=http-status status={status} elapsed_ms={stopwatch.ElapsedMilliseconds} bytes={pngBytes.Length}");
-                await ShowActionBalloonAsync("图床上传", $"图床上传失败：HTTP {status}", warning: true).ConfigureAwait(false);
+                await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.F($"图床上传失败：HTTP {status}"), warning: true).ConfigureAwait(false);
                 return;
             }
 
@@ -399,7 +400,7 @@ public partial class XhaiApp
             if (!link.Success)
             {
                 AppLog.Info($"event=image-host failed source={source} reason=empty-response status={status} elapsed_ms={stopwatch.ElapsedMilliseconds} response_chars={body.Length} bytes={pngBytes.Length}");
-                await ShowActionBalloonAsync("图床上传", "图床上传失败：响应为空", warning: true).ConfigureAwait(false);
+                await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.T("图床上传失败：响应为空"), warning: true).ConfigureAwait(false);
                 return;
             }
 
@@ -407,28 +408,28 @@ public partial class XhaiApp
             AppLog.Info($"event=image-host done source={source} status={status} elapsed_ms={stopwatch.ElapsedMilliseconds} bytes={pngBytes.Length} response_chars={body.Length} link_chars={link.Link.Length} link_source={(link.ExtractedFromPath ? "path" : "body")} clipboard_copied={copied}");
             if (copied)
             {
-                await ShowActionBalloonAsync("图床上传", "已上传，链接已复制", warning: false).ConfigureAwait(false);
+                await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.T("已上传，链接已复制"), warning: false).ConfigureAwait(false);
             }
             else
             {
-                await ShowActionBalloonAsync("图床上传", "已上传，但链接写入剪贴板失败", warning: true).ConfigureAwait(false);
+                await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.T("已上传，但链接写入剪贴板失败"), warning: true).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
         {
             AppLog.Info($"event=image-host failed source={source} reason=timeout elapsed_ms={stopwatch.ElapsedMilliseconds} bytes={pngBytes.Length}");
-            await ShowActionBalloonAsync("图床上传", $"图床上传失败：请求超时（{ActionTimeouts.DefaultTimeoutSeconds} 秒）", warning: true).ConfigureAwait(false);
+            await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.F($"图床上传失败：请求超时（{ActionTimeouts.DefaultTimeoutSeconds} 秒）"), warning: true).ConfigureAwait(false);
         }
         catch (HttpRequestException ex)
         {
             int statusCode = ex.StatusCode is null ? 0 : (int)ex.StatusCode.Value;
             AppLog.Info($"event=image-host failed source={source} reason=network status={statusCode} elapsed_ms={stopwatch.ElapsedMilliseconds} error_type={ex.GetType().Name}");
-            await ShowActionBalloonAsync("图床上传", "图床上传失败：网络错误", warning: true).ConfigureAwait(false);
+            await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.T("图床上传失败：网络错误"), warning: true).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             AppLog.Info($"event=image-host failed source={source} reason=internal error_type={ex.GetType().Name} elapsed_ms={stopwatch.ElapsedMilliseconds}");
-            await ShowActionBalloonAsync("图床上传", "图床上传失败：内部错误", warning: true).ConfigureAwait(false);
+            await ShowActionBalloonAsync(Loc.T("图床上传"), Loc.T("图床上传失败：内部错误"), warning: true).ConfigureAwait(false);
         }
     }
 }

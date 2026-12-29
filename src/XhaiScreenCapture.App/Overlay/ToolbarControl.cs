@@ -1,4 +1,5 @@
 using System.Windows;
+using XhaiScreenCapture.Core.Ui;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -298,15 +299,15 @@ internal sealed class ToolbarControl : Border
         };
         _actionsPanel.Children.Add(CreateSeparator());
 
-        Button saveButton = CreateIconButton(CreateIconData("M9 3 V11.2 M5.6 7.8 L9 11.2 L12.4 7.8 M3.5 14.5 H14.5"), "保存", "保存 PNG (Ctrl+S)", "保存 PNG (Ctrl+S)");
+        Button saveButton = CreateIconButton(CreateIconData("M9 3 V11.2 M5.6 7.8 L9 11.2 L12.4 7.8 M3.5 14.5 H14.5"), Loc.T("保存"), Loc.T("保存 PNG (Ctrl+S)"), Loc.T("保存 PNG (Ctrl+S)"));
         saveButton.Click += (_, _) => SaveClicked?.Invoke();
         _actionsPanel.Children.Add(saveButton);
 
-        Button doneButton = CreateIconButton(CreateIconData("M3.5 9.4 L7.4 13.3 L14.5 4.8", 2.1), "完成", "完成并复制到剪贴板 (Enter)", "完成并复制到剪贴板 (Enter)", primary: true);
+        Button doneButton = CreateIconButton(CreateIconData("M3.5 9.4 L7.4 13.3 L14.5 4.8", 2.1), Loc.T("完成"), Loc.T("完成并复制到剪贴板 (Enter)"), Loc.T("完成并复制到剪贴板 (Enter)"), primary: true);
         doneButton.Click += (_, _) => DoneClicked?.Invoke();
         _actionsPanel.Children.Add(doneButton);
 
-        _cancelButton = CreateIconButton(CreateIconData("M4.2 4.2 L13.8 13.8 M13.8 4.2 L4.2 13.8"), "取消", "取消截图 (Esc)", "取消截图 (Esc)", danger: true);
+        _cancelButton = CreateIconButton(CreateIconData("M4.2 4.2 L13.8 13.8 M13.8 4.2 L4.2 13.8"), Loc.T("取消"), Loc.T("取消截图 (Esc)"), Loc.T("取消截图 (Esc)"), danger: true);
         _cancelButton.Click += (_, _) => CancelClicked?.Invoke();
         _actionsPanel.Children.Add(_cancelButton);
         _panel.Children.Add(_actionsPanel);
@@ -426,22 +427,22 @@ internal sealed class ToolbarControl : Border
 
         (ToolKind Tool, string Label, string PathData, string Tooltip, StackPanel Group)[] tools =
         {
-            (ToolKind.Select, "选择", "M5 2.5 L13 9 L8.8 9.8 L7.2 14.5 Z", "选择 / 移动", shapes),
-            (ToolKind.Rectangle, "矩形", "M3.5 4.5 H14.5 V13.5 H3.5 Z", "矩形", shapes),
-            (ToolKind.Ellipse, "椭圆", "M9 4 C11.8 4 14 6.2 14 9 C14 11.8 11.8 14 9 14 C6.2 14 4 11.8 4 9 C4 6.2 6.2 4 9 4 Z", "椭圆", shapes),
-            (ToolKind.Arrow, "箭头", "M4 4 L14 14 M14 8.5 V14 H8.5", "箭头", shapes),
-            (ToolKind.Line, "直线", "M3.5 14.5 L14.5 3.5", "直线", shapes),
-            (ToolKind.Pen, "画笔", "M3.5 14.5 L4.4 11.1 L11.5 4 C12.2 3.3 13.4 3.3 14.1 4 C14.8 4.7 14.8 5.9 14.1 6.6 L7 13.7 Z M4.4 11.1 L7 13.7", "画笔", brush),
-            (ToolKind.Highlighter, "高亮", "M3.2 14.6 L4.8 11.2 L11.2 4.8 L14.2 7.8 L7.8 14.2 Z M11.2 4.8 L12.7 3.3 L15 5.6 L14.2 7.8 M3 15.5 H8", "高亮笔（半透明宽笔迹）", brush),
-            (ToolKind.Counter, "序号", "M9 3.2 A5.8 5.8 0 1 1 8.99 3.2 Z M7.5 7.4 L9.1 6 V12.2 M7.5 12.2 H10.7", "序号标注（1, 2, 3…）", text),
-            (ToolKind.Text, "文字", "M4 5.2 H14 M9 5.2 V14 M6.5 14 H11.5", "文字", text),
-            (ToolKind.Mosaic, "马赛克", "M3.5 3.5 H8.3 V8.3 H3.5 Z M9.7 3.5 H14.5 V8.3 H9.7 Z M3.5 9.7 H8.3 V14.5 H3.5 Z M9.7 9.7 H14.5 V14.5 H9.7 Z", "马赛克（涂抹）", mosaic),
-            (ToolKind.RegionMosaic, "区域马赛克", "M3 4 H15 V14 H3 Z M9 4 V14 M3 9 H14", "区域马赛克（矩形整块打码）", mosaic),
+            (ToolKind.Select, Loc.T("选择"), "M5 2.5 L13 9 L8.8 9.8 L7.2 14.5 Z", Loc.T("选择 / 移动"), shapes),
+            (ToolKind.Rectangle, Loc.T("矩形"), "M3.5 4.5 H14.5 V13.5 H3.5 Z", Loc.T("矩形"), shapes),
+            (ToolKind.Ellipse, Loc.T("椭圆"), "M9 4 C11.8 4 14 6.2 14 9 C14 11.8 11.8 14 9 14 C6.2 14 4 11.8 4 9 C4 6.2 6.2 4 9 4 Z", Loc.T("椭圆"), shapes),
+            (ToolKind.Arrow, Loc.T("箭头"), "M4 4 L14 14 M14 8.5 V14 H8.5", Loc.T("箭头"), shapes),
+            (ToolKind.Line, Loc.T("直线"), "M3.5 14.5 L14.5 3.5", Loc.T("直线"), shapes),
+            (ToolKind.Pen, Loc.T("画笔"), "M3.5 14.5 L4.4 11.1 L11.5 4 C12.2 3.3 13.4 3.3 14.1 4 C14.8 4.7 14.8 5.9 14.1 6.6 L7 13.7 Z M4.4 11.1 L7 13.7", Loc.T("画笔"), brush),
+            (ToolKind.Highlighter, Loc.T("高亮"), "M3.2 14.6 L4.8 11.2 L11.2 4.8 L14.2 7.8 L7.8 14.2 Z M11.2 4.8 L12.7 3.3 L15 5.6 L14.2 7.8 M3 15.5 H8", Loc.T("高亮笔（半透明宽笔迹）"), brush),
+            (ToolKind.Counter, Loc.T("序号"), "M9 3.2 A5.8 5.8 0 1 1 8.99 3.2 Z M7.5 7.4 L9.1 6 V12.2 M7.5 12.2 H10.7", Loc.T("序号标注（1, 2, 3…）"), text),
+            (ToolKind.Text, Loc.T("文字"), "M4 5.2 H14 M9 5.2 V14 M6.5 14 H11.5", Loc.T("文字"), text),
+            (ToolKind.Mosaic, Loc.T("马赛克"), "M3.5 3.5 H8.3 V8.3 H3.5 Z M9.7 3.5 H14.5 V8.3 H9.7 Z M3.5 9.7 H8.3 V14.5 H3.5 Z M9.7 9.7 H14.5 V14.5 H9.7 Z", Loc.T("马赛克（涂抹）"), mosaic),
+            (ToolKind.RegionMosaic, Loc.T("区域马赛克"), "M3 4 H15 V14 H3 Z M9 4 V14 M3 9 H14", Loc.T("区域马赛克（矩形整块打码）"), mosaic),
         };
 
         foreach ((ToolKind tool, string label, string pathData, string tooltip, StackPanel group) in tools)
         {
-            Button button = CreateIconButton(CreateIconData(pathData), label, $"工具 {label}", tooltip);
+            Button button = CreateIconButton(CreateIconData(pathData), label, Loc.F($"工具 {label}"), tooltip);
             button.Click += (_, _) => ToolSelected?.Invoke(tool);
             _toolButtons[tool] = button;
             group.Children.Add(button);
@@ -477,9 +478,9 @@ internal sealed class ToolbarControl : Border
         {
             string label = tier switch
             {
-                StrokeWidthTier.Thin => "细",
-                StrokeWidthTier.Medium => "中",
-                _ => "粗",
+                StrokeWidthTier.Thin => Loc.T("细"),
+                StrokeWidthTier.Medium => Loc.T("中"),
+                _ => Loc.T("粗"),
             };
             double thickness = tier switch
             {
@@ -488,7 +489,7 @@ internal sealed class ToolbarControl : Border
                 _ => 3.8,
             };
             ShapePath icon = CreateLineIcon(thickness);
-            Button button = CreateIconButton(icon, label, $"线宽 {label}", $"线宽 {label}");
+            Button button = CreateIconButton(icon, label, Loc.F($"线宽 {label}"), Loc.F($"线宽 {label}"));
             button.Click += (_, _) => WidthSelected?.Invoke(tier);
             _widthButtons[tier] = button;
             group.Children.Add(button);
@@ -501,11 +502,11 @@ internal sealed class ToolbarControl : Border
     private (Button Undo, Button Redo) CreateHistoryGroup(out StackPanel group)
     {
         group = CreateGroupPanel();
-        Button undo = CreateIconButton(CreateIconData("M6.2 6 H11.3 C13.6 6 15.3 7.6 15.3 9.9 C15.3 12.3 13.6 13.9 11.3 13.9 H5.2 M6.2 6 L3.3 8.9 M6.2 6 L3.3 3.1"), "撤销", "撤销 (Ctrl+Z)", "撤销 (Ctrl+Z)");
+        Button undo = CreateIconButton(CreateIconData("M6.2 6 H11.3 C13.6 6 15.3 7.6 15.3 9.9 C15.3 12.3 13.6 13.9 11.3 13.9 H5.2 M6.2 6 L3.3 8.9 M6.2 6 L3.3 3.1"), Loc.T("撤销"), Loc.T("撤销 (Ctrl+Z)"), Loc.T("撤销 (Ctrl+Z)"));
         undo.Click += (_, _) => UndoClicked?.Invoke();
         group.Children.Add(undo);
 
-        Button redo = CreateIconButton(CreateIconData("M11.8 6 H6.7 C4.4 6 2.7 7.6 2.7 9.9 C2.7 12.3 4.4 13.9 6.7 13.9 H12.8 M11.8 6 L14.7 8.9 M11.8 6 L14.7 3.1"), "重做", "重做 (Ctrl+Y)", "重做 (Ctrl+Y)");
+        Button redo = CreateIconButton(CreateIconData("M11.8 6 H6.7 C4.4 6 2.7 7.6 2.7 9.9 C2.7 12.3 4.4 13.9 6.7 13.9 H12.8 M11.8 6 L14.7 8.9 M11.8 6 L14.7 3.1"), Loc.T("重做"), Loc.T("重做 (Ctrl+Y)"), Loc.T("重做 (Ctrl+Y)"));
         redo.Click += (_, _) => RedoClicked?.Invoke();
         group.Children.Add(redo);
 
@@ -517,23 +518,23 @@ internal sealed class ToolbarControl : Border
     {
         StackPanel group = CreateGroupPanel();
 
-        Button longCaptureButton = CreateIconButton(CreateIconData("M6.5 2.8 H11.5 L14 5.3 V15.2 H6.5 Z M11.5 2.8 V5.3 H14 M9.3 7.2 V12.2 M7.4 10.3 L9.3 12.3 L11.2 10.3"), "长截图", "长截图 (L)", "长截图 (L)");
+        Button longCaptureButton = CreateIconButton(CreateIconData("M6.5 2.8 H11.5 L14 5.3 V15.2 H6.5 Z M11.5 2.8 V5.3 H14 M9.3 7.2 V12.2 M7.4 10.3 L9.3 12.3 L11.2 10.3"), Loc.T("长截图"), Loc.T("长截图 (L)"), Loc.T("长截图 (L)"));
         longCaptureButton.Click += (_, _) => LongCaptureClicked?.Invoke();
         group.Children.Add(longCaptureButton);
 
-        Button pinButton = CreateIconButton(CreateIconData("M6 3.5 H12 M9 3.5 V7.8 M5.5 7.8 H12.5 L11 11 H7 Z M9 11 V15"), "贴图", "贴图 (P)", "贴图 (P)");
+        Button pinButton = CreateIconButton(CreateIconData("M6 3.5 H12 M9 3.5 V7.8 M5.5 7.8 H12.5 L11 11 H7 Z M9 11 V15"), Loc.T("贴图"), Loc.T("贴图 (P)"), Loc.T("贴图 (P)"));
         pinButton.Click += (_, _) => PinClicked?.Invoke();
         group.Children.Add(pinButton);
 
-        Button ocrButton = CreateIconButton(CreateIconData("M3.2 6 V3.2 H6 M12 3.2 H14.8 V6 M14.8 12 V14.8 H12 M6 14.8 H3.2 V12 M5.2 7 H12.8 M5.2 9.2 H11 M5.2 11.4 H9"), "提取文字", "提取文字 (O)", "提取文字 (O)");
+        Button ocrButton = CreateIconButton(CreateIconData("M3.2 6 V3.2 H6 M12 3.2 H14.8 V6 M14.8 12 V14.8 H12 M6 14.8 H3.2 V12 M5.2 7 H12.8 M5.2 9.2 H11 M5.2 11.4 H9"), Loc.T("提取文字"), Loc.T("提取文字 (O)"), Loc.T("提取文字 (O)"));
         ocrButton.Click += (_, _) => OcrClicked?.Invoke();
         group.Children.Add(ocrButton);
 
-        Button autoRedactButton = CreateIconButton(CreateIconData("M2.5 8 C4 5 6 3.8 8 3.8 C10 3.8 12 5 13.5 8 C12 11 10 12.2 8 12.2 C6 12.2 4 11 2.5 8 Z M5.8 8 A2.2 2.2 0 1 1 10.2 8 A2.2 2.2 0 1 1 5.8 8 Z M2.8 2.8 L13.2 13.2"), "自动打码", "自动打码 (M)", "自动打码 (M)");
+        Button autoRedactButton = CreateIconButton(CreateIconData("M2.5 8 C4 5 6 3.8 8 3.8 C10 3.8 12 5 13.5 8 C12 11 10 12.2 8 12.2 C6 12.2 4 11 2.5 8 Z M5.8 8 A2.2 2.2 0 1 1 10.2 8 A2.2 2.2 0 1 1 5.8 8 Z M2.8 2.8 L13.2 13.2"), Loc.T("自动打码"), Loc.T("自动打码 (M)"), Loc.T("自动打码 (M)"));
         autoRedactButton.Click += (_, _) => AutoRedactClicked?.Invoke();
         group.Children.Add(autoRedactButton);
 
-        Button qrButton = CreateIconButton(CreateIconData("M2.5 2.5 H6.2 V6.2 H2.5 Z M3.4 3.4 H5.3 V5.3 H3.4 Z M9.8 2.5 H13.5 V6.2 H9.8 Z M10.7 3.4 H12.6 V5.3 H10.7 Z M2.5 9.8 H6.2 V13.5 H2.5 Z M3.4 10.7 H5.3 V12.6 H3.4 Z M9.8 9.8 H11.2 V11.2 H9.8 Z M12.2 9.8 H13.5 V11.2 H12.2 Z M11.1 11.1 H12.5 V12.5 H11.1 Z M12.6 12.2 H13.5 V13.5 H12.6 Z M9.8 12.4 H10.7 V13.5 H9.8 Z"), "识别二维码", "识别二维码 (Q)", "识别二维码 (Q)");
+        Button qrButton = CreateIconButton(CreateIconData("M2.5 2.5 H6.2 V6.2 H2.5 Z M3.4 3.4 H5.3 V5.3 H3.4 Z M9.8 2.5 H13.5 V6.2 H9.8 Z M10.7 3.4 H12.6 V5.3 H10.7 Z M2.5 9.8 H6.2 V13.5 H2.5 Z M3.4 10.7 H5.3 V12.6 H3.4 Z M9.8 9.8 H11.2 V11.2 H9.8 Z M12.2 9.8 H13.5 V11.2 H12.2 Z M11.1 11.1 H12.5 V12.5 H11.1 Z M12.6 12.2 H13.5 V13.5 H12.6 Z M9.8 12.4 H10.7 V13.5 H9.8 Z"), Loc.T("识别二维码"), Loc.T("识别二维码 (Q)"), Loc.T("识别二维码 (Q)"));
         qrButton.Click += (_, _) => QrClicked?.Invoke();
         group.Children.Add(qrButton);
 
@@ -542,11 +543,11 @@ internal sealed class ToolbarControl : Border
 
     private Button CreateColorButton(RgbColor color)
     {
-        string name = color == RgbColor.Red ? "红"
-            : color == RgbColor.Yellow ? "黄"
-            : color == RgbColor.Green ? "绿"
-            : color == RgbColor.Blue ? "蓝"
-            : "白";
+        string name = color == RgbColor.Red ? Loc.T("红")
+            : color == RgbColor.Yellow ? Loc.T("黄")
+            : color == RgbColor.Green ? Loc.T("绿")
+            : color == RgbColor.Blue ? Loc.T("蓝")
+            : Loc.T("白");
 
         var swatch = new Border
         {
@@ -593,8 +594,8 @@ internal sealed class ToolbarControl : Border
             VerticalAlignment = VerticalAlignment.Center,
             SnapsToDevicePixels = true,
         };
-        AutomationProperties.SetName(button, $"颜色 {name}");
-        AppTheme.SetToolTip(button, $"颜色 {name}");
+        AutomationProperties.SetName(button, Loc.F($"颜色 {name}"));
+        AppTheme.SetToolTip(button, Loc.F($"颜色 {name}"));
         _entries.Add(new ButtonEntry { Button = button, Icon = iconHost, Label = label, Tip = button.ToolTip as ToolTip });
         button.Click += (_, _) => ColorSelected?.Invoke(color);
         return button;

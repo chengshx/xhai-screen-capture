@@ -1,4 +1,5 @@
 using System.Globalization;
+using XhaiScreenCapture.Core.Ui;
 using System.Text;
 
 namespace XhaiScreenCapture.Core.Input;
@@ -48,14 +49,14 @@ public readonly record struct HotkeyGesture(HotkeyModifiers Modifiers, int Virtu
 
         if (string.IsNullOrWhiteSpace(text))
         {
-            error = "热键文本为空。";
+            error = Loc.T("热键文本为空。");
             return false;
         }
 
         string[] parts = text.Split('+', StringSplitOptions.TrimEntries);
         if (parts.Length == 0 || parts.Any(string.IsNullOrEmpty))
         {
-            error = $"热键格式无效：{text}（示例：Alt+A、Ctrl+Shift+F1）。";
+            error = Loc.F($"热键格式无效：{text}（示例：Alt+A、Ctrl+Shift+F1）。");
             return false;
         }
 
@@ -64,13 +65,13 @@ public readonly record struct HotkeyGesture(HotkeyModifiers Modifiers, int Virtu
         {
             if (!TryParseModifier(parts[i], out var modifier))
             {
-                error = $"无法识别的修饰键：{parts[i]}。";
+                error = Loc.F($"无法识别的修饰键：{parts[i]}。");
                 return false;
             }
 
             if (modifiers.HasFlag(modifier))
             {
-                error = $"修饰键重复：{parts[i]}。";
+                error = Loc.F($"修饰键重复：{parts[i]}。");
                 return false;
             }
 
@@ -80,13 +81,13 @@ public readonly record struct HotkeyGesture(HotkeyModifiers Modifiers, int Virtu
         string keyToken = parts[^1];
         if (TryParseModifier(keyToken, out _))
         {
-            error = "缺少主键（例如 A、F1）。";
+            error = Loc.T("缺少主键（例如 A、F1）。");
             return false;
         }
 
         if (!TryParseVirtualKey(keyToken, out int vk))
         {
-            error = $"无法识别的主键：{keyToken}。";
+            error = Loc.F($"无法识别的主键：{keyToken}。");
             return false;
         }
 
@@ -105,20 +106,20 @@ public readonly record struct HotkeyGesture(HotkeyModifiers Modifiers, int Virtu
         const HotkeyModifiers allModifiers = HotkeyModifiers.Alt | HotkeyModifiers.Control | HotkeyModifiers.Shift | HotkeyModifiers.Windows;
         if ((modifiers & ~allModifiers) != 0)
         {
-            error = "包含未知的修饰键。";
+            error = Loc.T("包含未知的修饰键。");
             return false;
         }
 
         if (!IsSupportedVirtualKey(virtualKey))
         {
-            error = $"不支持的主键：{VirtualKeyToDisplayName(virtualKey)}。";
+            error = Loc.F($"不支持的主键：{VirtualKeyToDisplayName(virtualKey)}。");
             return false;
         }
 
         bool standaloneAllowed = virtualKey == 0x2C || (virtualKey >= 0x70 && virtualKey <= 0x87);
         if (modifiers == HotkeyModifiers.None && !standaloneAllowed)
         {
-            error = "全局热键至少需要一个修饰键（Ctrl/Alt/Shift/Win）。";
+            error = Loc.T("全局热键至少需要一个修饰键（Ctrl/Alt/Shift/Win）。");
             return false;
         }
 

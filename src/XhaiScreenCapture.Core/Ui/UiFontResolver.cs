@@ -1,4 +1,5 @@
 using XhaiScreenCapture.Core.Branding;
+using XhaiScreenCapture.Core.Ui;
 
 namespace XhaiScreenCapture.Core.Ui;
 
@@ -64,7 +65,7 @@ public static class UiFontResolver
         UiFontEntry? fallback = PickFallback(catalog);
         string fallbackSource = fallback?.Source ?? DefaultFallbackSource;
         string fallbackDisplay = fallback?.DisplayName ?? DefaultFallbackDisplayName;
-        string notice = $"本机未安装「{wanted}」，当前使用 {fallbackDisplay}";
+        string notice = Loc.F($"本机未安装「{wanted}」，当前使用 {fallbackDisplay}");
         return new UiFontResolution(
             wanted,
             fallbackSource,

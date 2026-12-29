@@ -1,4 +1,5 @@
 using System.IO;
+using XhaiScreenCapture.Core.Ui;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -80,7 +81,7 @@ internal static class OcrService
 
             if (engine is null)
             {
-                error = $"无法创建 OCR 引擎（语言 {selection.SelectedLanguageTag}）。";
+                error = Loc.F($"无法创建 OCR 引擎（语言 {selection.SelectedLanguageTag}）。");
                 return null;
             }
 
@@ -96,7 +97,7 @@ internal static class OcrService
         }
         catch (Exception ex)
         {
-            error = "初始化 Windows OCR 引擎失败：" + ex.Message;
+            error = Loc.T("初始化 Windows OCR 引擎失败：") + ex.Message;
             return null;
         }
     }
@@ -108,13 +109,13 @@ internal static class OcrService
         int sourceHeight = sourceImage.PixelHeight;
         if (sourceWidth <= 0 || sourceHeight <= 0)
         {
-            return OcrRecognitionResult.Failure("选区图像为空，无法识别文字。", requested: language);
+            return OcrRecognitionResult.Failure(Loc.T("选区图像为空，无法识别文字。"), requested: language);
         }
 
         OcrEngine? engine = TryCreateEngine(language, out string engineLanguage, out bool usedFallback, out string? fallbackNotice, out string? engineError);
         if (engine is null)
         {
-            return OcrRecognitionResult.Failure(engineError ?? "无法创建 OCR 引擎。", requested: language, languageFallback: usedFallback, languageNotice: fallbackNotice);
+            return OcrRecognitionResult.Failure(engineError ?? Loc.T("无法创建 OCR 引擎。"), requested: language, languageFallback: usedFallback, languageNotice: fallbackNotice);
         }
 
         int maxDim = checked((int)OcrEngine.MaxImageDimension);
@@ -196,7 +197,7 @@ internal static class OcrService
         catch (Exception ex)
         {
             AppLog.Error("ocr recognize failed", ex);
-            return OcrRecognitionResult.Failure("OCR 识别失败：" + ex.Message, engineLanguage, language, usedFallback, fallbackNotice);
+            return OcrRecognitionResult.Failure(Loc.T("OCR 识别失败：") + ex.Message, engineLanguage, language, usedFallback, fallbackNotice);
         }
     }
 

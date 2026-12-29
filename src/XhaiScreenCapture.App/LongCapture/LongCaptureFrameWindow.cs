@@ -1,4 +1,5 @@
 using System.Windows;
+using XhaiScreenCapture.Core.Ui;
 using System.Windows.Interop;
 using System.Windows.Media;
 using XhaiScreenCapture.App.Interop;
@@ -34,7 +35,7 @@ internal sealed class LongCaptureFrameWindow : Window
         _selection = selection;
         _monitor = monitor;
 
-        Title = AppBrand.WindowTitle("长截图提示框");
+        Title = AppBrand.WindowTitle(Loc.T("长截图提示框"));
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using XhaiScreenCapture.Core.Ui;
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
@@ -217,7 +218,7 @@ internal sealed class OverlayWindow : Window
             SnapsToDevicePixels = true,
             UseLayoutRounding = true,
         };
-        AutomationProperties.SetName(_hintBar, "截图提示条");
+        AutomationProperties.SetName(_hintBar, Loc.T("截图提示条"));
 
         _chrome = new Canvas { Background = null };
         _chrome.Children.Add(_hintBar);
@@ -646,12 +647,12 @@ internal sealed class OverlayWindow : Window
         }
         else if (_polygon.IsEditing)
         {
-            text = $"多边形截图：左键添加顶点（{_polygon.VertexCount}）· Backspace 撤销 · 双击/Enter 闭合 · Esc/右键取消";
+            text = Loc.F($"多边形截图：左键添加顶点（{_polygon.VertexCount}）· Backspace 撤销 · 双击/Enter 闭合 · Esc/右键取消");
             mode = "polygon-edit";
         }
         else if (!_hasSelection && _session.SelectionOwner is null && ReferenceEquals(_session.HoverMonitor, this))
         {
-            text = "拖拽框选 / 单击选窗 · G 多边形截图 · C 取色 · Esc 取消";
+            text = Loc.T("拖拽框选 / 单击选窗 · G 多边形截图 · C 取色 · Esc 取消");
             mode = "idle";
         }
 
@@ -663,7 +664,7 @@ internal sealed class OverlayWindow : Window
         }
 
         _hintText.Text = text;
-        AutomationProperties.SetName(_hintBar, "截图提示条");
+        AutomationProperties.SetName(_hintBar, Loc.T("截图提示条"));
         AutomationProperties.SetName(_hintText, text);
         _hintBar.Visibility = Visibility.Visible;
         string signature = mode + "|" + text;
@@ -1536,7 +1537,7 @@ internal sealed class OverlayWindow : Window
             clipboardOk = false;
         }
 
-        _pickFeedbackText = clipboardOk ? $"已复制 {hex}" : "复制颜色失败";
+        _pickFeedbackText = clipboardOk ? Loc.F($"已复制 {hex}") : Loc.T("复制颜色失败");
         _pickFeedbackUntilUtc = DateTime.UtcNow.AddMilliseconds(1500);
         EnsureFeedbackTimer();
 
@@ -2591,7 +2592,7 @@ internal sealed class OverlayWindow : Window
         textBox.VerticalContentAlignment = VerticalAlignment.Top;
         textBox.AcceptsReturn = true;
         textBox.TextWrapping = TextWrapping.Wrap;
-        AutomationProperties.SetName(textBox, "文字标注输入");
+        AutomationProperties.SetName(textBox, Loc.T("文字标注输入"));
         InputMethod.SetIsInputMethodEnabled(textBox, true); // WPF TextBox 原生支持 TSF/IME 中文输入
         SpellCheck.SetIsEnabled(textBox, false);
         textBox.PreviewKeyDown += TextBox_PreviewKeyDown;
@@ -3288,9 +3289,9 @@ internal sealed class OverlayWindow : Window
         dc.DrawText(colorLine, new Point(infoLeft, infoTop + lineHeight));
 
         bool feedbackActive = IsPickFeedbackActive;
-        string thirdText = feedbackActive ? _pickFeedbackText! : "按 C 复制颜色";
+        string thirdText = feedbackActive ? _pickFeedbackText! : Loc.T("按 C 复制颜色");
         Brush thirdBrush = feedbackActive
-            ? (_pickFeedbackText!.StartsWith("已复制", StringComparison.Ordinal) ? MagnifierFeedbackBrush : MagnifierErrorBrush)
+            ? (_pickFeedbackText!.StartsWith(Loc.T("已复制"), StringComparison.Ordinal) ? MagnifierFeedbackBrush : MagnifierErrorBrush)
             : MagnifierHintBrush;
         var thirdLine = new FormattedText(
             thirdText,
@@ -3305,7 +3306,7 @@ internal sealed class OverlayWindow : Window
 
     private void DrawToast(DrawingContext dc, double viewWidth, string text)
     {
-        bool success = text.StartsWith("已复制", StringComparison.Ordinal);
+        bool success = text.StartsWith(Loc.T("已复制"), StringComparison.Ordinal);
         double pixelsPerDip = GetPixelsPerDip();
         var formatted = new FormattedText(
             text,
@@ -3338,7 +3339,7 @@ internal sealed class OverlayWindow : Window
     {
         PixelRect local = MonitorLayout.ToLocal(Monitor, globalRect);
         bool snapActive = (_isSelecting || _isResizing) && (_activeSnapX is not null || _activeSnapY is not null);
-        string text = $"{globalRect.Width} × {globalRect.Height}   ({local.X}, {local.Y})" + (snapActive ? "  · 吸附" : string.Empty) + (IsPolygonSelection ? "  · 多边形" : string.Empty);
+        string text = $"{globalRect.Width} × {globalRect.Height}   ({local.X}, {local.Y})" + (snapActive ? Loc.T("  · 吸附") : string.Empty) + (IsPolygonSelection ? Loc.T("  · 多边形") : string.Empty);
 
         double pixelsPerDip = GetPixelsPerDip();
 

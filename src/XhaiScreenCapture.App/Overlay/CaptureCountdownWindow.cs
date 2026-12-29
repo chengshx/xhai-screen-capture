@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using XhaiScreenCapture.Core.Ui;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -59,7 +60,7 @@ internal sealed class CaptureCountdownWindow : Window
         _onFinished = onFinished;
         _onCanceled = onCanceled;
 
-        Title = "延时截图倒计时";
+        Title = Loc.T("延时截图倒计时");
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -99,7 +100,7 @@ internal sealed class CaptureCountdownWindow : Window
 
         var titleText = new TextBlock
         {
-            Text = "延时截图",
+            Text = Loc.T("延时截图"),
             FontFamily = AppUiThemeFont,
             FontSize = 15,
             FontWeight = FontWeights.SemiBold,
@@ -107,7 +108,7 @@ internal sealed class CaptureCountdownWindow : Window
         };
         _hintText = new TextBlock
         {
-            Text = "按 Esc 或右键取消",
+            Text = Loc.T("按 Esc 或右键取消"),
             FontFamily = AppUiThemeFont,
             FontSize = 12,
             Foreground = TextSecondary,
@@ -139,9 +140,9 @@ internal sealed class CaptureCountdownWindow : Window
             SnapsToDevicePixels = true,
             UseLayoutRounding = true,
         };
-        AutomationProperties.SetName(_capsule, $"延时截图倒计时 {seconds} 秒");
-        AutomationProperties.SetName(_numberText, $"倒计时 {seconds} 秒");
-        AutomationProperties.SetName(_hintText, "按 Esc 或右键取消");
+        AutomationProperties.SetName(_capsule, Loc.F($"延时截图倒计时 {seconds} 秒"));
+        AutomationProperties.SetName(_numberText, Loc.F($"倒计时 {seconds} 秒"));
+        AutomationProperties.SetName(_hintText, Loc.T("按 Esc 或右键取消"));
         Content = _capsule;
         IsHitTestVisible = false;
 
@@ -276,8 +277,8 @@ internal sealed class CaptureCountdownWindow : Window
         int previous = _lastShownSeconds;
         _lastShownSeconds = seconds;
         _numberText.Text = seconds.ToString();
-        AutomationProperties.SetName(_capsule, $"延时截图倒计时 {seconds} 秒");
-        AutomationProperties.SetName(_numberText, $"倒计时 {seconds} 秒");
+        AutomationProperties.SetName(_capsule, Loc.F($"延时截图倒计时 {seconds} 秒"));
+        AutomationProperties.SetName(_numberText, Loc.F($"倒计时 {seconds} 秒"));
         if (previous != seconds)
         {
             AppLog.Info($"countdown tick remaining={seconds}");

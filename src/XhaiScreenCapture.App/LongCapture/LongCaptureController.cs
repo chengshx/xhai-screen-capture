@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using XhaiScreenCapture.Core.Ui;
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
@@ -93,7 +94,7 @@ internal sealed class LongCaptureController : IDisposable
             _frameWindow.Show();
             _hud.SetHeader(_selection.Width, _selection.Height, _stitcher.TotalHeight);
             _hud.SetAuto(false);
-            _hud.SetStatus("首帧已截取。滚动选区内的页面，内容稳定后自动拼接；Enter 完成，Esc 取消。", HudTone.Info);
+            _hud.SetStatus(Loc.T("首帧已截取。滚动选区内的页面，内容稳定后自动拼接；Enter 完成，Esc 取消。"), HudTone.Info);
             _hud.Show();
             _hud.ActivateAndFocus();
 
@@ -101,7 +102,7 @@ internal sealed class LongCaptureController : IDisposable
             if (!wheelHook)
             {
                 AppLog.Error("longcapture wheel-hook install failed; auto-scroll still available");
-                _hud.SetStatus("鼠标滚轮监听不可用，可使用“自动滚动”；Enter 完成，Esc 取消。", HudTone.Warn);
+                _hud.SetStatus(Loc.T("鼠标滚轮监听不可用，可使用“自动滚动”；Enter 完成，Esc 取消。"), HudTone.Warn);
             }
 
             AppLog.Info($"longcapture start selection=({_selection.X},{_selection.Y},{_selection.Width},{_selection.Height}) viewport={_selection.Width}x{_selection.Height} maxHeight={_stitcher.MaxAllowedHeight} monitor={_monitor.DeviceName} wheelHook={wheelHook}");
@@ -160,7 +161,7 @@ internal sealed class LongCaptureController : IDisposable
         if (_stitcher.TotalHeight >= _stitcher.MaxAllowedHeight)
         {
             StopAuto("max-height");
-            _hud.SetStatus($"已达到最大高度/内存上限（{_stitcher.MaxAllowedHeight}px），无法继续拼接；请按 Enter 完成或 Esc 取消。", HudTone.Warn);
+            _hud.SetStatus(Loc.F($"已达到最大高度/内存上限（{_stitcher.MaxAllowedHeight}px），无法继续拼接；请按 Enter 完成或 Esc 取消。"), HudTone.Warn);
             return;
         }
 
@@ -171,7 +172,7 @@ internal sealed class LongCaptureController : IDisposable
         _settleTimer.Stop();
         _settleTimer.Interval = InitialSettleDelay;
         _settleTimer.Start();
-        _hud.SetStatus(source == "auto" ? "自动滚动：等待画面稳定…" : "检测到滚动：等待画面稳定后截取新帧…", HudTone.Info);
+        _hud.SetStatus(source == "auto" ? Loc.T("自动滚动：等待画面稳定…") : Loc.T("检测到滚动：等待画面稳定后截取新帧…"), HudTone.Info);
         AppLog.Info($"longcapture activity source={source} total={_stitcher.TotalHeight} auto={_autoEnabled}");
     }
 
@@ -185,13 +186,13 @@ internal sealed class LongCaptureController : IDisposable
         if (_autoEnabled)
         {
             StopAuto("user");
-            _hud.SetStatus("已停止自动滚动。可手动滚动选区内的页面，或按 Enter 完成。", HudTone.Info);
+            _hud.SetStatus(Loc.T("已停止自动滚动。可手动滚动选区内的页面，或按 Enter 完成。"), HudTone.Info);
             return;
         }
 
         if (_stitcher.TotalHeight >= _stitcher.MaxAllowedHeight)
         {
-            _hud.SetStatus($"已达到最大高度/内存上限（{_stitcher.MaxAllowedHeight}px），无法继续拼接。", HudTone.Warn);
+            _hud.SetStatus(Loc.F($"已达到最大高度/内存上限（{_stitcher.MaxAllowedHeight}px），无法继续拼接。"), HudTone.Warn);
             return;
         }
 
@@ -201,7 +202,7 @@ internal sealed class LongCaptureController : IDisposable
         _autoTimer.Interval = AutoFirstTickDelay;
         _autoTimer.Start();
         _hud.SetAuto(true);
-        _hud.SetStatus("自动滚动已开启：每隔约 0.7 秒向下滚动一次并等待画面稳定后拼接；再次点击“停止滚动”或 Esc 取消。", HudTone.Info);
+        _hud.SetStatus(Loc.T("自动滚动已开启：每隔约 0.7 秒向下滚动一次并等待画面稳定后拼接；再次点击“停止滚动”或 Esc 取消。"), HudTone.Info);
         AppLog.Info($"longcapture auto=on notches={_autoWheelNotches}");
     }
 
@@ -237,7 +238,7 @@ internal sealed class LongCaptureController : IDisposable
         if (_stitcher.TotalHeight >= _stitcher.MaxAllowedHeight)
         {
             StopAuto("max-height");
-            _hud.SetStatus($"已达到最大高度/内存上限（{_stitcher.MaxAllowedHeight}px），已停止自动滚动；按 Enter 完成当前结果。", HudTone.Warn);
+            _hud.SetStatus(Loc.F($"已达到最大高度/内存上限（{_stitcher.MaxAllowedHeight}px），已停止自动滚动；按 Enter 完成当前结果。"), HudTone.Warn);
             return;
         }
 
@@ -249,7 +250,7 @@ internal sealed class LongCaptureController : IDisposable
         if (!posted)
         {
             StopAuto("post-failed");
-            _hud.SetStatus("自动滚动发送滚轮事件失败（选区中心没有可滚动窗口），请手动滚动或按 Enter 完成。", HudTone.Warn);
+            _hud.SetStatus(Loc.T("自动滚动发送滚轮事件失败（选区中心没有可滚动窗口），请手动滚动或按 Enter 完成。"), HudTone.Warn);
             return;
         }
 
@@ -297,7 +298,7 @@ internal sealed class LongCaptureController : IDisposable
             _busy = false;
             _pendingFrame = null;
             StopAuto("capture-failed");
-            _hud.SetStatus("截取画面失败，已停止自动滚动；可重新滚动页面重试，或按 Enter 完成当前结果。", HudTone.Error);
+            _hud.SetStatus(Loc.T("截取画面失败，已停止自动滚动；可重新滚动页面重试，或按 Enter 完成当前结果。"), HudTone.Error);
             AppLog.Error("longcapture capture-region failed");
             return;
         }
@@ -325,13 +326,13 @@ internal sealed class LongCaptureController : IDisposable
         {
             _pendingFrame = null;
             _busy = false;
-            _hud.SetStatus("画面持续变化，按当前帧尝试拼接…", HudTone.Info);
+            _hud.SetStatus(Loc.T("画面持续变化，按当前帧尝试拼接…"), HudTone.Info);
             AppLog.Info($"longcapture stability max-checks={MaxStabilityChecks} fallback-append");
             TryAppendFrame(frame);
             return;
         }
 
-        _hud.SetStatus("等待画面稳定…", HudTone.Info);
+        _hud.SetStatus(Loc.T("等待画面稳定…"), HudTone.Info);
         _settleTimer.Interval = StabilityCheckInterval;
         _settleTimer.Start();
     }
@@ -373,7 +374,7 @@ internal sealed class LongCaptureController : IDisposable
         {
             AppLog.Error("longcapture append failed", ex);
             StopAuto("append-exception");
-            _hud.SetStatus("拼接失败：" + ex.Message + "；可继续滚动重试，或按 Enter 完成当前结果。", HudTone.Error);
+            _hud.SetStatus(Loc.T("拼接失败：") + ex.Message + Loc.T("；可继续滚动重试，或按 Enter 完成当前结果。"), HudTone.Error);
             return;
         }
 
@@ -388,19 +389,19 @@ internal sealed class LongCaptureController : IDisposable
         switch (outcome.Status)
         {
             case StitchStatus.Appended:
-                _hud.SetStatus($"{outcome.Message}。继续滚动页面，或按 Enter 完成 / Ctrl+S 保存 / Esc 取消。", HudTone.Info);
+                _hud.SetStatus(Loc.F($"{outcome.Message}。继续滚动页面，或按 Enter 完成 / Ctrl+S 保存 / Esc 取消。"), HudTone.Info);
                 break;
             case StitchStatus.Duplicate:
                 StopAuto("duplicate");
-                _hud.SetStatus($"{outcome.Message}。按 Enter 完成，Esc 取消。", HudTone.Warn);
+                _hud.SetStatus(Loc.F($"{outcome.Message}。按 Enter 完成，Esc 取消。"), HudTone.Warn);
                 break;
             case StitchStatus.NoOverlap:
                 StopAuto("no-overlap");
-                _hud.SetStatus("未找到重叠区域（滚动过快、画面变化过大或已到末尾），已保留当前结果；可放慢滚动继续，或按 Enter 完成。", HudTone.Warn);
+                _hud.SetStatus(Loc.T("未找到重叠区域（滚动过快、画面变化过大或已到末尾），已保留当前结果；可放慢滚动继续，或按 Enter 完成。"), HudTone.Warn);
                 break;
             case StitchStatus.MaxHeightReached:
                 StopAuto("max-height");
-                _hud.SetStatus($"{outcome.Message}。按 Enter 完成当前结果，Esc 取消。", HudTone.Warn);
+                _hud.SetStatus(Loc.F($"{outcome.Message}。按 Enter 完成当前结果，Esc 取消。"), HudTone.Warn);
                 break;
             default:
                 StopAuto("invalid-frame");
@@ -474,7 +475,7 @@ internal sealed class LongCaptureController : IDisposable
         catch (Exception ex)
         {
             AppLog.Error("longcapture build result failed", ex);
-            _hud.SetStatus("生成拼接结果失败：" + ex.Message, HudTone.Error);
+            _hud.SetStatus(Loc.T("生成拼接结果失败：") + ex.Message, HudTone.Error);
             return;
         }
 
@@ -508,7 +509,7 @@ internal sealed class LongCaptureController : IDisposable
             (string windowTitle, string appName) = _owner.GetAssociatedWindowIdentity();
             var dialog = new SaveFileDialog
             {
-                Title = "保存长截图",
+                Title = Loc.T("保存长截图"),
                 Filter = SaveFormats.GetDialogFilter(format),
                 DefaultExt = SaveFormats.GetExtension(format),
                 AddExtension = true,
@@ -528,7 +529,7 @@ internal sealed class LongCaptureController : IDisposable
                     _autoTimer.Start();
                 }
 
-                _hud.SetStatus("已取消保存。可继续滚动页面，或按 Enter 完成。", HudTone.Info);
+                _hud.SetStatus(Loc.T("已取消保存。可继续滚动页面，或按 Enter 完成。"), HudTone.Info);
                 _hud.ActivateAndFocus();
                 return;
             }
@@ -542,7 +543,7 @@ internal sealed class LongCaptureController : IDisposable
             AppLog.Error("longcapture save dialog failed", ex);
             if (!_closed)
             {
-                _hud.SetStatus("保存失败：" + ex.Message, HudTone.Error);
+                _hud.SetStatus(Loc.T("保存失败：") + ex.Message, HudTone.Error);
                 _hud.ActivateAndFocus();
             }
 

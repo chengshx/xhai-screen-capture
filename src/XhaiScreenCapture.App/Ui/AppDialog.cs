@@ -1,4 +1,5 @@
 using System.Windows;
+using XhaiScreenCapture.Core.Ui;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -85,7 +86,7 @@ internal static class AppDialog
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Win11Window.TitleBarHeight) });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        Grid titleBar = Win11Window.CreateTitleBar(window, title, "关闭对话框");
+        Grid titleBar = Win11Window.CreateTitleBar(window, title, Loc.T("关闭对话框"));
         Grid.SetRow(titleBar, 0);
         layout.Children.Add(titleBar);
 
@@ -143,10 +144,10 @@ internal static class AppDialog
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 18, 0, 0),
         };
-        Button okButton = AppTheme.CreateButton("确定", AppButtonKind.Primary, 92, 36);
+        Button okButton = AppTheme.CreateButton(Loc.T("确定"), AppButtonKind.Primary, 92, 36);
         okButton.IsDefault = true;
         okButton.IsCancel = true;
-        AutomationProperties.SetName(okButton, "确定");
+        AutomationProperties.SetName(okButton, Loc.T("确定"));
         okButton.Click += (_, _) => window.Close();
         buttonRow.Children.Add(okButton);
         stack.Children.Add(buttonRow);

@@ -1,3 +1,5 @@
+using XhaiScreenCapture.Core.Ui;
+
 namespace XhaiScreenCapture.Core.Ui;
 
 /// <summary>v0.20 界面主题：浅色（默认，风格 A）/ 深色 / 跟随系统（Windows AppsUseLightTheme）。</summary>
@@ -47,9 +49,9 @@ public static class ThemeModes
 
     public static string GetDisplayName(ThemeMode mode) => mode switch
     {
-        ThemeMode.Light => "浅色",
-        ThemeMode.Dark => "深色",
-        ThemeMode.System => "跟随系统",
+        ThemeMode.Light => Loc.T("浅色"),
+        ThemeMode.Dark => Loc.T("深色"),
+        ThemeMode.System => Loc.T("跟随系统"),
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "未知主题模式。"),
     };
 }

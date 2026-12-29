@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using XhaiScreenCapture.Core.Ui;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.Core.Input;
 
@@ -34,6 +35,6 @@ internal static class HotkeyProbe
     }
 
     public static string DescribeError(int error) => error == 1409
-        ? "错误 1409：热键已被占用"
-        : $"Win32 错误 {error}";
+        ? Loc.T("错误 1409：热键已被占用")
+        : Loc.F($"Win32 错误 {error}");
 }

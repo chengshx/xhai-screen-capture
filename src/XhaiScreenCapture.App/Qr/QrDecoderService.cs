@@ -1,4 +1,5 @@
 using System.Windows.Media;
+using XhaiScreenCapture.Core.Ui;
 using System.Windows.Media.Imaging;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.Core.Qr;
@@ -41,7 +42,7 @@ internal static class QrDecoderService
         int height = source.PixelHeight;
         if (width <= 0 || height <= 0)
         {
-            return QrDecodeResult.Failure("选区图像为空，无法识别二维码或条形码。");
+            return QrDecodeResult.Failure(Loc.T("选区图像为空，无法识别二维码或条形码。"));
         }
 
         try
@@ -118,7 +119,7 @@ internal static class QrDecoderService
         catch (Exception ex)
         {
             AppLog.Error("qr decode failed", ex);
-            return QrDecodeResult.Failure("识别二维码/条形码失败：" + ex.Message);
+            return QrDecodeResult.Failure(Loc.T("识别二维码/条形码失败：") + ex.Message);
         }
     }
 }

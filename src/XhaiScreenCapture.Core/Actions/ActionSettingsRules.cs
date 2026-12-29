@@ -1,4 +1,5 @@
 using System.Text;
+using XhaiScreenCapture.Core.Ui;
 
 namespace XhaiScreenCapture.Core.Actions;
 
@@ -20,7 +21,7 @@ public static class CustomCommandRules
         string trimmed = value.Trim();
         if (trimmed.Length > MaxCommandLength)
         {
-            error = $"过长（最多 {MaxCommandLength} 个字符）";
+            error = Loc.F($"过长（最多 {MaxCommandLength} 个字符）");
             return false;
         }
 
@@ -28,7 +29,7 @@ public static class CustomCommandRules
         {
             if (char.IsControl(trimmed[i]))
             {
-                error = "包含控制字符";
+                error = Loc.T("包含控制字符");
                 return false;
             }
         }
@@ -63,7 +64,7 @@ public static class ImageHostRules
         string trimmed = value.Trim();
         if (trimmed.Length > MaxUrlLength)
         {
-            error = $"过长（最多 {MaxUrlLength} 个字符）";
+            error = Loc.F($"过长（最多 {MaxUrlLength} 个字符）");
             return false;
         }
 
@@ -71,7 +72,7 @@ public static class ImageHostRules
         {
             if (char.IsControl(trimmed[i]) || char.IsWhiteSpace(trimmed[i]))
             {
-                error = "不能包含空白或控制字符";
+                error = Loc.T("不能包含空白或控制字符");
                 return false;
             }
         }
@@ -80,7 +81,7 @@ public static class ImageHostRules
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
             string.IsNullOrEmpty(uri.Host))
         {
-            error = "仅支持 http/https 绝对地址";
+            error = Loc.T("仅支持 http/https 绝对地址");
             return false;
         }
 
@@ -101,7 +102,7 @@ public static class ImageHostRules
         string unfolded = value.Replace("\r\n", "\n").Replace('\r', '\n');
         if (unfolded.Length > MaxHeadersLength)
         {
-            error = $"过长（最多 {MaxHeadersLength} 个字符）";
+            error = Loc.F($"过长（最多 {MaxHeadersLength} 个字符）");
             return false;
         }
 
@@ -119,7 +120,7 @@ public static class ImageHostRules
             {
                 if (char.IsControl(line[c]))
                 {
-                    error = $"第 {i + 1} 行包含控制字符";
+                    error = Loc.F($"第 {i + 1} 行包含控制字符");
                     return false;
                 }
             }
@@ -127,7 +128,7 @@ public static class ImageHostRules
             int colon = line.IndexOf(':');
             if (colon <= 0)
             {
-                error = $"第 {i + 1} 行格式无效（应为 Name: Value）";
+                error = Loc.F($"第 {i + 1} 行格式无效（应为 Name: Value）");
                 return false;
             }
 
@@ -135,7 +136,7 @@ public static class ImageHostRules
             string headerValue = line[(colon + 1)..].Trim();
             if (!IsValidHeaderName(name))
             {
-                error = $"第 {i + 1} 行请求头名称无效";
+                error = Loc.F($"第 {i + 1} 行请求头名称无效");
                 return false;
             }
 
@@ -159,7 +160,7 @@ public static class ImageHostRules
         string trimmed = value.Trim();
         if (trimmed.Length > MaxFieldNameLength)
         {
-            error = $"过长（最多 {MaxFieldNameLength} 个字符）";
+            error = Loc.F($"过长（最多 {MaxFieldNameLength} 个字符）");
             return false;
         }
 
@@ -167,7 +168,7 @@ public static class ImageHostRules
         {
             if (char.IsControl(c) || c == '"' || c == '\\')
             {
-                error = "不能包含引号、反斜杠或控制字符";
+                error = Loc.T("不能包含引号、反斜杠或控制字符");
                 return false;
             }
         }
@@ -189,7 +190,7 @@ public static class ImageHostRules
         string trimmed = value.Trim();
         if (trimmed.Length > MaxLinkPathLength)
         {
-            error = $"过长（最多 {MaxLinkPathLength} 个字符）";
+            error = Loc.F($"过长（最多 {MaxLinkPathLength} 个字符）");
             return false;
         }
 
@@ -197,14 +198,14 @@ public static class ImageHostRules
         {
             if (char.IsControl(c) || char.IsWhiteSpace(c))
             {
-                error = "不能包含空白或控制字符";
+                error = Loc.T("不能包含空白或控制字符");
                 return false;
             }
         }
 
         if (!ImageHostResponse.TryParsePath(trimmed, out _))
         {
-            error = "dot 路径格式无效（示例 data.url）";
+            error = Loc.T("dot 路径格式无效（示例 data.url）");
             return false;
         }
 
@@ -371,21 +372,21 @@ public static class CustomCommandText
     public static string BuildSuccessMessage(string? stdout)
     {
         string summary = Summarize(stdout);
-        return summary.Length == 0 ? "自定义动作已执行" : $"自定义动作已执行：{summary}";
+        return summary.Length == 0 ? Loc.T("自定义动作已执行") : Loc.F($"自定义动作已执行：{summary}");
     }
 
     public static string BuildFailureMessage(CustomCommandRunResult result, int timeoutSeconds = ActionTimeouts.DefaultTimeoutSeconds)
     {
         if (result.TimedOut)
         {
-            return $"自定义动作执行失败：超时（{timeoutSeconds} 秒）";
+            return Loc.F($"自定义动作执行失败：超时（{timeoutSeconds} 秒）");
         }
 
         if (result.StartError is not null || result.ExitCode < 0)
         {
-            return "自定义动作执行失败：无法启动命令";
+            return Loc.T("自定义动作执行失败：无法启动命令");
         }
 
-        return $"自定义动作执行失败：退出码 {result.ExitCode}";
+        return Loc.F($"自定义动作执行失败：退出码 {result.ExitCode}");
     }
 }

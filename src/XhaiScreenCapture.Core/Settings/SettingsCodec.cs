@@ -498,6 +498,21 @@ public static class SettingsCodec
                 }
             }
 
+            // v0.21：界面语言（zh-CN 默认 / en-US；缺失默认、非法/类型错误回退 zh-CN 并警告）
+            if (TryGetProperty(root, "uiLanguage", out JsonElement uiLanguageElement))
+            {
+                if (uiLanguageElement.ValueKind == JsonValueKind.String &&
+                    UiLanguages.TryParse(uiLanguageElement.GetString(), out UiLanguage parsedUiLanguage))
+                {
+                    settings = settings with { UiLanguage = parsedUiLanguage };
+                }
+                else
+                {
+                    warnings.Add("uiLanguage 无效（仅支持 zh-CN / en-US），已回退默认值 zh-CN");
+                    settings = settings with { UiLanguage = UiLanguage.ZhCn };
+                }
+            }
+
             // saveDirectory
             if (TryGetProperty(root, "saveDirectory", out JsonElement directoryElement))
             {
@@ -636,6 +651,7 @@ public static class SettingsCodec
         string imageHostLinkPath = ImageHostRules.TryNormalizeLinkPath(settings.ImageHostLinkPath, out string normalizedImageHostLinkPath, out _) ? normalizedImageHostLinkPath : string.Empty;
         ImageHostTrigger imageHostTrigger = Enum.IsDefined(settings.ImageHostTrigger) ? settings.ImageHostTrigger : ImageHostTrigger.Never;
         ThemeMode themeMode = Enum.IsDefined(settings.ThemeMode) ? settings.ThemeMode : ThemeMode.Light;
+        UiLanguage uiLanguage = Enum.IsDefined(settings.UiLanguage) ? settings.UiLanguage : UiLanguage.ZhCn;
 
         var options = new JsonWriterOptions
         {
@@ -698,6 +714,7 @@ public static class SettingsCodec
             writer.WriteString("imageHostLinkPath", imageHostLinkPath);
             writer.WriteString("imageHostTrigger", ActionTriggers.ToSettingsValue(imageHostTrigger));
             writer.WriteString("themeMode", ThemeModes.ToSettingsValue(themeMode));
+            writer.WriteString("uiLanguage", UiLanguages.ToSettingsValue(uiLanguage));
             if (fixedRegion is PixelRect fr)
             {
                 writer.WriteStartObject("fixedRegion");

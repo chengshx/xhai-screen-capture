@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using XhaiScreenCapture.Core.Ui;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -35,7 +36,7 @@ internal sealed class QrResultWindow : Window
         _contents = contents;
         _formats = formats ?? Array.Empty<string>();
 
-        Title = AppBrand.WindowTitle("二维码识别结果");
+        Title = AppBrand.WindowTitle(Loc.T("二维码识别结果"));
         Width = 720;
         Height = 560;
         MinWidth = 560;
@@ -54,7 +55,7 @@ internal sealed class QrResultWindow : Window
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Win11Window.TitleBarHeight) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        Grid titleBar = Win11Window.CreateTitleBar(this, Title, "关闭二维码结果窗口");
+        Grid titleBar = Win11Window.CreateTitleBar(this, Title, Loc.T("关闭二维码结果窗口"));
         Grid.SetRow(titleBar, 0);
         layout.Children.Add(titleBar);
 
@@ -72,7 +73,7 @@ internal sealed class QrResultWindow : Window
         var headerStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         headerStack.Children.Add(new TextBlock
         {
-            Text = "识别二维码 / 条形码",
+            Text = Loc.T("识别二维码 / 条形码"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 19,
             FontWeight = FontWeights.ExtraBold,
@@ -80,7 +81,7 @@ internal sealed class QrResultWindow : Window
         });
         headerStack.Children.Add(new TextBlock
         {
-            Text = "本地解码选区原图（不含标注），支持 QR、EAN-13、Code128 等常见格式",
+            Text = Loc.T("本地解码选区原图（不含标注），支持 QR、EAN-13、Code128 等常见格式"),
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -100,7 +101,7 @@ internal sealed class QrResultWindow : Window
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var hint = new TextBlock
         {
-            Text = "提示：每项可单独复制；http/https 链接可直接用默认浏览器打开；Esc 关闭后继续之前的操作。",
+            Text = Loc.T("提示：每项可单独复制；http/https 链接可直接用默认浏览器打开；Esc 关闭后继续之前的操作。"),
             FontFamily = AppTheme.FontFamily,
             Foreground = AppTheme.MutedBrush,
             FontSize = 12,
@@ -113,18 +114,18 @@ internal sealed class QrResultWindow : Window
         footer.Children.Add(hint);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _copyAllButton = AppTheme.CreateButton("复制全部", AppButtonKind.Primary, 94, 36);
+        _copyAllButton = AppTheme.CreateButton(Loc.T("复制全部"), AppButtonKind.Primary, 94, 36);
         _copyAllButton.Padding = new Thickness(12, 0, 12, 0);
         _copyAllButton.IsEnabled = _contents.Count > 0;
-        AutomationProperties.SetName(_copyAllButton, "复制全部");
+        AutomationProperties.SetName(_copyAllButton, Loc.T("复制全部"));
         _copyAllButton.Click += (_, _) => CopyAll();
         buttons.Children.Add(_copyAllButton);
 
-        _closeButton = AppTheme.CreateButton("关闭", AppButtonKind.Secondary, 84, 36);
+        _closeButton = AppTheme.CreateButton(Loc.T("关闭"), AppButtonKind.Secondary, 84, 36);
         _closeButton.Padding = new Thickness(12, 0, 12, 0);
         _closeButton.Margin = new Thickness(8, 0, 0, 0);
         _closeButton.IsCancel = true;
-        AutomationProperties.SetName(_closeButton, "关闭");
+        AutomationProperties.SetName(_closeButton, Loc.T("关闭"));
         _closeButton.Click += (_, _) => Close();
         buttons.Children.Add(_closeButton);
         Grid.SetColumn(buttons, 1);
@@ -169,7 +170,7 @@ internal sealed class QrResultWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
         };
-        AutomationProperties.SetName(_statusText, "二维码状态");
+        AutomationProperties.SetName(_statusText, Loc.T("二维码状态"));
         var statusPanel = new StackPanel { Orientation = Orientation.Horizontal };
         statusPanel.Children.Add(_statusIcon);
         statusPanel.Children.Add(_statusText);
@@ -188,23 +189,23 @@ internal sealed class QrResultWindow : Window
         grid.Children.Add(_statusPill);
 
         var list = new StackPanel();
-        AutomationProperties.SetName(list, "二维码结果列表");
+        AutomationProperties.SetName(list, Loc.T("二维码结果列表"));
         if (_contents.Count == 0)
         {
             list.Children.Add(new TextBlock
             {
-                Text = "未识别到二维码或条形码",
+                Text = Loc.T("未识别到二维码或条形码"),
                 FontFamily = AppTheme.FontFamily,
                 FontSize = 13,
                 Foreground = AppTheme.MutedBrush,
                 Margin = new Thickness(4, 12, 4, 12),
             });
-            SetStatus("未识别到二维码或条形码", error: true);
+            SetStatus(Loc.T("未识别到二维码或条形码"), error: true);
         }
         else
         {
             string formatText = _formats.Count > 0 ? $"（{string.Join(" / ", _formats)}）" : string.Empty;
-            SetStatus($"识别完成：共 {_contents.Count} 条内容{formatText}", error: false);
+            SetStatus(Loc.F($"识别完成：共 {_contents.Count} 条内容{formatText}"), error: false);
         }
 
         for (int i = 0; i < _contents.Count; i++)
@@ -228,7 +229,7 @@ internal sealed class QrResultWindow : Window
             var contentStack = new StackPanel();
             contentStack.Children.Add(new TextBlock
             {
-                Text = $"内容 {index + 1}",
+                Text = Loc.F($"内容 {index + 1}"),
                 FontFamily = AppTheme.FontFamily,
                 FontSize = 11,
                 FontWeight = FontWeights.Bold,
@@ -249,19 +250,19 @@ internal sealed class QrResultWindow : Window
                 TextWrapping = TextWrapping.Wrap,
                 VerticalContentAlignment = VerticalAlignment.Top,
             };
-            AutomationProperties.SetName(textBox, $"二维码内容 {index + 1}");
+            AutomationProperties.SetName(textBox, Loc.F($"二维码内容 {index + 1}"));
             contentStack.Children.Add(textBox);
             Grid.SetColumn(contentStack, 0);
             itemGrid.Children.Add(contentStack);
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
-            Button copyButton = AppTheme.CreateButton("复制", AppButtonKind.Secondary, 62, 32);
+            Button copyButton = AppTheme.CreateButton(Loc.T("复制"), AppButtonKind.Secondary, 62, 32);
             copyButton.Padding = new Thickness(8, 0, 8, 0);
             copyButton.Margin = new Thickness(0, 0, 6, 0);
             Button? openButton = null;
             if (QrContents.IsHttpUrl(content))
             {
-                openButton = AppTheme.CreateButton("打开链接", AppButtonKind.Primary, 86, 32);
+                openButton = AppTheme.CreateButton(Loc.T("打开链接"), AppButtonKind.Primary, 86, 32);
                 openButton.Padding = new Thickness(8, 0, 8, 0);
                 openButton.Margin = new Thickness(0, 0, 6, 0);
                 Button capturedOpen = openButton;
@@ -276,10 +277,10 @@ internal sealed class QrResultWindow : Window
             itemGrid.Children.Add(actions);
 
             // 先加入按钮再设置 UIA 名（避免与按钮内容文本重名）。
-            AutomationProperties.SetName(copyButton, $"复制第 {index + 1} 条");
+            AutomationProperties.SetName(copyButton, Loc.F($"复制第 {index + 1} 条"));
             if (openButton is not null)
             {
-                AutomationProperties.SetName(openButton, $"打开第 {index + 1} 条链接");
+                AutomationProperties.SetName(openButton, Loc.F($"打开第 {index + 1} 条链接"));
             }
 
             itemBorder.Child = itemGrid;
@@ -293,7 +294,7 @@ internal sealed class QrResultWindow : Window
             Content = list,
             CanContentScroll = false,
         };
-        AutomationProperties.SetName(scroll, "二维码结果列表");
+        AutomationProperties.SetName(scroll, Loc.T("二维码结果列表"));
         Grid.SetRow(scroll, 1);
         grid.Children.Add(scroll);
 
@@ -322,13 +323,13 @@ internal sealed class QrResultWindow : Window
         try
         {
             ClipboardWriter.CopyText(content);
-            SetStatus($"已复制第 {index + 1} 条（{content.Length} 个字符）到剪贴板。", error: false);
+            SetStatus(Loc.F($"已复制第 {index + 1} 条（{content.Length} 个字符）到剪贴板。"), error: false);
             AppLog.Info($"qr action=copy-index index={index + 1} chars={content.Length}");
-            FlashButton(button, "已复制");
+            FlashButton(button, Loc.T("已复制"));
         }
         catch (Exception ex)
         {
-            SetStatus("复制失败：" + ex.Message, error: true);
+            SetStatus(Loc.T("复制失败：") + ex.Message, error: true);
             AppLog.Error("qr copy-index failed", ex);
         }
     }
@@ -343,20 +344,20 @@ internal sealed class QrResultWindow : Window
         string url = _contents[index].Trim();
         if (!QrContents.IsHttpUrl(url))
         {
-            SetStatus("该内容不是 http/https 链接，无法打开。", error: true);
+            SetStatus(Loc.T("该内容不是 http/https 链接，无法打开。"), error: true);
             return;
         }
 
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-            SetStatus($"已用默认浏览器打开第 {index + 1} 条链接。", error: false);
+            SetStatus(Loc.F($"已用默认浏览器打开第 {index + 1} 条链接。"), error: false);
             AppLog.Info($"qr action=open-url index={index + 1} url=\"{url}\"");
-            FlashButton(button, "已打开");
+            FlashButton(button, Loc.T("已打开"));
         }
         catch (Exception ex)
         {
-            SetStatus("打开链接失败：" + ex.Message, error: true);
+            SetStatus(Loc.T("打开链接失败：") + ex.Message, error: true);
             AppLog.Error("qr open-url failed", ex);
         }
     }
@@ -377,12 +378,12 @@ internal sealed class QrResultWindow : Window
         try
         {
             ClipboardWriter.CopyText(text);
-            SetStatus($"已复制全部 {_contents.Count} 条内容（{text.Length} 个字符）到剪贴板。", error: false);
+            SetStatus(Loc.F($"已复制全部 {_contents.Count} 条内容（{text.Length} 个字符）到剪贴板。"), error: false);
             AppLog.Info($"qr action=copy-all count={_contents.Count} chars={text.Length}");
         }
         catch (Exception ex)
         {
-            SetStatus("复制失败：" + ex.Message, error: true);
+            SetStatus(Loc.T("复制失败：") + ex.Message, error: true);
             AppLog.Error("qr copy-all failed", ex);
         }
     }
@@ -394,7 +395,7 @@ internal sealed class QrResultWindow : Window
             return;
         }
 
-        string original = button.Content as string ?? "复制";
+        string original = button.Content as string ?? Loc.T("复制");
         button.Content = temporaryText;
         var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(1100) };
         timer.Tick += (_, _) =>
