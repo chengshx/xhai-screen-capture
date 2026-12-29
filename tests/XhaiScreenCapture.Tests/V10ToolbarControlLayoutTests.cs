@@ -95,11 +95,11 @@ public class V10ToolbarControlLayoutTests
         LayoutSnapshot snapshot = RunSta(() => MeasureToolbar(showLabels: true, maxWidth: 1460));
         ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1460, showLabels: true);
 
-        // 26 个按钮全部存在，UIA 名称不变。
+        // 26 个按钮全部存在，UIA 名称不变；v0.11 两行锚定布局总高 112 DIP（与 Core 模型一致）。
         Assert.Equal(26, snapshot.ButtonCount);
         Assert.Equal(ToolbarLayout.ButtonCount, snapshot.ButtonCount);
         Assert.Equal(model.HeightDip, snapshot.Height, 0.1);
-        Assert.Equal(104, snapshot.Height, 0.1);
+        Assert.Equal(112, snapshot.Height, 0.1);
 
         // 5 种颜色严格同一行（Y 坐标一致），且为第 2 行（模型 Row=1）。
         string[] colorNames = { "颜色 红", "颜色 黄", "颜色 绿", "颜色 蓝", "颜色 白" };
@@ -111,7 +111,10 @@ public class V10ToolbarControlLayoutTests
 
         double toolRow = BoundsOf(snapshot, "工具 矩形").Top;
         double secondRow = colors[0].Top;
-        Assert.True(secondRow > toolRow + 20);
+        // 行间距 8 DIP：第二行按钮顶部 = 第一行顶部 + 44（按钮高）+ 8（RowGapDip）。
+        Assert.Equal(ToolbarLayout.ButtonHeightDip + ToolbarLayout.RowGapDip, secondRow - toolRow, 1);
+        Assert.Equal(52, secondRow - toolRow, 1);
+        Assert.True(toolRow >= 8 - 0.5);
 
         // 工具 10 个按钮全部位于第 1 行（模型 Row=0），四个不可拆子组的相对顺序保持。
         string[] toolNames =
@@ -129,13 +132,24 @@ public class V10ToolbarControlLayoutTests
             Assert.True(tools[i].Left > tools[i - 1].Left);
         }
 
-        // 线宽 / 撤销重做 / 捕获扩展同样位于第 2 行（模型 Row=1），颜色组整组不拆。
-        foreach (string name in new[] { "线宽 细", "线宽 中", "线宽 粗", "撤销 (Ctrl+Z)", "重做 (Ctrl+Y)", "长截图 (L)", "贴图 (P)", "提取文字 (O)" })
+        // v0.11：捕获扩展组（长截图/贴图/提取文字）位于第 1 行右侧，与工具同行且整组在工具右侧。
+        Rect longCapture = BoundsOf(snapshot, "长截图 (L)");
+        Rect pin = BoundsOf(snapshot, "贴图 (P)");
+        Rect ocr = BoundsOf(snapshot, "提取文字 (O)");
+        Assert.Equal(toolRow, longCapture.Top, 1);
+        Assert.Equal(toolRow, pin.Top, 1);
+        Assert.Equal(toolRow, ocr.Top, 1);
+        Assert.True(longCapture.Left < pin.Left && pin.Left < ocr.Left);
+        Assert.True(longCapture.Left > tools[^1].Right);
+        Assert.InRange(ocr.Right, 1420, 1450);
+
+        // 线宽 / 撤销重做位于第 2 行（模型 Row=1），颜色组整组不拆。
+        foreach (string name in new[] { "线宽 细", "线宽 中", "线宽 粗", "撤销 (Ctrl+Z)", "重做 (Ctrl+Y)" })
         {
             Assert.Equal(secondRow, BoundsOf(snapshot, name).Top, 1);
         }
 
-        // 保存/完成/取消相邻成组位于右下侧（最后一行、更靠右），工具栏完整在 1460 内。
+        // 保存/完成/取消相邻成组位于第 2 行右下侧（最后一行、更靠右），与第 1 行捕获扩展右对齐，工具栏完整在 1460 内。
         Rect save = BoundsOf(snapshot, "保存 PNG (Ctrl+S)");
         Rect done = BoundsOf(snapshot, "完成并复制到剪贴板 (Enter)");
         Rect cancel = BoundsOf(snapshot, "取消截图 (Esc)");
@@ -143,8 +157,10 @@ public class V10ToolbarControlLayoutTests
         Assert.Equal(save.Top, done.Top, 1);
         Assert.Equal(save.Top, cancel.Top, 1);
         Assert.True(save.Left < done.Left && done.Left < cancel.Left);
-        Assert.True(save.Left > BoundsOf(snapshot, "提取文字 (O)").Right);
+        Rect redo = BoundsOf(snapshot, "重做 (Ctrl+Y)");
+        Assert.True(save.Left > redo.Right);
         Assert.True(cancel.Right <= 1460 - 8 + 0.5);
+        Assert.Equal(ocr.Right, cancel.Right, 1);
         Assert.True(BoundsOf(snapshot, "工具 矩形").Left >= 8 - 0.5);
         Assert.True(secondRow + 44 <= snapshot.Height - 8 + 0.5);
     }
@@ -172,5 +188,47 @@ public class V10ToolbarControlLayoutTests
         Assert.True(save.Left > BoundsOf(snapshot, "提取文字 (O)").Right);
         Assert.True(cancel.Right <= 1460 - 8 + 0.5);
         Assert.Equal(snapshot.Buttons.Max(button => button.Bounds.Right), cancel.Right, 1);
+    }
+
+    [Fact]
+    public void NarrowLabels_At1184_Fallback_WrapsCaptureByGroup_KeepsColorsOnOneRow_AndActionsRight()
+    {
+        LayoutSnapshot snapshot = RunSta(() => MeasureToolbar(showLabels: true, maxWidth: 1184));
+        ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1184, showLabels: true);
+        Assert.False(model.IsTwoRowLayout);
+
+        Assert.Equal(26, snapshot.ButtonCount);
+        Assert.Equal(1, snapshot.ColorGroupRowCount);
+        Assert.True(snapshot.Height > 112);
+
+        // 颜色 5 色仍整组同一行。
+        string[] colorNames = { "颜色 红", "颜色 黄", "颜色 绿", "颜色 蓝", "颜色 白" };
+        Rect[] colors = colorNames.Select(name => BoundsOf(snapshot, name)).ToArray();
+        Assert.All(colors, rect => Assert.Equal(colors[0].Top, rect.Top, 1));
+
+        // 捕获扩展组整组换到后续行（不与工具挤在第一行右侧，也不拆开）。
+        Rect longCapture = BoundsOf(snapshot, "长截图 (L)");
+        Rect pin = BoundsOf(snapshot, "贴图 (P)");
+        Rect ocr = BoundsOf(snapshot, "提取文字 (O)");
+        double toolRow = BoundsOf(snapshot, "工具 矩形").Top;
+        Assert.Equal(longCapture.Top, pin.Top, 1);
+        Assert.Equal(longCapture.Top, ocr.Top, 1);
+        Assert.True(longCapture.Top > toolRow + 20);
+        Assert.True(longCapture.Left < pin.Left && pin.Left < ocr.Left);
+
+        // 保存/完成/取消在最后一行右侧，所有按钮都在工具栏宽度内。
+        Rect save = BoundsOf(snapshot, "保存 PNG (Ctrl+S)");
+        Rect done = BoundsOf(snapshot, "完成并复制到剪贴板 (Enter)");
+        Rect cancel = BoundsOf(snapshot, "取消截图 (Esc)");
+        Assert.Equal(save.Top, done.Top, 1);
+        Assert.Equal(save.Top, cancel.Top, 1);
+        Assert.True(save.Left < done.Left && done.Left < cancel.Left);
+        Assert.True(save.Top >= longCapture.Top - 0.5);
+        Assert.True(cancel.Right <= 1184 - 8 + 0.5);
+        Assert.All(snapshot.Buttons, button =>
+        {
+            Assert.True(button.Bounds.Left >= 0);
+            Assert.True(button.Bounds.Right <= 1184 + 0.5);
+        });
     }
 }

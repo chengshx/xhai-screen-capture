@@ -1,6 +1,6 @@
 namespace XhaiScreenCapture.Core.Selection;
 
-/// <summary>工具栏逻辑分组标识（v0.10：换行以组为单位，组内按钮不可拆行）。</summary>
+/// <summary>工具栏逻辑分组标识（v0.10：换行以组为单位，组内按钮不可拆行；v0.11 增加两行锚定布局）。</summary>
 public enum ToolbarGroupId
 {
     ToolShapes,
@@ -22,10 +22,22 @@ public sealed record ToolbarGroupSpec(
     int LabelChars,
     bool HasSeparator);
 
-/// <summary>分组在换行布局中的位置（Row 从 0 开始；分组宽度始终为整组宽度，不可拆分）。</summary>
-public sealed record ToolbarGroupPlacement(ToolbarGroupId Id, string Key, double WidthDip, int Row);
+/// <summary>
+/// 分组在工具栏内容区内的位置（内容区坐标，单位 DIP；Row 从 0 开始，XDip 从左侧内容边缘起算）。
+/// 分组宽度始终为整组宽度，不可拆分；右侧锚定分组的 XDip 满足 XDip + WidthDip = InnerWidthDip。
+/// </summary>
+public sealed record ToolbarGroupPlacement(
+    ToolbarGroupId Id,
+    string Key,
+    double WidthDip,
+    int Row,
+    double XDip);
 
-/// <summary>工具栏分组换行结果：用于纯逻辑单测与与 WPF 实际布局核对。</summary>
+/// <summary>
+/// 工具栏分组布局结果：用于纯逻辑单测与 WPF 实际布局核对。
+/// RowWidthsDip 为每行全部分组（含操作组/右侧锚定组）宽度之和；WrapWidthDip 在流式回退时为左侧流换行宽度、
+/// 在两行锚定布局时为 InnerWidthDip。
+/// </summary>
 public sealed record ToolbarWrapResult(
     IReadOnlyList<ToolbarGroupPlacement> Groups,
     IReadOnlyList<double> RowWidthsDip,
@@ -36,7 +48,8 @@ public sealed record ToolbarWrapResult(
     double ActionsWidthDip,
     double MainContentWidthDip,
     double FullContentWidthDip,
-    double HeightDip)
+    double HeightDip,
+    bool IsTwoRowLayout)
 {
     public ToolbarGroupPlacement GetGroup(ToolbarGroupId id) => Groups.First(group => group.Id == id);
 
@@ -49,10 +62,12 @@ public sealed record ToolbarWrapResult(
 ///   分隔线 2×26 DIP、面板圆角 16/10 DIP；
 /// - v0.8：新增 5 个按钮（区域马赛克、序号、直线、高亮、取消）后共 26 个按钮；保存/完成/取消作为一组置于工具栏右下侧；
 ///   含操作组 1 条分隔线共 5 条分隔线；默认显示「图标 + 中文名」；最大宽度下限 1460 DIP；
-/// - v0.10：外层 WrapPanel 以逻辑组（子 StackPanel，内部不换行）为单位换行，换行只发生在组与组之间；
-///   颜色组（红/黄/绿/蓝/白 5 色）始终整组位于同一行；工具拆为形状/画笔高亮/序号文字/马赛克四个不可拆子组，
-///   分隔线归属前一个分组（操作组单独持有其左侧分隔线）。658×216 与 860 选区在 2560×1440 @100% 下默认标签模式
-///   稳定为 2 行（第 1 行 10 个工具，第 2 行颜色/线宽/撤销重做/捕获扩展），纯图标模式仍为单行（1402 DIP）。
+/// - v0.10：逻辑组（子 StackPanel，内部不换行）为单位换行，颜色组 5 色始终整组同一行；工具拆为 4 个不可拆子组；
+/// - v0.11：默认标签模式在 1460 DIP 下为两行锚定布局——第 1 行：工具子组左对齐 + 捕获扩展组（长截图/贴图/提取文字）
+///   右对齐；第 2 行：颜色/线宽/撤销重做左对齐 + 操作组（保存/完成/取消）右对齐；两行之间垂直间距 8 DIP
+///   （总高 44×2 + 8 + 上下内边距 14 + 边框 2 = 112 DIP）；纯图标模式保持单行（60 DIP，1402 DIP 估算）顺序不变；
+///   窄于两行所需宽度（工具+捕获扩展超出内容宽度）时回退为按组流式换行（标签模式顺序：工具子组→捕获扩展→颜色→线宽→
+///   撤销重做，捕获扩展放不下第一行右侧即以整组出现在下一行；操作组固定在最后一行右侧），行间距同样为 8 DIP。
 /// </summary>
 public static class ToolbarLayout
 {
@@ -114,6 +129,15 @@ public static class ToolbarLayout
     /// <summary>显示器左右边缘安全边距与最小可用宽度。</summary>
     public const double ScreenEdgeMarginDip = 16;
     public const double MinAvailableWidthDip = 200;
+
+    /// <summary>v0.11 多行之间的垂直间距（DIP）：两行标签工具栏总高 44×2 + 8 + 14 + 2 = 112 DIP。</summary>
+    public const double RowGapDip = 8;
+
+    /// <summary>按行数计算工具栏总高度：行高 44×行数 + 行间距 8×(行数-1) + 上下内边距 14 + 边框 2（1 行 60、2 行 112、3 行 164）。</summary>
+    public static double ComputeHeightDip(int rowCount) =>
+        rowCount <= 0
+            ? 0
+            : rowCount * ButtonHeightDip + (rowCount - 1) * RowGapDip + PanelPaddingVerticalDip * 2 + 2;
 
     // ------------------------------------------------------------------ v0.10 分组换行模型
 
@@ -178,39 +202,123 @@ public static class ToolbarLayout
     }
 
     /// <summary>
-    /// 计算分组换行布局：工具栏按 maxWidth 固定宽度，内层可用宽度扣除左右边框 2 DIP、面板内边距 20 DIP 与
-    /// 右侧操作组宽度后作为主 WrapPanel 换行宽度；主工具栏组按顺序整组放入当前行，放不下则整组换到下一行，
-    /// 任何分组内部绝不会被拆开。行高 = 行数 × 44 + 上下内边距 14 + 边框 2。
+    /// 计算分组布局（v0.11）：
+    /// - 标签模式且内容宽度足以同时容纳「工具组 + 捕获扩展组」以及「颜色/线宽/撤销重做 + 操作组」时，使用两行锚定布局：
+    ///   第 1 行工具子组从左依次排列、捕获扩展组右对齐（XDip = InnerWidth - Width）；第 2 行颜色/线宽/撤销重做从左排列、
+    ///   操作组右对齐（XDip = InnerWidth - Width）。两行之间间距 RowGapDip=8；分组永不拆开。
+    /// - 否则（纯图标模式或窄宽度回退）：以「内宽 - 操作组宽」为左侧流换行宽度按组流式装箱（标签顺序为工具子组→捕获扩展→
+    ///   颜色→线宽→撤销重做；纯图标顺序保持 v0.10：工具→颜色→线宽→撤销重做→捕获扩展），操作组固定最后一行右侧。
+    /// - 高度 = 行数×44 + (行数-1)×8 + 上下内边距 14 + 边框 2（单行 60、两行 112）。
     /// </summary>
     public static ToolbarWrapResult ComputeLayout(double toolbarMaxWidthDip, bool showLabels)
     {
         double maxWidth = Math.Max(0, toolbarMaxWidthDip);
         double innerWidth = Math.Max(0, maxWidth - 2 - PanelPaddingHorizontalDip * 2);
         double actionsWidth = GroupWidthDip(ActionGroup, showLabels);
-        double wrapWidth = Math.Max(0, innerWidth - actionsWidth);
+        var specs = MainGroups.ToDictionary(group => group.Id);
 
-        var placements = new List<ToolbarGroupPlacement>(MainGroups.Count);
+        double WidthOf(ToolbarGroupId id) => GroupWidthDip(specs[id], showLabels);
+        string KeyOf(ToolbarGroupId id) => specs[id].Key;
+
+        double toolsWidth = WidthOf(ToolbarGroupId.ToolShapes) + WidthOf(ToolbarGroupId.ToolBrush)
+            + WidthOf(ToolbarGroupId.ToolText) + WidthOf(ToolbarGroupId.ToolMosaic);
+        double captureWidth = WidthOf(ToolbarGroupId.Capture);
+        double secondLeftWidth = WidthOf(ToolbarGroupId.Colors) + WidthOf(ToolbarGroupId.Widths) + WidthOf(ToolbarGroupId.History);
+        bool twoRow = showLabels
+            && innerWidth + 0.0001 >= toolsWidth + captureWidth
+            && innerWidth + 0.0001 >= secondLeftWidth + actionsWidth;
+
+        var placements = new List<ToolbarGroupPlacement>(MainGroups.Count + 1);
         var rowWidths = new List<double>();
-        int row = 0;
-        double rowWidth = 0;
-        foreach (ToolbarGroupSpec group in MainGroups)
+        double wrapWidth;
+        if (twoRow)
         {
-            double width = GroupWidthDip(group, showLabels);
-            if (rowWidth > 0 && rowWidth + width > wrapWidth + 0.0001)
+            wrapWidth = innerWidth;
+            double x = 0;
+            foreach (ToolbarGroupId id in new[]
             {
-                rowWidths.Add(rowWidth);
-                row++;
-                rowWidth = 0;
+                ToolbarGroupId.ToolShapes, ToolbarGroupId.ToolBrush, ToolbarGroupId.ToolText, ToolbarGroupId.ToolMosaic,
+            })
+            {
+                double width = WidthOf(id);
+                placements.Add(new ToolbarGroupPlacement(id, KeyOf(id), width, 0, x));
+                x += width;
             }
 
-            placements.Add(new ToolbarGroupPlacement(group.Id, group.Key, width, row));
-            rowWidth += width;
+            placements.Add(new ToolbarGroupPlacement(
+                ToolbarGroupId.Capture,
+                KeyOf(ToolbarGroupId.Capture),
+                captureWidth,
+                0,
+                Math.Max(0, innerWidth - captureWidth)));
+
+            x = 0;
+            foreach (ToolbarGroupId id in new[] { ToolbarGroupId.Colors, ToolbarGroupId.Widths, ToolbarGroupId.History })
+            {
+                double width = WidthOf(id);
+                placements.Add(new ToolbarGroupPlacement(id, KeyOf(id), width, 1, x));
+                x += width;
+            }
+
+            placements.Add(new ToolbarGroupPlacement(
+                ToolbarGroupId.Actions,
+                ActionGroup.Key,
+                actionsWidth,
+                1,
+                Math.Max(0, innerWidth - actionsWidth)));
+
+            rowWidths.Add(toolsWidth + captureWidth);
+            rowWidths.Add(secondLeftWidth + actionsWidth);
+        }
+        else
+        {
+            double leftWrap = Math.Max(0, innerWidth - actionsWidth);
+            wrapWidth = leftWrap;
+            ToolbarGroupId[] order = showLabels
+                ? new[]
+                {
+                    ToolbarGroupId.ToolShapes, ToolbarGroupId.ToolBrush, ToolbarGroupId.ToolText, ToolbarGroupId.ToolMosaic,
+                    ToolbarGroupId.Capture,
+                    ToolbarGroupId.Colors, ToolbarGroupId.Widths, ToolbarGroupId.History,
+                }
+                : new[]
+                {
+                    ToolbarGroupId.ToolShapes, ToolbarGroupId.ToolBrush, ToolbarGroupId.ToolText, ToolbarGroupId.ToolMosaic,
+                    ToolbarGroupId.Colors, ToolbarGroupId.Widths, ToolbarGroupId.History,
+                    ToolbarGroupId.Capture,
+                };
+
+            int row = 0;
+            double rowWidth = 0;
+            double x = 0;
+            foreach (ToolbarGroupId id in order)
+            {
+                double width = WidthOf(id);
+                if (rowWidth > 0 && rowWidth + width > leftWrap + 0.0001)
+                {
+                    rowWidths.Add(rowWidth);
+                    row++;
+                    rowWidth = 0;
+                    x = 0;
+                }
+
+                placements.Add(new ToolbarGroupPlacement(id, KeyOf(id), width, row, x));
+                x += width;
+                rowWidth += width;
+            }
+
+            placements.Add(new ToolbarGroupPlacement(
+                ToolbarGroupId.Actions,
+                ActionGroup.Key,
+                actionsWidth,
+                row,
+                Math.Max(0, innerWidth - actionsWidth)));
+            rowWidths.Add(rowWidth + actionsWidth);
         }
 
-        rowWidths.Add(rowWidth);
-        int rowCount = row + 1;
+        int rowCount = rowWidths.Count;
         double mainContentWidth = MainGroups.Sum(group => GroupWidthDip(group, showLabels));
-        double height = rowCount * ButtonHeightDip + PanelPaddingVerticalDip * 2 + 2;
+        double height = ComputeHeightDip(rowCount);
         return new ToolbarWrapResult(
             placements.AsReadOnly(),
             rowWidths.AsReadOnly(),
@@ -221,7 +329,8 @@ public static class ToolbarLayout
             actionsWidth,
             mainContentWidth,
             mainContentWidth + actionsWidth,
-            height);
+            height,
+            twoRow);
     }
 
     /// <summary>

@@ -92,33 +92,37 @@ public class V10ToolbarGroupLayoutTests
         Assert.Equal(1460, layout.ToolbarMaxWidthDip, 6);
         Assert.Equal(1438, layout.InnerWidthDip, 6);       // 1460 - 边框 2 - 内边距 20
         Assert.Equal(280, layout.ActionsWidthDip, 6);
-        Assert.Equal(1158, layout.WrapWidthDip, 6);        // 1438 - 操作组 280
+        Assert.Equal(1438, layout.WrapWidthDip, 6);        // v0.11 两行锚定布局以内容宽为界
         Assert.Equal(2060, layout.MainContentWidthDip, 6);
         Assert.Equal(2340, layout.FullContentWidthDip, 6);
+        Assert.True(layout.IsTwoRowLayout);
 
-        // 默认标签模式稳定 2 行、高 104 DIP：第 1 行 10 个工具（4 个不可拆子组共 938），
-        // 第 2 行 颜色(386) + 线宽(238) + 撤销重做(192) + 捕获扩展(306) = 1122 <= 1158。
+        // v0.11 默认标签模式稳定 2 行、行间距 8、总高 112 DIP：第 1 行 10 个工具（938）+ 右侧捕获扩展（306）= 1244，
+        // 第 2 行 颜色(386) + 线宽(238) + 撤销重做(192) + 右侧操作组(280) = 1096。
         Assert.Equal(2, layout.RowCount);
-        Assert.Equal(104, layout.HeightDip, 6);
+        Assert.Equal(112, layout.HeightDip, 6);
         Assert.Equal(2, layout.RowWidthsDip.Count);
-        Assert.Equal(938, layout.RowWidthsDip[0], 6);
-        Assert.Equal(1122, layout.RowWidthsDip[1], 6);
-        Assert.All(layout.RowWidthsDip, width => Assert.True(width <= layout.WrapWidthDip));
+        Assert.Equal(1244, layout.RowWidthsDip[0], 6);
+        Assert.Equal(1096, layout.RowWidthsDip[1], 6);
+        Assert.All(layout.RowWidthsDip, width => Assert.True(width <= layout.InnerWidthDip));
 
-        // 5 个颜色在同一组、同一行，整组宽度 386 不被拆开。
+        // 5 个颜色在同一组、同一行，整组宽度 386 不被拆开；第 1 行左侧工具 + 右侧捕获扩展，第 2 行颜色/线宽/撤销重做 + 右侧操作组。
         Assert.Equal(1, layout.RowOf(ToolbarGroupId.Colors));
         Assert.Equal(386, layout.GetGroup(ToolbarGroupId.Colors).WidthDip, 6);
         Assert.Equal(1, layout.RowOf(ToolbarGroupId.Widths));
         Assert.Equal(1, layout.RowOf(ToolbarGroupId.History));
-        Assert.Equal(1, layout.RowOf(ToolbarGroupId.Capture));
+        Assert.Equal(1, layout.RowOf(ToolbarGroupId.Actions));
+        Assert.Equal(0, layout.RowOf(ToolbarGroupId.Capture));
         Assert.Equal(0, layout.RowOf(ToolbarGroupId.ToolShapes));
         Assert.Equal(0, layout.RowOf(ToolbarGroupId.ToolBrush));
         Assert.Equal(0, layout.RowOf(ToolbarGroupId.ToolText));
         Assert.Equal(0, layout.RowOf(ToolbarGroupId.ToolMosaic));
+        Assert.Equal(layout.InnerWidthDip - 306, layout.GetGroup(ToolbarGroupId.Capture).XDip, 6);
+        Assert.Equal(layout.InnerWidthDip - 280, layout.GetGroup(ToolbarGroupId.Actions).XDip, 6);
 
-        // 每个主分组恰好出现一次；行宽等于该行分组宽度之和。
-        Assert.Equal(ToolbarLayout.MainGroups.Count, layout.Groups.Count);
-        Assert.Equal(layout.MainContentWidthDip, layout.Groups.Sum(group => group.WidthDip), 6);
+        // 每个分组（8 主分组 + 操作组）恰好出现一次；行宽等于该行分组宽度之和。
+        Assert.Equal(ToolbarLayout.MainGroups.Count + 1, layout.Groups.Count);
+        Assert.Equal(layout.FullContentWidthDip, layout.Groups.Sum(group => group.WidthDip), 6);
         for (int row = 0; row < layout.RowCount; row++)
         {
             Assert.Equal(layout.RowWidthsDip[row], layout.Groups.Where(group => group.Row == row).Sum(group => group.WidthDip), 6);
@@ -136,15 +140,19 @@ public class V10ToolbarGroupLayoutTests
         Assert.Equal(1272, layout.WrapWidthDip, 6);
         Assert.Equal(1214, layout.MainContentWidthDip, 6);
         Assert.Equal(1380, layout.FullContentWidthDip, 6);
+        Assert.False(layout.IsTwoRowLayout);
 
         Assert.Equal(1, layout.RowCount);
         Assert.Equal(60, layout.HeightDip, 6);
         Assert.Single(layout.RowWidthsDip);
-        Assert.Equal(1214, layout.RowWidthsDip[0], 6);
-        Assert.True(layout.RowWidthsDip[0] <= layout.WrapWidthDip);
+        Assert.Equal(1380, layout.RowWidthsDip[0], 6);
+        Assert.True(layout.MainContentWidthDip <= layout.WrapWidthDip);
         Assert.All(layout.Groups, group => Assert.Equal(0, group.Row));
         Assert.Equal(0, layout.RowOf(ToolbarGroupId.Colors));
+        Assert.Equal(0, layout.RowOf(ToolbarGroupId.Capture));
         Assert.Equal(266, layout.GetGroup(ToolbarGroupId.Colors).WidthDip, 6);
+        Assert.Equal(1272, layout.GetGroup(ToolbarGroupId.Actions).XDip, 6);
+        Assert.Equal(1064, layout.GetGroup(ToolbarGroupId.Capture).XDip, 6);
 
         // 纯图标整行内容 1380 + 22 内边距/边框 = 1402 <= 1460，操作组占右侧 166 后仍在屏内。
         Assert.Equal(ToolbarLayout.EstimatedIconsOnlyWidthDip, layout.FullContentWidthDip + 22, 6);
@@ -173,20 +181,21 @@ public class V10ToolbarGroupLayoutTests
                 ToolbarLayout.MainGroups.Single(group => group.Id == ToolbarGroupId.Colors),
                 showLabels);
 
-            // 每个逻辑组恰好一个 placement（不存在组内拆行）；颜色组整组宽度始终等于 5 色 + 分隔线。
-            Assert.Equal(ToolbarLayout.MainGroups.Count, layout.Groups.Count);
-            Assert.Equal(ToolbarLayout.MainGroups.Count, layout.Groups.Select(group => group.Id).Distinct().Count());
+            // 每个逻辑组（8 主分组 + 操作组）恰好一个 placement（不存在组内拆行）；颜色组整组宽度始终等于 5 色 + 分隔线。
+            Assert.Equal(ToolbarLayout.MainGroups.Count + 1, layout.Groups.Count);
+            Assert.Equal(ToolbarLayout.MainGroups.Count + 1, layout.Groups.Select(group => group.Id).Distinct().Count());
             ToolbarGroupPlacement colors = Assert.Single(layout.Groups, group => group.Id == ToolbarGroupId.Colors);
             Assert.Equal(colorWidth, colors.WidthDip, 6);
             Assert.InRange(colors.Row, 0, layout.RowCount - 1);
             Assert.True(layout.RowWidthsDip[colors.Row] >= colorWidth - 0.0001);
             Assert.Equal(colors.Row, layout.RowOf(ToolbarGroupId.Colors));
 
-            // 行数、行宽、高度与模型一致；空行不存在。
+            // 行数、行宽、高度与模型一致；空行不存在；各行内容不超出工具栏内宽。
             Assert.Equal(layout.RowCount, layout.RowWidthsDip.Count);
             Assert.All(layout.RowWidthsDip, width => Assert.True(width > 0));
-            Assert.Equal(layout.RowCount * ToolbarLayout.ButtonHeightDip + ToolbarLayout.PanelPaddingVerticalDip * 2 + 2, layout.HeightDip, 6);
-            Assert.Equal(layout.MainContentWidthDip, layout.Groups.Sum(group => group.WidthDip), 6);
+            Assert.All(layout.RowWidthsDip, width => Assert.True(width <= layout.InnerWidthDip + 0.0001));
+            Assert.Equal(ToolbarLayout.ComputeHeightDip(layout.RowCount), layout.HeightDip, 6);
+            Assert.Equal(layout.FullContentWidthDip, layout.Groups.Sum(group => group.WidthDip), 6);
             for (int row = 0; row < layout.RowCount; row++)
             {
                 Assert.Equal(layout.RowWidthsDip[row], layout.Groups.Where(group => group.Row == row).Sum(group => group.WidthDip), 6);
@@ -195,13 +204,13 @@ public class V10ToolbarGroupLayoutTests
     }
 
     [Theory]
-    [InlineData(1.0, 2560, 1460, 2, 104, 1)]
-    [InlineData(1.25, 2560, 1460, 2, 104, 1)]
-    [InlineData(1.5, 2560, 1460, 2, 104, 1)]
-    [InlineData(1.5, 1800, 1184, 3, 148, 1)]
-    [InlineData(1.25, 1400, 1104, 3, 148, 1)]
+    [InlineData(1.0, 2560, 1460, 2, 112, 1, true)]
+    [InlineData(1.25, 2560, 1460, 2, 112, 1, true)]
+    [InlineData(1.5, 2560, 1460, 2, 112, 1, true)]
+    [InlineData(1.5, 1800, 1184, 3, 164, 2, false)]
+    [InlineData(1.25, 1400, 1104, 4, 216, 2, false)]
     public void Layout_AtDifferentDpiScales_KeepsColorsGroupOnOneRow_AndComputesHeight(
-        double scale, double physicalWidth, double expectedMaxWidth, int expectedRows, double expectedHeight, int expectedColorRow)
+        double scale, double physicalWidth, double expectedMaxWidth, int expectedRows, double expectedHeight, int expectedColorRow, bool expectedTwoRow)
     {
         double monitorWidthDip = physicalWidth / scale;
         double maxWidth = ToolbarLayout.ComputeMaxWidth(monitorWidthDip, 658);
@@ -211,11 +220,12 @@ public class V10ToolbarGroupLayoutTests
         Assert.Equal(expectedMaxWidth, layout.ToolbarMaxWidthDip, 6);
         Assert.Equal(expectedRows, layout.RowCount);
         Assert.Equal(expectedHeight, layout.HeightDip, 6);
-        Assert.Equal(expectedHeight, expectedRows * ToolbarLayout.ButtonHeightDip + 16, 6);
+        Assert.Equal(expectedHeight, expectedRows * ToolbarLayout.ButtonHeightDip + (expectedRows - 1) * ToolbarLayout.RowGapDip + 16, 6);
+        Assert.Equal(expectedTwoRow, layout.IsTwoRowLayout);
         Assert.Equal(expectedColorRow, layout.RowOf(ToolbarGroupId.Colors));
         Assert.Equal(386, layout.GetGroup(ToolbarGroupId.Colors).WidthDip, 6);
         Assert.Equal(expectedRows, layout.RowWidthsDip.Count);
-        Assert.All(layout.RowWidthsDip, width => Assert.True(width <= layout.WrapWidthDip + 0.0001));
+        Assert.All(layout.RowWidthsDip, width => Assert.True(width <= layout.InnerWidthDip + 0.0001));
         Assert.Equal(layout.RowCount, layout.Groups.Max(group => group.Row) + 1);
     }
 
@@ -244,8 +254,11 @@ public class V10ToolbarGroupLayoutTests
         ToolbarWrapResult layout = ToolbarLayout.ComputeLayout(maxWidth, showLabels: true);
         Assert.Equal(1460, maxWidth, 6);
         Assert.Equal(2, layout.RowCount);
-        Assert.Equal(104, layout.HeightDip, 6);
+        Assert.Equal(112, layout.HeightDip, 6);
         Assert.Equal(1, layout.RowOf(ToolbarGroupId.Colors));
+        Assert.True(layout.IsTwoRowLayout);
+        Assert.Equal(0, layout.RowOf(ToolbarGroupId.Capture));
+        Assert.Equal(1, layout.RowOf(ToolbarGroupId.Actions));
 
         ToolbarPlacementResult placement = ToolbarPlacement.Compute(selection, monitor, maxWidth, layout.HeightDip);
         double monitorWidthDip = monitor.Bounds.Width / monitor.ScaleX;

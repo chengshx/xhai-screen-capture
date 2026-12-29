@@ -13,15 +13,18 @@ using ShapePath = System.Windows.Shapes.Path;
 namespace XhaiScreenCapture.App.Overlay;
 
 /// <summary>
-/// 选区工具栏（v0.6 放大版，v0.10 按逻辑组换行）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字）。
+/// 选区工具栏（v0.6 放大版，v0.10 逻辑分组，v0.11 两行锚定布局）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字）。
 /// - v0.6 按 ToolbarLayout 统一放大：按钮 46×44 DIP、图标 26 DIP、颜色块 20 DIP、标签字号 14 DIP、
 ///   分隔线 2×26 DIP、圆角 16/10 DIP、面板内边距 10/7 DIP（相对 v0.5 约 1.4 倍，便于触控/点击）；
 /// - 默认显示中文标签（图标 + 中文名），设置开关 toolbarLabels 可切回仅图标 + ToolTip；
-/// - v0.10：外层 WrapPanel 中每个逻辑组都是独立水平 StackPanel（组内绝不换行），换行只发生在组与组之间：
-///   工具拆为 形状（矩形/椭圆/箭头/直线）、画笔高亮（画笔/高亮）、序号文字（序号/文字）、马赛克（马赛克/区域马赛克）
-///   四个子组；颜色（红/黄/绿/蓝/白 5 色）、线宽（细/中/粗）、撤销重做、捕获扩展（长截图/贴图/提取文字）各自整组；
-///   分隔线归属前一组（工具末尾、颜色、线宽、撤销重做各带尾随分隔线），操作组（保存/完成/取消）含自身左侧分隔线，
-///   固定在工具栏右下侧；
+/// - v0.10：每个逻辑组是独立水平 StackPanel（组内绝不换行），换行只发生在组与组之间：工具拆为 形状（矩形/椭圆/箭头/直线）、
+///   画笔高亮（画笔/高亮）、序号文字（序号/文字）、马赛克（马赛克/区域马赛克）四个子组；颜色（5 色）、线宽（3 档）、
+///   撤销重做、捕获扩展（长截图/贴图/提取文字）各自整组；分隔线归属前一组（工具末尾、颜色、线宽、撤销重做尾随），
+///   操作组（保存/完成/取消）含自身左侧分隔线；
+/// - v0.11：默认标签模式（宽 1460）为两行锚定布局——第 1 行左侧 10 个工具 + 右侧捕获扩展组（长截图/贴图/提取文字）；
+///   第 2 行左侧颜色 5 色 + 线宽 + 撤销重做 + 右侧操作组（保存/完成/取消）；上下两行间距 ToolbarLayout.RowGapDip=8 DIP
+///   （总高 112 DIP）；纯图标模式保持单行顺序不变；窄可用宽度回退为按组流式换行（捕获扩展优先在工具后、放不下整组换行，
+///   操作组固定最后一行右侧）。由内部 ToolbarPanel 测量实际分组宽度并按 Core 同构算法排布；
 /// - 保留所有原有 AutomationProperties.Name 与点击/快捷键行为。
 /// </summary>
 internal sealed class ToolbarControl : Border
@@ -49,7 +52,176 @@ internal sealed class ToolbarControl : Border
         public ToolTip? Tip { get; set; }
     }
 
-    private readonly WrapPanel _panel;
+    /// <summary>
+    /// v0.11 工具栏分组排布面板（子项固定 9 组：0..3 工具子组、4 颜色、5 线宽、6 撤销重做、7 捕获扩展、8 操作组）。
+    /// 默认标签模式在两行可容纳时：第 1 行工具子组从左排列、捕获扩展组右对齐；第 2 行颜色/线宽/撤销重做从左排列、
+    /// 操作组右对齐；两行间距 RowGapDip=8。纯图标或窄宽度时按组流式换行（标签：捕获扩展紧跟工具子组；
+    /// 纯图标：保持工具→颜色→线宽→撤销重做→捕获扩展顺序），操作组固定最后一行右侧；组内绝不换行。
+    /// 使用子项实际 DesiredSize 宽度计算（与 Core ToolbarLayout.ComputeLayout 同构），确保字体/文字宽度变化下不重叠。
+    /// </summary>
+    private sealed class ToolbarPanel : Panel
+    {
+        private const int GroupCount = 9;
+        private readonly Rect[] _rects = new Rect[GroupCount];
+
+        public bool ShowLabels { get; set; } = true;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            int count = InternalChildren.Count;
+            for (int i = 0; i < count; i++)
+            {
+                InternalChildren[i].Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            }
+
+            if (count != GroupCount)
+            {
+                double fallbackWidth = 0;
+                double fallbackHeight = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    fallbackWidth += InternalChildren[i].DesiredSize.Width;
+                    fallbackHeight = Math.Max(fallbackHeight, InternalChildren[i].DesiredSize.Height);
+                }
+
+                return new Size(fallbackWidth, fallbackHeight);
+            }
+
+            double[] widths = MeasureGroupWidths();
+            bool infinite = double.IsInfinity(availableSize.Width);
+            double width = infinite ? NaturalWidth(widths) : Math.Max(0, availableSize.Width);
+            double height = ComputeRects(width, widths);
+            return new Size(infinite ? MaxRight() : width, height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (InternalChildren.Count != GroupCount)
+            {
+                double x = 0;
+                for (int i = 0; i < InternalChildren.Count; i++)
+                {
+                    double childWidth = InternalChildren[i].DesiredSize.Width;
+                    InternalChildren[i].Arrange(new Rect(x, 0, childWidth, InternalChildren[i].DesiredSize.Height));
+                    x += childWidth;
+                }
+
+                return finalSize;
+            }
+
+            double[] widths = MeasureGroupWidths();
+            ComputeRects(finalSize.Width, widths);
+            for (int i = 0; i < GroupCount; i++)
+            {
+                InternalChildren[i].Arrange(_rects[i]);
+            }
+
+            return finalSize;
+        }
+
+        private double[] MeasureGroupWidths()
+        {
+            var widths = new double[GroupCount];
+            for (int i = 0; i < GroupCount; i++)
+            {
+                widths[i] = InternalChildren[i].DesiredSize.Width;
+            }
+
+            return widths;
+        }
+
+        private double NaturalWidth(double[] widths)
+        {
+            if (ShowLabels)
+            {
+                double tools = widths[0] + widths[1] + widths[2] + widths[3];
+                double secondLeft = widths[4] + widths[5] + widths[6];
+                return Math.Max(tools + widths[7], secondLeft + widths[8]);
+            }
+
+            double total = 0;
+            for (int i = 0; i < GroupCount; i++)
+            {
+                total += widths[i];
+            }
+
+            return total;
+        }
+
+        private double MaxRight()
+        {
+            double right = 0;
+            for (int i = 0; i < GroupCount; i++)
+            {
+                right = Math.Max(right, _rects[i].Right);
+            }
+
+            return right;
+        }
+
+        private double ComputeRects(double width, double[] w)
+        {
+            double rowHeight = ToolbarLayout.ButtonHeightDip;
+            double rowGap = ToolbarLayout.RowGapDip;
+
+            if (ShowLabels)
+            {
+                double tools = w[0] + w[1] + w[2] + w[3];
+                double capture = w[7];
+                double secondLeft = w[4] + w[5] + w[6];
+                double actions = w[8];
+                bool twoRow = width + 0.01 >= tools + capture && width + 0.01 >= secondLeft + actions;
+                if (twoRow)
+                {
+                    double x = 0;
+                    for (int i = 0; i <= 3; i++)
+                    {
+                        _rects[i] = new Rect(x, 0, w[i], rowHeight);
+                        x += w[i];
+                    }
+
+                    _rects[7] = new Rect(Math.Max(0, width - capture), 0, capture, rowHeight);
+                    x = 0;
+                    for (int i = 4; i <= 6; i++)
+                    {
+                        _rects[i] = new Rect(x, rowHeight + rowGap, w[i], rowHeight);
+                        x += w[i];
+                    }
+
+                    _rects[8] = new Rect(Math.Max(0, width - actions), rowHeight + rowGap, actions, rowHeight);
+                    return rowHeight * 2 + rowGap;
+                }
+            }
+
+            // 流式回退：操作组预留右侧宽度并固定在最后一行右侧；其余组按顺序整组换行（组内不拆）。
+            double actionsWidth = w[8];
+            double leftWrap = Math.Max(0, width - actionsWidth);
+            int[] order = ShowLabels
+                ? new[] { 0, 1, 2, 3, 7, 4, 5, 6 }
+                : new[] { 0, 1, 2, 3, 4, 5, 6, 7 };
+            int row = 0;
+            double rowWidth = 0;
+            double cursor = 0;
+            foreach (int index in order)
+            {
+                if (rowWidth > 0 && rowWidth + w[index] > leftWrap + 0.01)
+                {
+                    row++;
+                    rowWidth = 0;
+                    cursor = 0;
+                }
+
+                _rects[index] = new Rect(cursor, row * (rowHeight + rowGap), w[index], rowHeight);
+                cursor += w[index];
+                rowWidth += w[index];
+            }
+
+            _rects[8] = new Rect(Math.Max(0, width - actionsWidth), row * (rowHeight + rowGap), actionsWidth, rowHeight);
+            return (row + 1) * rowHeight + row * rowGap;
+        }
+    }
+
+    private readonly ToolbarPanel _panel;
     private readonly List<ButtonEntry> _entries = new();
     private readonly Dictionary<ToolKind, Button> _toolButtons = new();
     private readonly Dictionary<RgbColor, Button> _colorButtons = new();
@@ -71,18 +243,16 @@ internal sealed class ToolbarControl : Border
         UseLayoutRounding = true;
         Focusable = false;
 
-        _panel = new WrapPanel
+        _panel = new ToolbarPanel
         {
-            Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Focusable = false,
-            ItemWidth = double.NaN,
-            ItemHeight = double.NaN,
         };
 
-        // v0.10：每个逻辑组是独立水平 StackPanel（组内不换行），外层 WrapPanel 只在组与组之间换行；
-        // 颜色组 5 色始终整组同一行，工具拆为 4 个不可拆子组，分隔线归属前一组（工具/颜色/线宽/撤销重做尾随）。
+        // 子项顺序固定为 0..3 工具子组、4 颜色、5 线宽、6 撤销重做、7 捕获扩展、8 操作组（ToolbarPanel 按此索引排布）。
+        // v0.10：每个逻辑组是独立水平 StackPanel（组内不换行）；v0.11：标签模式两行锚定（第 1 行工具 + 右侧捕获扩展，
+        // 第 2 行颜色/线宽/撤销重做 + 右侧操作组），行间距 RowGapDip=8；窄宽度/纯图标回退为按组流式换行。
         AddToolGroups(_panel);
         _panel.Children.Add(CreateColorGroup());
         _panel.Children.Add(CreateWidthGroup());
@@ -90,12 +260,10 @@ internal sealed class ToolbarControl : Border
         _panel.Children.Add(historyGroup);
         _panel.Children.Add(CreateCaptureGroup());
 
-        // v0.8 补充：保存 / 完成 / 取消作为一组统一停在工具栏右下侧（v0.10 保留）；主工具栏在左侧以组为单位换行。
+        // v0.8 补充：保存 / 完成 / 取消作为一组统一停在工具栏右下侧（v0.10/v0.11 保留）。
         _actionsPanel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            HorizontalAlignment = HorizontalAlignment.Right,
             Focusable = false,
         };
         _actionsPanel.Children.Add(CreateSeparator());
@@ -111,15 +279,9 @@ internal sealed class ToolbarControl : Border
         _cancelButton = CreateIconButton(CreateIconData("M4.2 4.2 L13.8 13.8 M13.8 4.2 L4.2 13.8"), "取消", "取消截图 (Esc)", "取消截图 (Esc)", danger: true);
         _cancelButton.Click += (_, _) => CancelClicked?.Invoke();
         _actionsPanel.Children.Add(_cancelButton);
+        _panel.Children.Add(_actionsPanel);
 
-        var layout = new Grid();
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(_panel, 0);
-        Grid.SetColumn(_actionsPanel, 1);
-        layout.Children.Add(_panel);
-        layout.Children.Add(_actionsPanel);
-        Child = layout;
+        Child = _panel;
 
         SetShowLabels(ToolbarLayout.DefaultLabels);
         UpdateState(ToolKind.Rectangle, RgbColor.Red, StrokeWidthTier.Medium, canUndo: false, canRedo: false);
@@ -167,6 +329,10 @@ internal sealed class ToolbarControl : Border
                 : new Thickness(0);
             entry.Button.HorizontalContentAlignment = HorizontalAlignment.Center;
         }
+
+        _panel.ShowLabels = showLabels;
+        _panel.InvalidateMeasure();
+        _panel.InvalidateArrange();
     }
 
     /// <summary>界面字体变化时刷新标签与 ToolTip 字体。</summary>
