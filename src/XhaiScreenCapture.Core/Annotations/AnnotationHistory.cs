@@ -77,6 +77,59 @@ public sealed class AnnotationHistory
         PushState(next);
     }
 
+    /// <summary>
+    /// v0.16：一次提交多个标注（自动打码一次生成的全部区域马赛克）作为单独一步撤销/重做。
+    /// 本次提交内部不再拆分步骤；超过容量时保留最后 Capacity 个标注作为一步状态。
+    /// </summary>
+    public void AddRange(IEnumerable<Annotation> annotations)
+    {
+        ArgumentNullException.ThrowIfNull(annotations);
+        var additions = new List<Annotation>();
+        foreach (Annotation annotation in annotations)
+        {
+            ArgumentNullException.ThrowIfNull(annotation);
+            additions.Add(annotation);
+        }
+
+        if (additions.Count == 0)
+        {
+            return;
+        }
+
+        var next = new List<Annotation>(_states[_index]);
+        next.AddRange(additions);
+        if (next.Count > Capacity)
+        {
+            // 单步撤销语义优先：裁剪最早标注，使本次新增全部保留在同一步状态中（撤销回到裁剪后的此前状态）。
+            int skip = next.Count - Capacity;
+            var baseState = new List<Annotation>(Capacity);
+            for (int i = 0; i < skip; i++)
+            {
+                baseState.Add(next[i]);
+            }
+
+            var trimmed = new List<Annotation>(Capacity);
+            for (int i = skip; i < next.Count; i++)
+            {
+                trimmed.Add(next[i]);
+            }
+
+            _states.RemoveRange(_index + 1, _states.Count - 1 - _index);
+            _states[_index] = baseState;
+            _states.Add(trimmed);
+            _index = _states.Count - 1;
+            while (_index > Capacity)
+            {
+                _states.RemoveAt(0);
+                _index--;
+            }
+
+            return;
+        }
+
+        PushState(next);
+    }
+
     /// <summary>替换指定生效下标的标注（v0.14：移动/改色/改线宽/编辑文字）；无变化或下标无效时返回 false。</summary>
     public bool Replace(int index, Annotation annotation)
     {

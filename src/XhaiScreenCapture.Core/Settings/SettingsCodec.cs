@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Export;
+using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Input;
 
 namespace XhaiScreenCapture.Core.Settings;
@@ -127,6 +128,34 @@ public static class SettingsCodec
                 }
             }
 
+            // fixedRegionHotkey（v0.16）：缺失 → 默认 Ctrl+Alt+F；空字符串 → 明确禁用；非法 → 回退默认并警告。
+            if (TryGetProperty(root, "fixedRegionHotkey", out JsonElement fixedHotkeyElement))
+            {
+                if (fixedHotkeyElement.ValueKind == JsonValueKind.String)
+                {
+                    string rawFixed = (fixedHotkeyElement.GetString() ?? string.Empty).Trim();
+                    if (rawFixed.Length == 0)
+                    {
+                        settings = settings with { FixedRegionHotkey = string.Empty };
+                    }
+                    else if (HotkeyGesture.TryParse(rawFixed, out HotkeyGesture fixedGesture, out _))
+                    {
+                        settings = settings with { FixedRegionHotkey = fixedGesture.ToDisplayString() };
+                    }
+                    else
+                    {
+                        HotkeyGesture.TryParse(rawFixed, out _, out string fixedError);
+                        warnings.Add($"fixedRegionHotkey 配置无效（{fixedError}），已使用默认固定区域热键 {AppSettings.DefaultFixedRegionHotkey}");
+                        settings = settings with { FixedRegionHotkey = AppSettings.DefaultFixedRegionHotkey };
+                    }
+                }
+                else
+                {
+                    warnings.Add($"fixedRegionHotkey 字段类型无效，已使用默认固定区域热键 {AppSettings.DefaultFixedRegionHotkey}");
+                    settings = settings with { FixedRegionHotkey = AppSettings.DefaultFixedRegionHotkey };
+                }
+            }
+
             // captureDelaySeconds（v0.14）：仅支持 0/3/5/10 秒；缺失默认 0，非法回退 0 并警告。
             if (TryGetProperty(root, "captureDelaySeconds", out JsonElement delayElement))
             {
@@ -178,6 +207,97 @@ public static class SettingsCodec
                 {
                     warnings.Add("mosaicSize 无效（仅支持 small / medium / large），已回退默认值 medium");
                     settings = settings with { MosaicSize = MosaicSize.Medium };
+                }
+            }
+
+            // v0.16：文字标注字号（small / medium 默认 / large）与底色（none 默认 / white / black）
+            if (TryGetProperty(root, "textSize", out JsonElement textSizeElement))
+            {
+                if (textSizeElement.ValueKind == JsonValueKind.String &&
+                    TextStyles.TryParseSize(textSizeElement.GetString(), out TextSize parsedTextSize))
+                {
+                    settings = settings with { TextSize = parsedTextSize };
+                }
+                else
+                {
+                    warnings.Add("textSize 无效（仅支持 small / medium / large），已回退默认值 medium");
+                    settings = settings with { TextSize = TextSize.Medium };
+                }
+            }
+
+            if (TryGetProperty(root, "textBackground", out JsonElement textBackgroundElement))
+            {
+                if (textBackgroundElement.ValueKind == JsonValueKind.String &&
+                    TextStyles.TryParseBackground(textBackgroundElement.GetString(), out TextBackground parsedTextBackground))
+                {
+                    settings = settings with { TextBackground = parsedTextBackground };
+                }
+                else
+                {
+                    warnings.Add("textBackground 无效（仅支持 none / white / black），已回退默认值 none");
+                    settings = settings with { TextBackground = TextBackground.None };
+                }
+            }
+
+            // v0.16：文字水印（enabled 默认 false；text 默认「便捷截屏小工具」；position/opacity 非法回退默认并警告）
+            settings = ParseBoolean(root, "watermarkEnabled", defaultValue: false, warnings, settings, static (s, v) => s with { WatermarkEnabled = v });
+            if (TryGetProperty(root, "watermarkText", out JsonElement watermarkTextElement))
+            {
+                if (watermarkTextElement.ValueKind == JsonValueKind.String &&
+                    TryNormalizeWatermarkText(watermarkTextElement.GetString(), out string normalizedWatermarkText))
+                {
+                    settings = settings with { WatermarkText = normalizedWatermarkText };
+                }
+                else
+                {
+                    warnings.Add($"watermarkText 无效（超过 {AppSettings.MaxWatermarkTextLength} 个字符、包含控制字符或类型错误），已使用默认水印文字「{WatermarkLayout.DefaultText}」");
+                    settings = settings with { WatermarkText = WatermarkLayout.DefaultText };
+                }
+            }
+
+            if (TryGetProperty(root, "watermarkPosition", out JsonElement watermarkPositionElement))
+            {
+                if (watermarkPositionElement.ValueKind == JsonValueKind.String &&
+                    WatermarkLayout.TryParsePosition(watermarkPositionElement.GetString(), out WatermarkPosition parsedWatermarkPosition))
+                {
+                    settings = settings with { WatermarkPosition = parsedWatermarkPosition };
+                }
+                else
+                {
+                    warnings.Add("watermarkPosition 无效（仅支持 bottom-right / bottom-left / top-right / top-left / tile），已回退默认值 bottom-right");
+                    settings = settings with { WatermarkPosition = WatermarkPosition.BottomRight };
+                }
+            }
+
+            if (TryGetProperty(root, "watermarkOpacity", out JsonElement watermarkOpacityElement))
+            {
+                if (watermarkOpacityElement.ValueKind == JsonValueKind.String &&
+                    WatermarkLayout.TryParseOpacity(watermarkOpacityElement.GetString(), out WatermarkOpacity parsedWatermarkOpacity))
+                {
+                    settings = settings with { WatermarkOpacity = parsedWatermarkOpacity };
+                }
+                else
+                {
+                    warnings.Add("watermarkOpacity 无效（仅支持 light / medium / dark），已回退默认值 medium");
+                    settings = settings with { WatermarkOpacity = WatermarkOpacity.Medium };
+                }
+            }
+
+            // v0.16：固定区域（缺失/null → 未设置；对象 x/y/width/height 必须为整数且宽高 > 0，否则回退 null 并警告）
+            if (TryGetProperty(root, "fixedRegion", out JsonElement fixedRegionElement))
+            {
+                if (fixedRegionElement.ValueKind == JsonValueKind.Null)
+                {
+                    settings = settings with { FixedRegion = null };
+                }
+                else if (TryParseFixedRegion(fixedRegionElement, out PixelRect? parsedRegion, out string regionError))
+                {
+                    settings = settings with { FixedRegion = parsedRegion };
+                }
+                else
+                {
+                    warnings.Add($"fixedRegion 配置无效（{regionError}），已回退为未设置固定区域");
+                    settings = settings with { FixedRegion = null };
                 }
             }
 
@@ -294,6 +414,15 @@ public static class SettingsCodec
             ? settings.CaptureDelaySeconds
             : AppSettings.DefaultCaptureDelaySeconds;
         string fullscreenHotkey = NormalizeFullscreenHotkey(settings.FullscreenHotkey);
+        string fixedRegionHotkey = NormalizeFixedRegionHotkey(settings.FixedRegionHotkey);
+        TextSize textSize = Enum.IsDefined(settings.TextSize) ? settings.TextSize : TextSize.Medium;
+        TextBackground textBackground = Enum.IsDefined(settings.TextBackground) ? settings.TextBackground : TextBackground.None;
+        string watermarkText = TryNormalizeWatermarkText(settings.WatermarkText, out string normalizedWatermarkText)
+            ? normalizedWatermarkText
+            : WatermarkLayout.DefaultText;
+        WatermarkPosition watermarkPosition = Enum.IsDefined(settings.WatermarkPosition) ? settings.WatermarkPosition : WatermarkPosition.BottomRight;
+        WatermarkOpacity watermarkOpacity = Enum.IsDefined(settings.WatermarkOpacity) ? settings.WatermarkOpacity : WatermarkOpacity.Medium;
+        PixelRect? fixedRegion = settings.FixedRegion is PixelRect region && FixedRegionRules.IsValid(region) ? region : null;
 
         var options = new JsonWriterOptions
         {
@@ -325,6 +454,7 @@ public static class SettingsCodec
             writer.WriteString("fileNameTemplate", fileNameTemplate);
             writer.WriteNumber("captureDelaySeconds", captureDelay);
             writer.WriteString("fullscreenHotkey", fullscreenHotkey);
+            writer.WriteString("fixedRegionHotkey", fixedRegionHotkey);
             writer.WriteBoolean("includeCursor", settings.IncludeCursor);
             writer.WriteBoolean("hidePinsOnCapture", settings.HidePinsOnCapture);
             writer.WriteBoolean("historyEnabled", settings.HistoryEnabled);
@@ -332,6 +462,26 @@ public static class SettingsCodec
             writer.WriteBoolean("autoSaveOnCopy", settings.AutoSaveOnCopy);
             writer.WriteString("mosaicStyle", MosaicModes.ToSettingsValue(settings.MosaicStyle));
             writer.WriteString("mosaicSize", MosaicModes.ToSettingsValue(settings.MosaicSize));
+            writer.WriteString("textSize", TextStyles.ToSettingsValue(textSize));
+            writer.WriteString("textBackground", TextStyles.ToSettingsValue(textBackground));
+            writer.WriteBoolean("watermarkEnabled", settings.WatermarkEnabled);
+            writer.WriteString("watermarkText", watermarkText);
+            writer.WriteString("watermarkPosition", WatermarkLayout.ToSettingsValue(watermarkPosition));
+            writer.WriteString("watermarkOpacity", WatermarkLayout.ToSettingsValue(watermarkOpacity));
+            if (fixedRegion is PixelRect fr)
+            {
+                writer.WriteStartObject("fixedRegion");
+                writer.WriteNumber("x", fr.X);
+                writer.WriteNumber("y", fr.Y);
+                writer.WriteNumber("width", fr.Width);
+                writer.WriteNumber("height", fr.Height);
+                writer.WriteEndObject();
+            }
+            else
+            {
+                writer.WriteNull("fixedRegion");
+            }
+
             writer.WriteEndObject();
         }
 
@@ -352,6 +502,83 @@ public static class SettingsCodec
         return HotkeyGesture.TryParse(raw, out HotkeyGesture parsed, out _)
             ? parsed.ToDisplayString()
             : AppSettings.DefaultFullscreenHotkey;
+    }
+
+    /// <summary>规范化固定区域热键字符串：空白 → 空字符串（禁用）；合法 → 标准显示形式；非法 → 默认 Ctrl+Alt+F。</summary>
+    public static string NormalizeFixedRegionHotkey(string? value)
+    {
+        string raw = (value ?? string.Empty).Trim();
+        if (raw.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        return HotkeyGesture.TryParse(raw, out HotkeyGesture parsed, out _)
+            ? parsed.ToDisplayString()
+            : AppSettings.DefaultFixedRegionHotkey;
+    }
+
+    /// <summary>规范化水印文字：去首尾空白（允许空字符串 = 不叠加）；超过 64 字符或包含控制字符视为无效。</summary>
+    public static bool TryNormalizeWatermarkText(string? value, out string normalized)
+    {
+        normalized = string.Empty;
+        if (value is null)
+        {
+            return true;
+        }
+
+        string trimmed = value.Trim();
+        if (trimmed.Length > AppSettings.MaxWatermarkTextLength)
+        {
+            return false;
+        }
+
+        foreach (char c in trimmed)
+        {
+            if (char.IsControl(c))
+            {
+                return false;
+            }
+        }
+
+        normalized = trimmed;
+        return true;
+    }
+
+    private static bool TryParseFixedRegion(JsonElement element, out PixelRect? region, out string error)
+    {
+        region = null;
+        error = string.Empty;
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            error = "字段类型无效";
+            return false;
+        }
+
+        if (!TryGetProperty(element, "x", out JsonElement xElement) || xElement.ValueKind != JsonValueKind.Number || !xElement.TryGetInt32(out int x)
+            || !TryGetProperty(element, "y", out JsonElement yElement) || yElement.ValueKind != JsonValueKind.Number || !yElement.TryGetInt32(out int y)
+            || !TryGetProperty(element, "width", out JsonElement wElement) || wElement.ValueKind != JsonValueKind.Number || !wElement.TryGetInt32(out int width)
+            || !TryGetProperty(element, "height", out JsonElement hElement) || hElement.ValueKind != JsonValueKind.Number || !hElement.TryGetInt32(out int height))
+        {
+            error = "缺少整数 x / y / width / height";
+            return false;
+        }
+
+        if (width <= 0 || height <= 0)
+        {
+            error = "宽高必须大于 0";
+            return false;
+        }
+
+        if (Math.Abs(x) > FixedRegionRules.MaxCoordinateMagnitude || Math.Abs(y) > FixedRegionRules.MaxCoordinateMagnitude
+            || width > FixedRegionRules.MaxCoordinateMagnitude || height > FixedRegionRules.MaxCoordinateMagnitude)
+        {
+            error = "坐标或尺寸超出允许范围";
+            return false;
+        }
+
+        region = new PixelRect(x, y, width, height);
+        return true;
     }
 
     private static AppSettings ParseBoolean(

@@ -15,9 +15,11 @@ internal sealed record CaptureOptions(
     bool IncludeCursor = false,
     bool HidePinsOnCapture = false,
     MosaicStyle MosaicStyle = MosaicStyle.Pixelate,
-    int MosaicBlockSize = MosaicModes.MediumBlockPx)
+    int MosaicBlockSize = MosaicModes.MediumBlockPx,
+    TextSize TextSize = TextSize.Medium,
+    TextBackground TextBackground = TextBackground.None)
 {
-    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate, false, false, MosaicStyle.Pixelate, MosaicModes.MediumBlockPx);
+    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate, false, false, MosaicStyle.Pixelate, MosaicModes.MediumBlockPx, TextSize.Medium, TextBackground.None);
 
     public static CaptureOptions FromSettings(AppSettings settings) =>
         new(
@@ -30,5 +32,7 @@ internal sealed record CaptureOptions(
             settings.IncludeCursor,
             settings.HidePinsOnCapture,
             settings.MosaicStyle,
-            MosaicModes.ToBlockPx(settings.MosaicSize));
+            MosaicModes.ToBlockPx(settings.MosaicSize),
+            settings.TextSize,
+            settings.TextBackground);
 }

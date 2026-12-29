@@ -95,10 +95,10 @@ public static class ToolbarLayout
     public const double DefaultSwatchBorderDip = 1.0;
     public const double ActiveSwatchBorderDip = 2.0;
 
-    /// <summary>工具栏按钮总数（v0.14：工具 11（新增选择）+ 颜色 5 + 线宽 3 + 撤销/重做 2 + 保存/完成 2 + 长截图/贴图/提取文字 3 + 取消 1）。</summary>
-    public const int ButtonCount = 27;
+    /// <summary>工具栏按钮总数（v0.16：工具 11 + 颜色 5 + 线宽 3 + 撤销/重做 2 + 保存/完成 2 + 长截图/贴图/提取文字/自动打码 4 + 取消 1）。</summary>
+    public const int ButtonCount = 28;
 
-    /// <summary>分隔组数量（主工具栏：工具/颜色/线宽/撤销重做/长截图贴图OCR 之间共 4 个 + 保存/完成/取消操作组左侧 1 个）。</summary>
+    /// <summary>分隔组数量（主工具栏：工具/颜色/线宽/撤销重做/捕获扩展组之间共 4 个 + 保存/完成/取消操作组左侧 1 个）。</summary>
     public const int SeparatorCount = 5;
 
     /// <summary>v0.8 起工具栏默认显示中文文字标签（图标 + 中文名）。</summary>
@@ -107,8 +107,8 @@ public static class ToolbarLayout
     /// <summary>带标签按钮的基础宽度估算（图标 26 + 标签间距 7 + 左右内边距 10/13，不含文字与左右外边距）。</summary>
     public const double LabelButtonBaseWidthDip = IconSizeDip + LabelMarginDip + LabelPaddingLeftDip + LabelPaddingRightDip;
 
-    /// <summary>全部 27 个按钮的标签字符总数估算（v0.14：工具 26（含「选择」2 字）+ 颜色 5 + 线宽 3 + 撤销/重做 4 + 保存/完成 4 + 长截图/贴图/OCR 9 + 取消 2）。</summary>
-    public const int EstimatedLabelCharsTotal = 53;
+    /// <summary>全部 28 个按钮的标签字符总数估算（v0.16：v0.15 的 53 + 自动打码 4 = 57）。</summary>
+    public const int EstimatedLabelCharsTotal = 57;
 
     /// <summary>纯图标单行估算宽度（按钮含左右外边距 + 分隔线含左右间距 + 面板内边距 + 左右 1 DIP 边框）。</summary>
     public const double EstimatedIconsOnlyWidthDip =
@@ -116,7 +116,7 @@ public static class ToolbarLayout
         + SeparatorCount * (SeparatorWidthDip + SeparatorHorizontalMarginDip * 2)
         + PanelPaddingHorizontalDip * 2 + 2;
 
-    /// <summary>带中文标签单行估算宽度（按每字 14 DIP 估算）：2464 DIP（操作组固定右侧后仍超过 1460 下限，自然换行 2 行）。</summary>
+    /// <summary>带中文标签单行估算宽度（按每字 14 DIP 估算）：v0.16 为 2580 DIP（操作组固定右侧后仍超过 1520 下限，自然换行 2 行）。</summary>
     public const double EstimatedLabelsWidthDip =
         ButtonCount * (LabelButtonBaseWidthDip + ButtonHorizontalMarginDip * 2)
         + EstimatedLabelCharsTotal * LabelFontSizeDip
@@ -124,10 +124,11 @@ public static class ToolbarLayout
         + PanelPaddingHorizontalDip * 2 + 2;
 
     /// <summary>
-    /// 工具栏最大宽度下限（v0.8：1180 → 1460 DIP）：略大于纯图标单行估算 1452 DIP（v0.14 新增选择工具后仍可单行），
-    /// 使 658 选区关闭标签时可单行；默认标签模式 2464 DIP 超过该下限，会在 1460 DIP 内自然换行为两行，仍然居中/夹紧不溢出屏幕。
+    /// 工具栏最大宽度下限（v0.16：v0.8 的 1460 → 1520 DIP）：大于纯图标单行估算 1502 DIP（28 按钮 + 5 分隔线），
+    /// 也大于标签两行自然内容宽 1448 DIP（含捕获扩展 4 按钮 422），使 658 选区关闭标签时可单行、
+    /// 默认标签模式在 1520 DIP 内自然换行为两行（收纳为 1470 DIP）且不溢出屏幕。
     /// </summary>
-    public const double MaxWidthFloorDip = 1460;
+    public const double MaxWidthFloorDip = 1520;
 
     /// <summary>显示器左右边缘安全边距与最小可用宽度。</summary>
     public const double ScreenEdgeMarginDip = 16;
@@ -157,18 +158,18 @@ public static class ToolbarLayout
         new ToolbarGroupSpec(ToolbarGroupId.Colors, "colors", 5, 5, HasSeparator: true),
         new ToolbarGroupSpec(ToolbarGroupId.Widths, "widths", 3, 3, HasSeparator: true),
         new ToolbarGroupSpec(ToolbarGroupId.History, "history", 2, 4, HasSeparator: true),
-        new ToolbarGroupSpec(ToolbarGroupId.Capture, "capture", 3, 9, HasSeparator: false),
+        new ToolbarGroupSpec(ToolbarGroupId.Capture, "capture", 4, 13, HasSeparator: false),
     });
 
     /// <summary>保存/完成/取消操作组（含其左侧分隔线，固定在工具栏右下侧）。</summary>
     public static ToolbarGroupSpec ActionGroup { get; } =
         new(ToolbarGroupId.Actions, "actions", 3, 6, HasSeparator: true);
 
-    /// <summary>主工具栏 8 组标签字符总数（v0.14：5×2 + 2×2 + 2×2 + 3+4 + 5 + 3 + 2×2 + 3+2+4 = 46；操作组 6 字，全部共 52）。</summary>
-    public const int MainLabelCharsTotal = 46;
+    /// <summary>主工具栏 8 组标签字符总数（v0.16：v0.15 的 46 + 自动打码 4 = 50；操作组 6 字，全部共 56）。</summary>
+    public const int MainLabelCharsTotal = 50;
 
-    /// <summary>全部 9 组（主工具栏 8 组 + 操作组）标签字符总数：52。</summary>
-    public const int GroupedLabelCharsTotal = 52;
+    /// <summary>全部 9 组（主工具栏 8 组 + 操作组）标签字符总数：56。</summary>
+    public const int GroupedLabelCharsTotal = 56;
 
     /// <summary>工具栏单个按钮在分组估算中的宽度（含左右外边距）：标签模式 60 DIP、纯图标 50 DIP。</summary>
     public static double ButtonSlotWidthDip(bool showLabels) =>
@@ -197,7 +198,7 @@ public static class ToolbarLayout
         return width;
     }
 
-    /// <summary>按真实按钮/标签分组合计的整行总内容宽度（含面板内边距与左右边框）：v0.14 纯图标 1452 DIP（与单行估算一致）、标签 2450 DIP。</summary>
+    /// <summary>按真实按钮/标签分组合计的整行总内容宽度（含面板内边距与左右边框）：v0.16 纯图标 1502 DIP（与单行估算一致）、标签 2566 DIP。</summary>
     public static double EstimatedGroupedWidthDip(bool showLabels)
     {
         double buttons = ButtonCount * ButtonSlotWidthDip(showLabels);
@@ -359,7 +360,7 @@ public static class ToolbarLayout
     }
 
     /// <summary>
-    /// 计算工具栏最大宽度（DIP）：min(显示器可用宽度, max(选区宽, 1460))；
+    /// 计算工具栏最大宽度（DIP）：min(显示器可用宽度, max(选区宽, 1520))；
     /// 可用宽度不足时以显示器可用宽度为上限（WrapPanel 换行），确保不溢出屏幕。
     /// </summary>
     public static double ComputeMaxWidth(double monitorWidthDip, double selectionWidthDip)

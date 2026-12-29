@@ -19,6 +19,7 @@ using XhaiScreenCapture.App.Windows;
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Display;
 using XhaiScreenCapture.Core.Geometry;
+using XhaiScreenCapture.Core.Ocr;
 using XhaiScreenCapture.Core.Magnifier;
 using XhaiScreenCapture.Core.Selection;
 
@@ -999,6 +1000,50 @@ internal sealed class OverlayWindow : Window
         }
     }
 
+    /// <summary>
+    /// v0.16 自动打码：把 OCR 命中区域转为区域马赛克标注（使用当前马赛克样式/强度快照），
+    /// 全部标注作为单独一步进入统一撤销/重做栈；预览与导出共用同一渲染路径。
+    /// </summary>
+    public void ApplyAutoRedact(IReadOnlyList<AutoRedactRegion> regions)
+    {
+        if (!_hasSelection || regions is null || regions.Count == 0)
+        {
+            return;
+        }
+
+        CommitTextEditIfAny();
+        var annotations = new List<Annotation>(regions.Count);
+        foreach (AutoRedactRegion region in regions)
+        {
+            PixelRect b = region.Bounds;
+            if (b.Width <= 0 || b.Height <= 0)
+            {
+                continue;
+            }
+
+            annotations.Add(new RegionMosaicAnnotation(
+                new PixelPoint(b.Left, b.Top),
+                new PixelPoint(b.Right, b.Bottom),
+                _options.MosaicBlockSize)
+            {
+                Style = _options.MosaicStyle,
+                Color = _activeColor,
+                Width = _activeWidth,
+            });
+        }
+
+        if (annotations.Count == 0)
+        {
+            return;
+        }
+
+        ClearAnnotationSelectionState();
+        _history.AddRange(annotations);
+        AppLog.Info($"autoredact applied count={annotations.Count} style={MosaicModes.ToSettingsValue(_options.MosaicStyle)} block={_options.MosaicBlockSize} history={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount}");
+        UpdateToolbarState();
+        _view.InvalidateVisual();
+    }
+
     public void MoveSelectionBy(int dx, int dy)
     {
         if (!_hasSelection || IsPointerBusy || _isEditingText || _polygon.IsEditing)
@@ -1265,6 +1310,17 @@ internal sealed class OverlayWindow : Window
 
             CommitTextEditIfAny();
             _session.ExtractText(this);
+        };
+
+        _toolbar.AutoRedactClicked += () =>
+        {
+            if (!_hasSelection)
+            {
+                return;
+            }
+
+            CommitTextEditIfAny();
+            _session.AutoRedact(this);
         };
 
         _toolbar.CancelClicked += () =>
@@ -2444,15 +2500,29 @@ internal sealed class OverlayWindow : Window
         _textAnchor = existing?.Position ?? anchor;
         RestoreImeForTextInput();
 
+        double fontSizeDip = TextStyles.NormalizeFontDip(existing?.FontSizeDip ?? TextStyles.GetFontDip(_options.TextSize));
         RgbColor editColorValue = existing?.Color ?? _activeColor;
         Color color = Color.FromRgb(editColorValue.R, editColorValue.G, editColorValue.B);
+        if (existing?.Background == TextBackground.White)
+        {
+            color = Color.FromRgb(0x11, 0x18, 0x27);
+        }
+        else if (existing?.Background == TextBackground.Black)
+        {
+            color = Colors.White;
+        }
+
         var colorBrush = new SolidColorBrush(color);
         colorBrush.Freeze();
 
+        double inputWidth = Math.Clamp(_view.ActualWidth - 24, 160, 360);
         var textBox = new TextBox
         {
             Text = existing?.Text ?? string.Empty,
-            FontSize = AnnotationMetrics.TextFontDip,
+            Width = inputWidth,
+            MinHeight = Math.Max(34, fontSizeDip * 1.6 + 8),
+            MaxHeight = Math.Max(120, _view.ActualHeight - 40),
+            FontSize = fontSizeDip,
             FontWeight = FontWeights.SemiBold,
             Foreground = colorBrush,
             CaretBrush = Brushes.White,
@@ -2460,29 +2530,32 @@ internal sealed class OverlayWindow : Window
             Background = FrozenBrush(0xCC, 0x20, 0x20, 0x20),
             BorderBrush = colorBrush,
             BorderThickness = new Thickness(1.5),
-            MinWidth = 110,
-            AcceptsReturn = false,
+            MinWidth = 140,
+            AcceptsReturn = true,
             AcceptsTab = false,
+            TextWrapping = TextWrapping.Wrap,
             VerticalContentAlignment = VerticalAlignment.Top,
         };
-        AppTheme.StyleDarkTextBox(textBox, multiline: false);
+        AppTheme.StyleDarkTextBox(textBox, multiline: true);
         textBox.Foreground = colorBrush;
         textBox.CaretBrush = Brushes.White;
         textBox.SelectionBrush = FrozenBrush(0x66, 0x38, 0xBD, 0xF8);
         textBox.Background = FrozenBrush(0xCC, 0x20, 0x20, 0x20);
         textBox.BorderBrush = colorBrush;
         textBox.BorderThickness = new Thickness(1.5);
-        textBox.Padding = new Thickness(6, 2, 6, 2);
-        textBox.FontSize = AnnotationMetrics.TextFontDip;
+        textBox.Padding = new Thickness(6, 4, 6, 4);
+        textBox.FontSize = fontSizeDip;
         textBox.FontWeight = FontWeights.SemiBold;
         textBox.VerticalContentAlignment = VerticalAlignment.Top;
+        textBox.AcceptsReturn = true;
+        textBox.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetName(textBox, "文字标注输入");
         InputMethod.SetIsInputMethodEnabled(textBox, true); // WPF TextBox 原生支持 TSF/IME 中文输入
         SpellCheck.SetIsEnabled(textBox, false);
         textBox.PreviewKeyDown += TextBox_PreviewKeyDown;
 
         Point anchorDip = GlobalToDip(_textAnchor);
-        double left = Math.Clamp(anchorDip.X - 3, 0, Math.Max(0, _view.ActualWidth - 130));
+        double left = Math.Clamp(anchorDip.X - 3, 0, Math.Max(0, _view.ActualWidth - Math.Min(130, inputWidth)));
         double top = Math.Clamp(anchorDip.Y - 3, 0, Math.Max(0, _view.ActualHeight - 44));
         Canvas.SetLeft(textBox, left);
         Canvas.SetTop(textBox, top);
@@ -2507,7 +2580,7 @@ internal sealed class OverlayWindow : Window
 
     private void TextBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (!ReferenceEquals(sender, _textBox))
+        if (!ReferenceEquals(sender, _textBox) || sender is not TextBox textBox)
         {
             return;
         }
@@ -2521,7 +2594,19 @@ internal sealed class OverlayWindow : Window
         if (e.Key == Key.Enter)
         {
             e.Handled = true;
-            CommitTextEdit();
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+            {
+                // v0.16：Shift+Enter 在光标处插入换行；普通 Enter 仍确认提交。
+                int caret = textBox.CaretIndex;
+                int selectionLength = textBox.SelectionLength;
+                string current = textBox.Text ?? string.Empty;
+                textBox.Text = current.Remove(caret, selectionLength).Insert(caret, "\n");
+                textBox.CaretIndex = caret + 1;
+            }
+            else
+            {
+                CommitTextEdit();
+            }
         }
         else if (e.Key == Key.Escape)
         {
@@ -2546,10 +2631,11 @@ internal sealed class OverlayWindow : Window
         textBox.PreviewKeyDown -= TextBox_PreviewKeyDown;
         SuppressIme();
 
-        string text = textBox.Text.Trim();
+        string text = TextStyles.NormalizeMultilineText(textBox.Text);
         if (editingIndex >= 0)
         {
             // v0.14：双击/Enter 重新编辑已有文字标注 → 更新（进统一撤销栈），空文本视为取消保留原文。
+            // v0.16：多行文本一并更新，保留原字号/底色/颜色/位置。
             if (editingIndex < _history.AppliedCount && _history[editingIndex] is TextAnnotation existing)
             {
                 if (text.Length > 0 && !string.Equals(text, existing.Text, StringComparison.Ordinal))
@@ -2557,7 +2643,7 @@ internal sealed class OverlayWindow : Window
                     TextAnnotation updated = AnnotationEditing.WithText(existing, text);
                     if (_history.Replace(editingIndex, updated))
                     {
-                        AppLog.Info($"annotation-edit-text index={editingIndex} text=\"{text.Replace('\n', ' ')}\" applied={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount}");
+                        AppLog.Info($"annotation-edit-text index={editingIndex} text=\"{text.Replace('\n', ' ')}\" lines={TextStyles.SplitLines(text).Count} font={updated.FontSizeDip:0.#} bg={TextStyles.ToSettingsValue(updated.Background)} applied={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount}");
                     }
                 }
                 else
@@ -2574,9 +2660,11 @@ internal sealed class OverlayWindow : Window
             {
                 Color = _activeColor,
                 Width = _activeWidth,
+                FontSizeDip = TextStyles.GetFontDip(_options.TextSize),
+                Background = _options.TextBackground,
             };
             _history.Add(annotation);
-            AppLog.Info($"annotation tool=Text text=\"{text.Replace('\n', ' ')}\" history={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount}");
+            AppLog.Info($"annotation tool=Text text=\"{text.Replace('\n', ' ')}\" lines={TextStyles.SplitLines(text).Count} font={annotation.FontSizeDip:0.#} bg={TextStyles.ToSettingsValue(annotation.Background)} history={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount}");
             UpdateToolbarState();
         }
 

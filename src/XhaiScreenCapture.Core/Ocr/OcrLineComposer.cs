@@ -48,6 +48,45 @@ public static class OcrLineComposer
         return builder.ToString();
     }
 
+    /// <summary>
+    /// v0.16：与 Compose 使用完全相同的空格规则组装行文本，同时返回每个词在行文本中的字符区间
+    /// （供自动打码把命中子串映射回覆盖的词框；空文本词会被跳过，不占区间）。
+    /// </summary>
+    public static IReadOnlyList<OcrMappedWord> ComposeWithSpans(IReadOnlyList<OcrSegment>? segments, out string text)
+    {
+        if (segments is null || segments.Count == 0)
+        {
+            text = string.Empty;
+            return Array.Empty<OcrMappedWord>();
+        }
+
+        var builder = new StringBuilder();
+        var words = new List<OcrMappedWord>();
+        OcrSegment? previous = null;
+        foreach (OcrSegment raw in segments)
+        {
+            string value = (raw.Text ?? string.Empty).Trim();
+            if (value.Length == 0)
+            {
+                continue;
+            }
+
+            OcrSegment current = raw with { Text = value };
+            if (previous is OcrSegment prev && ShouldInsertSpace(prev, current))
+            {
+                builder.Append(' ');
+            }
+
+            int start = builder.Length;
+            builder.Append(value);
+            words.Add(new OcrMappedWord(value, start, value.Length, current.Rect));
+            previous = current;
+        }
+
+        text = builder.ToString();
+        return words;
+    }
+
     public static bool ShouldInsertSpace(OcrSegment previous, OcrSegment current)
     {
         if (string.IsNullOrEmpty(previous.Text) || string.IsNullOrEmpty(current.Text))

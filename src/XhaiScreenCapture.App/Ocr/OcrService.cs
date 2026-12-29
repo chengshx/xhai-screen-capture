@@ -13,7 +13,7 @@ namespace XhaiScreenCapture.App.Ocr;
 
 internal sealed record OcrWordData(string Text, OcrRect Rect);
 
-internal sealed record OcrLineData(string Text, IReadOnlyList<OcrWordData> Words);
+internal sealed record OcrLineData(string Text, IReadOnlyList<OcrWordData> Words, OcrRect LineRect = default);
 
 internal sealed record OcrRecognitionResult(
     bool Success,
@@ -136,7 +136,20 @@ internal static class OcrService
                     continue;
                 }
 
-                lines.Add(new OcrLineData(text, words));
+                double lx = double.PositiveInfinity, ly = double.PositiveInfinity, lr = double.NegativeInfinity, lb = double.NegativeInfinity;
+                foreach (OcrWordData word in words)
+                {
+                    if (word.Rect.Width > 0.5 && word.Rect.Height > 0.5)
+                    {
+                        lx = Math.Min(lx, word.Rect.X);
+                        ly = Math.Min(ly, word.Rect.Y);
+                        lr = Math.Max(lr, word.Rect.X + word.Rect.Width);
+                        lb = Math.Max(lb, word.Rect.Y + word.Rect.Height);
+                    }
+                }
+
+                OcrRect lineRect = double.IsInfinity(lx) ? new OcrRect(0, 0, 0, 0) : new OcrRect(lx, ly, lr - lx, lb - ly);
+                lines.Add(new OcrLineData(text, words, lineRect));
                 lineTexts.Add(text);
             }
 

@@ -12,6 +12,7 @@ using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.History;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.App.Output;
+using XhaiScreenCapture.App.Rendering;
 using XhaiScreenCapture.App.Overlay;
 using XhaiScreenCapture.App.Pinning;
 using XhaiScreenCapture.App.Settings;
@@ -38,12 +39,14 @@ public partial class XhaiApp : System.Windows.Application
 {
     private const int HotkeyId = 0x5848; // 'XH' 截图（选区/延时）
     private const int FullscreenHotkeyId = 0x5849; // 'XH' + 1 全屏截图（v0.14）
+    private const int FixedRegionHotkeyId = 0x584B; // 'XH' + 3 固定区域截图（v0.16；0x584A 由 HotkeyProbe 使用）
     private const string InstanceMutexName = @"Local\XhaiScreenCapture.SingleInstance";
 
     private enum CaptureKind
     {
         Region,
         Fullscreen,
+        FixedRegion,
     }
 
     private Mutex? _instanceMutex;
@@ -64,6 +67,9 @@ public partial class XhaiApp : System.Windows.Application
     private bool _fullscreenHotkeyRegistered;
     private HotkeyGesture? _fullscreenHotkey;
     private int _lastFullscreenHotkeyError;
+    private bool _fixedRegionHotkeyRegistered;
+    private HotkeyGesture? _fixedRegionHotkey;
+    private int _lastFixedRegionHotkeyError;
     private CaptureCountdownWindow? _countdown;
     private bool _pinsHiddenForCapture;
     private bool _fullscreenCaptureBusy;
@@ -169,6 +175,13 @@ public partial class XhaiApp : System.Windows.Application
             ? $"fullscreen-hotkey configured={fs.ToDisplayString()} mods=0x{fs.ToWin32Modifiers():X} vk=0x{fs.VirtualKey:X2} source=settings"
             : "fullscreen-hotkey configured=disabled source=settings");
 
+        (HotkeyGesture? fixedRegionGesture, string? fixedRegionWarning) = ResolveFixedRegionHotkey(_settings.FixedRegionHotkey);
+        warning = CombineWarnings(warning, fixedRegionWarning);
+        _fixedRegionHotkey = fixedRegionGesture;
+        AppLog.Info(fixedRegionGesture is HotkeyGesture fg
+            ? $"fixed-region-hotkey configured={fg.ToDisplayString()} mods=0x{fg.ToWin32Modifiers():X} vk=0x{fg.VirtualKey:X2} source=settings"
+            : "fixed-region-hotkey configured=disabled source=settings");
+
         _tray = new TrayIcon(
             _messageSource.Handle,
             onCapture: () => Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.Region, "tray", startTimestamp: null)), DispatcherPriority.Input),
@@ -214,6 +227,20 @@ public partial class XhaiApp : System.Windows.Application
             {
                 _fullscreenHotkeyRegistered = false;
                 warning = CombineWarnings(warning, $"全屏截图热键 {fsGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastFullscreenHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换全屏热键或留空禁用。");
+            }
+        }
+
+        // v0.16 固定区域截图热键：独立注册/失败提示，不影响主热键与全屏热键。
+        if (_fixedRegionHotkey is HotkeyGesture fixedGesture)
+        {
+            if (TryRegisterFixedRegionHotkey(fixedGesture))
+            {
+                AppLog.Info($"fixed-region-hotkey ready gesture={fixedGesture.ToDisplayString()}");
+            }
+            else
+            {
+                _fixedRegionHotkeyRegistered = false;
+                warning = CombineWarnings(warning, $"固定区域截图热键 {fixedGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastFixedRegionHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换固定区域热键或留空禁用。");
             }
         }
 
@@ -291,6 +318,43 @@ public partial class XhaiApp : System.Windows.Application
         _fullscreenHotkeyRegistered = ok;
         AppLog.Info($"fullscreen-hotkey register gesture={gesture.ToDisplayString()} ok={ok} err={_lastFullscreenHotkeyError}");
         return ok;
+    }
+
+    private bool TryRegisterFixedRegionHotkey(HotkeyGesture gesture)
+    {
+        if (_messageSource is null)
+        {
+            return false;
+        }
+
+        if (_fixedRegionHotkeyRegistered)
+        {
+            NativeMethods.UnregisterHotKey(_messageSource.Handle, FixedRegionHotkeyId);
+            _fixedRegionHotkeyRegistered = false;
+        }
+
+        Marshal.SetLastPInvokeError(0);
+        bool ok = NativeMethods.RegisterHotKey(_messageSource.Handle, FixedRegionHotkeyId, gesture.ToWin32Modifiers(), (uint)gesture.VirtualKey);
+        _lastFixedRegionHotkeyError = ok ? 0 : Marshal.GetLastWin32Error();
+        _fixedRegionHotkeyRegistered = ok;
+        AppLog.Info($"fixed-region-hotkey register gesture={gesture.ToDisplayString()} ok={ok} err={_lastFixedRegionHotkeyError}");
+        return ok;
+    }
+
+    private static (HotkeyGesture? Gesture, string? Warning) ResolveFixedRegionHotkey(string? settingsValue)
+    {
+        if (string.IsNullOrWhiteSpace(settingsValue))
+        {
+            return (null, null);
+        }
+
+        if (HotkeyGesture.TryParse(settingsValue, out HotkeyGesture parsed, out _))
+        {
+            return (parsed, null);
+        }
+
+        HotkeyGesture.TryParse(AppSettings.DefaultFixedRegionHotkey, out HotkeyGesture fallback, out _);
+        return (fallback, $"固定区域截图热键配置无效，已回退默认 {AppSettings.DefaultFixedRegionHotkey}。");
     }
 
     private static (HotkeyGesture? Gesture, string? Warning) ResolveFullscreenHotkey(string? settingsValue)
@@ -376,6 +440,13 @@ public partial class XhaiApp : System.Windows.Application
             long timestamp = Stopwatch.GetTimestamp();
             AppLog.Info("event=fullscreen-hotkey");
             Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.Fullscreen, "fullscreen-hotkey", timestamp)), DispatcherPriority.Input);
+        }
+        else if (msg == NativeMethods.WM_HOTKEY && wParam.ToInt32() == FixedRegionHotkeyId)
+        {
+            handled = true;
+            long timestamp = Stopwatch.GetTimestamp();
+            AppLog.Info("event=fixed-region-hotkey");
+            Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.FixedRegion, "fixed-region-hotkey", timestamp)), DispatcherPriority.Input);
         }
         else if (msg == NativeMethods.WM_TRAYICON)
         {
@@ -511,6 +582,12 @@ public partial class XhaiApp : System.Windows.Application
             return;
         }
 
+        if (kind == CaptureKind.FixedRegion)
+        {
+            CaptureFixedRegionNow(trigger, startTimestamp);
+            return;
+        }
+
         StartRegionCapture(trigger, startTimestamp);
     }
 
@@ -544,7 +621,8 @@ public partial class XhaiApp : System.Windows.Application
                 startTimestamp,
                 OnSessionCompleted,
                 OnSessionCanceled,
-                message => _tray?.ShowBalloon(AppBrand.Name, message, warning: true));
+                message => _tray?.ShowBalloon(AppBrand.Name, message, warning: true),
+                message => _tray?.ShowBalloon(AppBrand.Name, message, warning: false));
 
             _session = session;
             session.Show();
@@ -601,7 +679,7 @@ public partial class XhaiApp : System.Windows.Application
             RestorePinsIfHidden("fullscreen-captured");
 
             FrozenFrame frame = frames[0];
-            BitmapSource image = frame.Original;
+            BitmapSource image = ApplyWatermark(frame.Original, "fullscreen");
             ClipboardWriter.Copy(image);
 
             AppLog.Info($"event=fullscreen-copy {image.PixelWidth}x{image.PixelHeight} monitor={target.DeviceName} trigger={trigger} captured={frame.Captured} elapsed_ms={ElapsedMs(startTimestamp):0.0}");
@@ -618,6 +696,112 @@ public partial class XhaiApp : System.Windows.Application
         finally
         {
             RestorePinsIfHidden("fullscreen-finally");
+            _fullscreenCaptureBusy = false;
+        }
+    }
+
+    /// <summary>v0.16：按当前设置给输出位图叠加文字水印（未启用或文字为空时原样返回）；异常时回退原图并记录日志。</summary>
+    private BitmapSource ApplyWatermark(BitmapSource image, string context)
+    {
+        WatermarkOptions? options = WatermarkOptions.FromSettings(_settings);
+        if (options is null)
+        {
+            return image;
+        }
+
+        try
+        {
+            BitmapSource result = WatermarkRenderer.Apply(image, options);
+            AppLog.Info($"watermark applied context={context} position={WatermarkLayout.ToSettingsValue(options.Position)} opacity={WatermarkLayout.ToSettingsValue(options.Opacity)} text=\"{options.Text}\" output={result.PixelWidth}x{result.PixelHeight}");
+            return result;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"watermark apply failed context={context}", ex);
+            return image;
+        }
+    }
+
+    /// <summary>
+    /// v0.16 固定区域热键：已设置且完整位于某显示器内 → 直接捕获该区域（含延时/指针/隐藏贴图/水印/历史/自动保存），
+    /// 复制到剪贴板并气泡提示，不打开覆盖层；未设置 → 提示；越界（分辨率变化）→ 提示并回退到普通区域截图重新框选。
+    /// </summary>
+    private void CaptureFixedRegionNow(string trigger, long startTimestamp)
+    {
+        if (_exiting || _session is not null || _fullscreenCaptureBusy)
+        {
+            return;
+        }
+
+        PixelRect? configured = _settings.FixedRegion;
+        if (configured is not PixelRect region)
+        {
+            AppLog.Info($"fixed-region-not-configured trigger={trigger}");
+            _tray?.ShowBalloon(AppBrand.Name, "尚未设置固定区域，请在 设置 → 截图与热键 中框选", warning: true);
+            return;
+        }
+
+        List<MonitorInfo> monitors;
+        MonitorInfo? target = null;
+        try
+        {
+            monitors = MonitorEnumerator.Enumerate();
+            PixelRect? containing = FixedRegionRules.FindContainingMonitor(region, monitors.Select(m => m.Bounds));
+            if (containing is PixelRect bounds)
+            {
+                target = monitors.First(m => m.Bounds == bounds);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("fixed-region monitor resolve failed", ex);
+        }
+
+        if (target is null)
+        {
+            AppLog.Info($"fixed-region-out-of-bounds region=({region.X},{region.Y},{region.Width},{region.Height}) trigger={trigger} fallback=region-capture");
+            _tray?.ShowBalloon(AppBrand.Name, "固定区域已超出当前显示器范围（可能分辨率/显示器布局已变化），请重新框选固定区域。", warning: true);
+            StartRegionCapture(trigger + "-fallback", startTimestamp);
+            return;
+        }
+
+        _fullscreenCaptureBusy = true;
+        try
+        {
+            AppLog.Info($"event=fixed-region-capture-start trigger={trigger} region=({region.X},{region.Y},{region.Width},{region.Height}) monitor={target.DeviceName} includeCursor={_settings.IncludeCursor} hidePins={_settings.HidePinsOnCapture}");
+            HidePinsIfEnabled("fixed-region");
+            List<FrozenFrame> frames = ScreenCapturer.CaptureAll(new[] { target }, _settings.IncludeCursor);
+            RestorePinsIfHidden("fixed-region-captured");
+
+            FrozenFrame frame = frames[0];
+            int localX = region.X - target.Bounds.X;
+            int localY = region.Y - target.Bounds.Y;
+            if (localX < 0 || localY < 0 || localX + region.Width > frame.Width || localY + region.Height > frame.Height)
+            {
+                AppLog.Info($"fixed-region-out-of-frame region=({region.X},{region.Y},{region.Width},{region.Height}) frame=({frame.Width}x{frame.Height})");
+                _tray?.ShowBalloon(AppBrand.Name, "固定区域已超出当前显示器范围，请重新框选固定区域。", warning: true);
+                return;
+            }
+
+            var cropped = new CroppedBitmap(frame.Original, new System.Windows.Int32Rect(localX, localY, region.Width, region.Height));
+            cropped.Freeze();
+            BitmapSource image = ApplyWatermark(cropped, "fixed-region");
+            ClipboardWriter.Copy(image);
+
+            AppLog.Info($"event=fixed-region-copy {image.PixelWidth}x{image.PixelHeight} region=({region.X},{region.Y},{region.Width},{region.Height}) monitor={target.DeviceName} trigger={trigger} captured={frame.Captured} elapsed_ms={ElapsedMs(startTimestamp):0.0}");
+            AppLog.Info($"fixed-region-copy {image.PixelWidth}x{image.PixelHeight}");
+            RecordHistory(image, HistorySource.Screenshot, "fixed-region");
+            _tray?.ShowBalloon(AppBrand.Name, $"固定区域截图已复制到剪贴板（{image.PixelWidth}×{image.PixelHeight}）", warning: false);
+            TryAutoSaveAfterCopy(image, CaptureFileType.Screenshot, "fixed-region");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("fixed-region capture failed", ex);
+            _tray?.ShowBalloon("固定区域截图失败", "无法完成固定区域截图：" + ex.Message, warning: true);
+        }
+        finally
+        {
+            RestorePinsIfHidden("fixed-region-finally");
             _fullscreenCaptureBusy = false;
         }
     }
@@ -706,12 +890,13 @@ public partial class XhaiApp : System.Windows.Application
         {
             Hotkey = _hotkey.ToDisplayString(),
             FullscreenHotkey = _fullscreenHotkey?.ToDisplayString() ?? string.Empty,
+            FixedRegionHotkey = _fixedRegionHotkey?.ToDisplayString() ?? string.Empty,
         };
         bool autostartActual = AutostartManager.IsEnabled();
-        var window = new SettingsWindow(current, autostartActual, _hotkeyRegistered, _fullscreenHotkeyRegistered, ApplySettingsFromWindow);
+        var window = new SettingsWindow(current, autostartActual, _hotkeyRegistered, _fullscreenHotkeyRegistered, _fixedRegionHotkeyRegistered, PickFixedRegionForSettings, ApplySettingsFromWindow);
         _settingsWindow = window;
         _lastSettingsApplyResult = null;
-        AppLog.Info($"settings-window open hotkey={current.Hotkey} registered={_hotkeyRegistered} fullscreenHotkey={(current.FullscreenHotkey.Length == 0 ? "<disabled>" : current.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} delay={current.CaptureDelaySeconds} autostartRegistry={autostartActual}");
+        AppLog.Info($"settings-window open hotkey={current.Hotkey} registered={_hotkeyRegistered} fullscreenHotkey={(current.FullscreenHotkey.Length == 0 ? "<disabled>" : current.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(current.FixedRegionHotkey.Length == 0 ? "<disabled>" : current.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} delay={current.CaptureDelaySeconds} autostartRegistry={autostartActual}");
 
         try
         {
@@ -739,6 +924,32 @@ public partial class XhaiApp : System.Windows.Application
         finally
         {
             _settingsWindow = null;
+        }
+    }
+
+    /// <summary>v0.16：设置页「框选固定区域…」打开冻结覆盖层（拖拽/点击窗口/方向键，Enter 确认返回区域，Esc 取消）。</summary>
+    private PixelRect? PickFixedRegionForSettings()
+    {
+        if (_exiting || _session is not null)
+        {
+            AppLog.Info("fixed-region-pick ignored reason=busy");
+            return null;
+        }
+
+        try
+        {
+            AppLog.Info("fixed-region-pick start");
+            PixelRect? picked = FixedRegionPicker.Pick();
+            AppLog.Info(picked is PixelRect region
+                ? $"fixed-region-pick done region=({region.X},{region.Y},{region.Width},{region.Height})"
+                : "fixed-region-pick canceled");
+            return picked;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("fixed-region-pick failed", ex);
+            _tray?.ShowBalloon(AppBrand.Name, "框选固定区域失败：" + ex.Message, warning: true);
+            return null;
         }
     }
 
@@ -776,9 +987,21 @@ public partial class XhaiApp : System.Windows.Application
             newFullscreenGesture = parsedFullscreen;
         }
 
-        if (newFullscreenGesture is HotkeyGesture duplicate && duplicate == newGesture)
+        HotkeyGesture? newFixedRegionGesture = null;
+        if (!string.IsNullOrWhiteSpace(requested.FixedRegionHotkey))
         {
-            return SettingsApplyResult.Fail($"全屏截图热键不能与截图热键相同（{newGesture.ToDisplayString()}）。未保存任何更改。");
+            if (!HotkeyGesture.TryParse(requested.FixedRegionHotkey, out HotkeyGesture parsedFixedRegion, out string fixedRegionError))
+            {
+                return SettingsApplyResult.Fail($"固定区域截图热键无效：{fixedRegionError} 未保存任何更改，原热键保持不变。");
+            }
+
+            newFixedRegionGesture = parsedFixedRegion;
+        }
+
+        string? hotkeyConflict = HotkeySetRules.FindConflict(newGesture, newFullscreenGesture, newFixedRegionGesture);
+        if (hotkeyConflict is not null)
+        {
+            return SettingsApplyResult.Fail(hotkeyConflict + "未保存任何更改。");
         }
 
         if (!AppSettings.IsValidCaptureDelay(requested.CaptureDelaySeconds))
@@ -814,100 +1037,116 @@ public partial class XhaiApp : System.Windows.Application
         bool oldRegistered = _hotkeyRegistered;
         HotkeyGesture? oldFullscreen = _fullscreenHotkey;
         bool oldFullscreenRegistered = _fullscreenHotkeyRegistered;
+        HotkeyGesture? oldFixedRegion = _fixedRegionHotkey;
+        bool oldFixedRegionRegistered = _fixedRegionHotkeyRegistered;
         bool hotkeyChanged = false;
         bool fullscreenChanged = false;
+        bool fixedRegionChanged = false;
         string? warning = null;
 
         try
         {
-            // 1) 主截图热键：新热键与当前不同 → 先注销旧热键再注册新热键；失败回滚并保留原热键。
-            // 若新主热键恰好占用旧全屏热键的组合且本次全屏热键也会变更/禁用，先释放旧全屏热键以便主热键接管。
-            if (newGesture != oldGesture &&
-                oldFullscreenRegistered &&
-                oldFullscreen is HotkeyGesture conflictingOldFullscreen &&
-                conflictingOldFullscreen == newGesture &&
-                newFullscreenGesture != oldFullscreen)
+            // v0.16：三个全局热键（截图 / 全屏 / 固定区域）任一值变化时事务式重新注册；
+            // 先释放本窗口已注册的热键，再按主 → 全屏 → 固定区域顺序注册，任一失败均回滚三个热键并保留原设置。
+            HotkeySetTransition transition = HotkeySetRules.BuildTransition(
+                oldGesture,
+                oldRegistered,
+                oldFullscreen,
+                oldFullscreenRegistered,
+                oldFixedRegion,
+                oldFixedRegionRegistered,
+                newGesture,
+                newFullscreenGesture,
+                newFixedRegionGesture);
+            if (transition.AnyValueChanged)
             {
-                NativeMethods.UnregisterHotKey(_messageSource.Handle, FullscreenHotkeyId);
-                _fullscreenHotkeyRegistered = false;
-            }
-
-            if (newGesture != oldGesture)
-            {
-                if (oldRegistered)
+                UnregisterAllHotkeys();
+                foreach (HotkeyRegistrationTarget target in transition.RegisterOrder)
                 {
-                    NativeMethods.UnregisterHotKey(_messageSource.Handle, HotkeyId);
-                    _hotkeyRegistered = false;
-                }
-
-                if (!TryRegisterHotkey(newGesture))
-                {
-                    int error = _lastHotkeyError;
-                    bool rolledBack = false;
-                    if (oldRegistered)
+                    bool ok = target.Slot switch
                     {
-                        rolledBack = TryRegisterHotkey(oldGesture);
+                        HotkeySlot.Primary => TryRegisterHotkey(target.Gesture),
+                        HotkeySlot.Fullscreen => TryRegisterFullscreenHotkey(target.Gesture),
+                        _ => TryRegisterFixedRegionHotkey(target.Gesture),
+                    };
+                    if (ok)
+                    {
+                        continue;
                     }
 
-                    _hotkeyRegistered = oldRegistered && rolledBack;
-                    _hotkey = oldGesture;
-                    UpdateTrayHotkeyUi();
-                    string suffix = oldRegistered && !rolledBack ? "（原热键重新注册失败，请重试或使用托盘菜单）" : string.Empty;
-                    AppLog.Info($"settings apply failed reason=hotkey-occupied attempted={newGesture.ToDisplayString()} old={oldGesture.ToDisplayString()} err={error} rolledBack={rolledBack}");
-                    return SettingsApplyResult.Fail($"热键 {newGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。已保留原热键 {oldGesture.ToDisplayString()}{suffix}，未保存任何更改。");
+                    int error = target.Slot == HotkeySlot.Primary
+                        ? _lastHotkeyError
+                        : target.Slot == HotkeySlot.Fullscreen
+                            ? _lastFullscreenHotkeyError
+                            : _lastFixedRegionHotkeyError;
+                    RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered, oldFixedRegion, oldFixedRegionRegistered);
+                    if (target.Slot == HotkeySlot.Primary)
+                    {
+                        bool rolledBack = _hotkeyRegistered;
+                        string suffix = oldRegistered && !rolledBack ? "（原热键重新注册失败，请重试或使用托盘菜单）" : string.Empty;
+                        AppLog.Info($"settings apply failed reason=hotkey-occupied attempted={newGesture.ToDisplayString()} old={oldGesture.ToDisplayString()} err={error} rolledBack={rolledBack}");
+                        return SettingsApplyResult.Fail($"热键 {newGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。已保留原热键 {oldGesture.ToDisplayString()}{suffix}，未保存任何更改。");
+                    }
+
+                    if (target.Slot == HotkeySlot.Fullscreen)
+                    {
+                        string keepMessage = oldFullscreen is HotkeyGesture oldFs ? $"已保留原全屏热键 {oldFs.ToDisplayString()}" : "全屏截图热键保持禁用";
+                        AppLog.Info($"settings apply failed reason=fullscreen-hotkey-occupied attempted={target.Gesture.ToDisplayString()} old={(oldFullscreen is HotkeyGesture ofs ? ofs.ToDisplayString() : "<disabled>")} err={error}");
+                        return SettingsApplyResult.Fail($"全屏截图热键 {target.Gesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{keepMessage}，未保存任何更改。");
+                    }
+
+                    string fixedKeep = oldFixedRegion is HotkeyGesture oldFx ? $"已保留原固定区域热键 {oldFx.ToDisplayString()}" : "固定区域截图热键保持禁用";
+                    AppLog.Info($"settings apply failed reason=fixed-region-hotkey-occupied attempted={target.Gesture.ToDisplayString()} old={(oldFixedRegion is HotkeyGesture ofx ? ofx.ToDisplayString() : "<disabled>")} err={error}");
+                    return SettingsApplyResult.Fail($"固定区域截图热键 {target.Gesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{fixedKeep}，未保存任何更改。");
                 }
 
                 _hotkey = newGesture;
-                hotkeyChanged = true;
+                _fullscreenHotkey = newFullscreenGesture;
+                _fixedRegionHotkey = newFixedRegionGesture;
+                hotkeyChanged = newGesture != oldGesture;
+                fullscreenChanged = newFullscreenGesture != oldFullscreen;
+                fixedRegionChanged = newFixedRegionGesture != oldFixedRegion;
             }
-            else if (!oldRegistered)
+            else
             {
-                // 热键未变但当前未注册（例如之前被占用）：借保存设置重试一次；仍失败不阻塞其它设置保存，但提示警告。
-                if (TryRegisterHotkey(newGesture))
+                // 热键未变但当前有未注册项（例如之前被占用）：借保存设置重试一次；仍失败不阻塞其它设置保存，但提示警告。
+                if (!oldRegistered)
                 {
-                    hotkeyChanged = true;
-                }
-                else
-                {
-                    _hotkeyRegistered = false;
-                    warning = $"设置已保存，但热键 {newGesture.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastHotkeyError)}），请使用托盘菜单或更换热键。";
-                }
-            }
-
-            // 1b) v0.14 全屏截图热键：独立注册/注销；与主热键互不干扰；失败回滚两个热键并保留原值。
-            if (newFullscreenGesture != oldFullscreen)
-            {
-                if (oldFullscreenRegistered)
-                {
-                    NativeMethods.UnregisterHotKey(_messageSource.Handle, FullscreenHotkeyId);
-                    _fullscreenHotkeyRegistered = false;
-                }
-
-                if (newFullscreenGesture is HotkeyGesture newFullscreen)
-                {
-                    if (!TryRegisterFullscreenHotkey(newFullscreen))
+                    if (TryRegisterHotkey(newGesture))
                     {
-                        int error = _lastFullscreenHotkeyError;
-                        RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered);
-                        string keepMessage = oldFullscreen is HotkeyGesture oldFs ? $"已保留原热键 {oldFs.ToDisplayString()}" : "全屏截图热键保持禁用";
-                        AppLog.Info($"settings apply failed reason=fullscreen-hotkey-occupied attempted={newFullscreen.ToDisplayString()} old={(oldFullscreen is HotkeyGesture ofs ? ofs.ToDisplayString() : "<disabled>")} err={error}");
-                        return SettingsApplyResult.Fail($"全屏截图热键 {newFullscreen.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{keepMessage}，未保存任何更改。");
+                        hotkeyChanged = true;
+                    }
+                    else
+                    {
+                        _hotkeyRegistered = false;
+                        warning = CombineWarnings(warning, $"设置已保存，但热键 {newGesture.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastHotkeyError)}），请使用托盘菜单或更换热键。");
                     }
                 }
 
-                _fullscreenHotkey = newFullscreenGesture;
-                fullscreenChanged = true;
-            }
-            else if (oldFullscreen is HotkeyGesture sameFullscreen && !oldFullscreenRegistered)
-            {
-                if (TryRegisterFullscreenHotkey(sameFullscreen))
+                if (oldFullscreen is HotkeyGesture sameFullscreen && !oldFullscreenRegistered)
                 {
-                    fullscreenChanged = true;
+                    if (TryRegisterFullscreenHotkey(sameFullscreen))
+                    {
+                        fullscreenChanged = true;
+                    }
+                    else
+                    {
+                        _fullscreenHotkeyRegistered = false;
+                        warning = CombineWarnings(warning, $"设置已保存，但全屏截图热键 {sameFullscreen.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastFullscreenHotkeyError)}），请更换全屏热键或留空禁用。");
+                    }
                 }
-                else
+
+                if (oldFixedRegion is HotkeyGesture sameFixedRegion && !oldFixedRegionRegistered)
                 {
-                    _fullscreenHotkeyRegistered = false;
-                    warning = CombineWarnings(warning, $"设置已保存，但全屏截图热键 {sameFullscreen.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastFullscreenHotkeyError)}），请更换全屏热键或留空禁用。");
+                    if (TryRegisterFixedRegionHotkey(sameFixedRegion))
+                    {
+                        fixedRegionChanged = true;
+                    }
+                    else
+                    {
+                        _fixedRegionHotkeyRegistered = false;
+                        warning = CombineWarnings(warning, $"设置已保存，但固定区域截图热键 {sameFixedRegion.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastFixedRegionHotkeyError)}），请更换固定区域热键或留空禁用。");
+                    }
                 }
             }
 
@@ -924,16 +1163,21 @@ public partial class XhaiApp : System.Windows.Application
                 catch (Exception ex)
                 {
                     AppLog.Error("apply autostart failed", ex);
-                    RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered);
+                    RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered, oldFixedRegion, oldFixedRegionRegistered);
                     return SettingsApplyResult.Fail("设置开机自启失败：" + ex.Message + " 未保存任何更改。");
                 }
             }
 
             // 3) 写入 settings.json（同目录临时文件 + 覆盖移动）。
+            PixelRect? normalizedFixedRegion = requested.FixedRegion is PixelRect requestedRegion && FixedRegionRules.IsValid(requestedRegion)
+                ? requestedRegion
+                : null;
             var final = requested with
             {
                 Hotkey = _hotkey.ToDisplayString(),
                 FullscreenHotkey = _fullscreenHotkey?.ToDisplayString() ?? string.Empty,
+                FixedRegionHotkey = _fixedRegionHotkey?.ToDisplayString() ?? string.Empty,
+                FixedRegion = normalizedFixedRegion,
                 SaveDirectory = newDirectory,
                 Autostart = autostartDesired,
                 SnapThresholdPx = requested.SnapThresholdPx,
@@ -950,7 +1194,7 @@ public partial class XhaiApp : System.Windows.Application
             catch (Exception ex)
             {
                 AppLog.Error("save settings.json failed", ex);
-                RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered);
+                RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered, oldFixedRegion, oldFixedRegionRegistered);
                 if (autostartChanged)
                 {
                     try
@@ -977,36 +1221,58 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             UpdateTrayHotkeyUi();
-            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged}");
+            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged}");
             return SettingsApplyResult.Ok("设置已保存", warning);
         }
         catch (Exception ex)
         {
             AppLog.Error("apply settings failed", ex);
-            RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered);
+            RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered, oldFixedRegion, oldFixedRegionRegistered);
             return SettingsApplyResult.Fail("保存设置失败：" + ex.Message + " 未保存任何更改。");
         }
     }
 
-    /// <summary>v0.14：回滚主热键与全屏热键到保存前状态（注销当前，按原状态恢复注册）。</summary>
-    private void RollbackHotkeys(HotkeyGesture oldGesture, bool oldRegistered, HotkeyGesture? oldFullscreen, bool oldFullscreenRegistered)
+    private void UnregisterAllHotkeys()
+    {
+        if (_messageSource is null)
+        {
+            return;
+        }
+
+        if (_hotkeyRegistered)
+        {
+            NativeMethods.UnregisterHotKey(_messageSource.Handle, HotkeyId);
+            _hotkeyRegistered = false;
+        }
+
+        if (_fullscreenHotkeyRegistered)
+        {
+            NativeMethods.UnregisterHotKey(_messageSource.Handle, FullscreenHotkeyId);
+            _fullscreenHotkeyRegistered = false;
+        }
+
+        if (_fixedRegionHotkeyRegistered)
+        {
+            NativeMethods.UnregisterHotKey(_messageSource.Handle, FixedRegionHotkeyId);
+            _fixedRegionHotkeyRegistered = false;
+        }
+    }
+
+    /// <summary>v0.16：回滚主热键、全屏热键与固定区域热键到保存前状态（注销当前，按原状态恢复注册）。</summary>
+    private void RollbackHotkeys(
+        HotkeyGesture oldGesture,
+        bool oldRegistered,
+        HotkeyGesture? oldFullscreen,
+        bool oldFullscreenRegistered,
+        HotkeyGesture? oldFixedRegion,
+        bool oldFixedRegionRegistered)
     {
         if (_messageSource is not null)
         {
-            if (_hotkeyRegistered)
-            {
-                NativeMethods.UnregisterHotKey(_messageSource.Handle, HotkeyId);
-                _hotkeyRegistered = false;
-            }
-
-            if (_fullscreenHotkeyRegistered)
-            {
-                NativeMethods.UnregisterHotKey(_messageSource.Handle, FullscreenHotkeyId);
-                _fullscreenHotkeyRegistered = false;
-            }
-
+            UnregisterAllHotkeys();
             _hotkey = oldGesture;
             _fullscreenHotkey = oldFullscreen;
+            _fixedRegionHotkey = oldFixedRegion;
             if (oldRegistered)
             {
                 TryRegisterHotkey(oldGesture);
@@ -1016,11 +1282,17 @@ public partial class XhaiApp : System.Windows.Application
             {
                 TryRegisterFullscreenHotkey(oldFs);
             }
+
+            if (oldFixedRegionRegistered && oldFixedRegion is HotkeyGesture oldFx)
+            {
+                TryRegisterFixedRegionHotkey(oldFx);
+            }
         }
         else
         {
             _hotkey = oldGesture;
             _fullscreenHotkey = oldFullscreen;
+            _fixedRegionHotkey = oldFixedRegion;
         }
 
         UpdateTrayHotkeyUi();
@@ -1219,28 +1491,38 @@ public partial class XhaiApp : System.Windows.Application
 
         try
         {
+            // v0.16：文字水印在导出合成阶段统一叠加（覆盖层预览不叠加；复制/保存/长截图/贴图/历史/自动保存共用）。
+            string watermarkContext = result.Kind switch
+            {
+                SessionOutputKind.Pin => "pin",
+                SessionOutputKind.LongCopy => "long-copy",
+                SessionOutputKind.LongSavePng => "long-save",
+                SessionOutputKind.SavePng => "save",
+                _ => "copy",
+            };
+            BitmapSource outputImage = ApplyWatermark(result.Image, watermarkContext);
             if (result.Kind == SessionOutputKind.Pin)
             {
                 PinManager pinManager = EnsurePinManager();
                 PixelRect origin = result.OriginRect;
-                pinManager.ShowPin(result.Image, origin);
-                AppLog.Info($"event=pinned width={result.Image.PixelWidth} height={result.Image.PixelHeight} bounds=({origin.X},{origin.Y},{origin.Width},{origin.Height}) px");
+                pinManager.ShowPin(outputImage, origin);
+                AppLog.Info($"event=pinned width={outputImage.PixelWidth} height={outputImage.PixelHeight} bounds=({origin.X},{origin.Y},{origin.Width},{origin.Height}) px");
             }
             else if (result.SavePath is null)
             {
-                ClipboardWriter.Copy(result.Image);
-                AppLog.Info($"event=copied kind={result.Kind} width={result.Image.PixelWidth} height={result.Image.PixelHeight} px");
+                ClipboardWriter.Copy(outputImage);
+                AppLog.Info($"event=copied kind={result.Kind} width={outputImage.PixelWidth} height={outputImage.PixelHeight} px");
                 bool isLong = result.Kind == SessionOutputKind.LongCopy;
-                RecordHistory(result.Image, isLong ? HistorySource.LongCapture : HistorySource.Screenshot, isLong ? "long-copy" : "copy");
-                TryAutoSaveAfterCopy(result.Image, isLong ? CaptureFileType.LongScreenshot : CaptureFileType.Screenshot, isLong ? "long-copy" : "copy");
+                RecordHistory(outputImage, isLong ? HistorySource.LongCapture : HistorySource.Screenshot, isLong ? "long-copy" : "copy");
+                TryAutoSaveAfterCopy(outputImage, isLong ? CaptureFileType.LongScreenshot : CaptureFileType.Screenshot, isLong ? "long-copy" : "copy");
             }
             else
             {
-                PngWriter.Save(result.Image, result.SavePath);
-                AppLog.Info($"event=saved kind={result.Kind} path=\"{result.SavePath}\" width={result.Image.PixelWidth} height={result.Image.PixelHeight} px");
+                PngWriter.Save(outputImage, result.SavePath);
+                AppLog.Info($"event=saved kind={result.Kind} path=\"{result.SavePath}\" width={outputImage.PixelWidth} height={outputImage.PixelHeight} px");
                 bool isLong = result.Kind == SessionOutputKind.LongSavePng;
-                RecordHistory(result.Image, isLong ? HistorySource.LongCapture : HistorySource.Screenshot, isLong ? "long-save" : "save");
-                TryCopyAfterSave(result.Image, isLong ? "long-save" : "save");
+                RecordHistory(outputImage, isLong ? HistorySource.LongCapture : HistorySource.Screenshot, isLong ? "long-save" : "save");
+                TryCopyAfterSave(outputImage, isLong ? "long-save" : "save");
             }
         }
         catch (Exception ex)
@@ -1368,6 +1650,12 @@ public partial class XhaiApp : System.Windows.Application
         {
             NativeMethods.UnregisterHotKey(_messageSource.Handle, FullscreenHotkeyId);
             _fullscreenHotkeyRegistered = false;
+        }
+
+        if (_fixedRegionHotkeyRegistered && _messageSource is not null)
+        {
+            NativeMethods.UnregisterHotKey(_messageSource.Handle, FixedRegionHotkeyId);
+            _fixedRegionHotkeyRegistered = false;
         }
 
         _pinManager?.CloseAll();

@@ -86,9 +86,19 @@ public sealed record MosaicAnnotation : Annotation
     public override ToolKind Tool => ToolKind.Mosaic;
 }
 
-/// <summary>文字标注。Position 为文字排版原点（左上角），字号由 AnnotationMetrics.TextFontDip 决定。</summary>
+/// <summary>
+/// 文字标注。Position 为文字排版原点（左上角，带底色时为底色圆角矩形左上角）。
+/// v0.16：支持多行（\n）、记录创建时字号 FontSizeDip（18/24/32 DIP，默认 24）与底色 Background（无/白底/黑底）；
+/// 之后移动、编辑文字、撤销/重做都保持标注自身记录的样式。
+/// </summary>
 public sealed record TextAnnotation(PixelPoint Position, string Text) : Annotation
 {
+    /// <summary>创建时字号（DIP）；旧标注缺省 24 DIP（v0.16 前行为）。</summary>
+    public double FontSizeDip { get; init; } = AnnotationMetrics.TextFontDip;
+
+    /// <summary>创建时底色；旧标注缺省无底色。白底=半透明浅色圆角底 + 深色文字，黑底=半透明深色圆角底 + 白色文字。</summary>
+    public TextBackground Background { get; init; } = TextBackground.None;
+
     public override ToolKind Tool => ToolKind.Text;
 }
 

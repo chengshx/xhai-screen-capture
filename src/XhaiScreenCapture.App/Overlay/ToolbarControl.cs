@@ -337,6 +337,8 @@ internal sealed class ToolbarControl : Border
 
     public event Action? OcrClicked;
 
+    public event Action? AutoRedactClicked;
+
     public event Action? CancelClicked;
 
     public bool ShowLabels => _showLabels;
@@ -524,6 +526,10 @@ internal sealed class ToolbarControl : Border
         Button ocrButton = CreateIconButton(CreateIconData("M3.2 6 V3.2 H6 M12 3.2 H14.8 V6 M14.8 12 V14.8 H12 M6 14.8 H3.2 V12 M5.2 7 H12.8 M5.2 9.2 H11 M5.2 11.4 H9"), "提取文字", "提取文字 (O)", "提取文字 (O)");
         ocrButton.Click += (_, _) => OcrClicked?.Invoke();
         group.Children.Add(ocrButton);
+
+        Button autoRedactButton = CreateIconButton(CreateIconData("M2.5 8 C4 5 6 3.8 8 3.8 C10 3.8 12 5 13.5 8 C12 11 10 12.2 8 12.2 C6 12.2 4 11 2.5 8 Z M5.8 8 A2.2 2.2 0 1 1 10.2 8 A2.2 2.2 0 1 1 5.8 8 Z M2.8 2.8 L13.2 13.2"), "自动打码", "自动打码 (M)", "自动打码 (M)");
+        autoRedactButton.Click += (_, _) => AutoRedactClicked?.Invoke();
+        group.Children.Add(autoRedactButton);
 
         return group;
     }

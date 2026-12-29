@@ -234,9 +234,47 @@ public static class AnnotationEditing
 
     private static PixelRect TextBounds(TextAnnotation text, double scale, int extraPad)
     {
-        double fontSize = AnnotationMetrics.TextFontDip * scale;
+        double fontSizeDip = TextStyles.NormalizeFontDip(text.FontSizeDip);
+        double fontSize = fontSizeDip * scale;
+        IReadOnlyList<string> lines = TextStyles.SplitLines(text.Text);
+        if (lines.Count == 0)
+        {
+            lines = new[] { string.Empty };
+        }
+
+        double maxWidth = 0;
+        foreach (string line in lines)
+        {
+            maxWidth = Math.Max(maxWidth, MeasureTextLineWidth(line, fontSize));
+        }
+
+        double height = fontSize * TextStyles.LineHeightFactor * lines.Count;
+        int padX = 0;
+        int padY = 0;
+        if (text.Background != TextBackground.None)
+        {
+            padX = Px(TextStyles.BackgroundPaddingHorizontalDip * scale);
+            padY = Px(TextStyles.BackgroundPaddingVerticalDip * scale);
+        }
+
+        int pad = Px(4 * scale) + extraPad;
+        return PixelRect.FromLtrb(
+            text.Position.X - padX - pad,
+            text.Position.Y - padY - pad,
+            text.Position.X + Px(maxWidth) + padX + pad,
+            text.Position.Y + Px(height) + padY + pad);
+    }
+
+    /// <summary>单行文字宽度估算（供选框/命中区域使用；按全角 1.0、西文 0.62、空白 0.35 倍字号估算）。</summary>
+    public static double MeasureTextLineWidth(string? line, double fontSizePx)
+    {
         double width = 0;
-        foreach (char c in text.Text)
+        if (string.IsNullOrEmpty(line) || fontSizePx <= 0)
+        {
+            return width;
+        }
+
+        foreach (char c in line)
         {
             if (c == '\r' || c == '\n')
             {
@@ -245,25 +283,19 @@ public static class AnnotationEditing
 
             if (c == ' ' || c == '\t')
             {
-                width += fontSize * 0.35;
+                width += fontSizePx * 0.35;
             }
             else if (c > 0x2E7F)
             {
-                width += fontSize;
+                width += fontSizePx;
             }
             else
             {
-                width += fontSize * 0.62;
+                width += fontSizePx * 0.62;
             }
         }
 
-        double height = fontSize * 1.35;
-        int pad = Px(4 * scale) + extraPad;
-        return PixelRect.FromLtrb(
-            text.Position.X - pad,
-            text.Position.Y - pad,
-            text.Position.X + Px(width) + pad,
-            text.Position.Y + Px(height) + pad);
+        return width;
     }
 
     private static bool ContainsExpanded(PixelRect rect, PixelPoint point, double pad)

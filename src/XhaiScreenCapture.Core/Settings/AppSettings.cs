@@ -1,6 +1,7 @@
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Export;
+using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Input;
 
 namespace XhaiScreenCapture.Core.Settings;
@@ -15,6 +16,12 @@ public sealed record AppSettings
 
     /// <summary>v0.14 全屏截图全局热键默认值；字段留空（空字符串）表示禁用。</summary>
     public const string DefaultFullscreenHotkey = "Ctrl+Alt+A";
+
+    /// <summary>v0.16 固定区域截图全局热键默认值；字段留空（空字符串）表示禁用。</summary>
+    public const string DefaultFixedRegionHotkey = "Ctrl+Alt+F";
+
+    /// <summary>v0.16 水印文字最大长度（字符）。</summary>
+    public const int MaxWatermarkTextLength = 64;
 
     /// <summary>v0.14 延时截图的合法秒数档位（0 = 无延时，默认）。</summary>
     public static readonly IReadOnlyList<int> CaptureDelayOptions = Array.AsReadOnly(new[] { 0, 3, 5, 10 });
@@ -82,6 +89,30 @@ public sealed record AppSettings
 
     /// <summary>v0.15：新绘制马赛克标注的强度/块大小（小 6 / 中 10 / 大 16 物理像素）。</summary>
     public MosaicSize MosaicSize { get; init; } = XhaiScreenCapture.Core.Annotations.MosaicSize.Medium;
+
+    /// <summary>v0.16：新建文字标注字号档位（小 18 / 中 24 默认 / 大 32 DIP）；已有标注保持创建时字号。</summary>
+    public TextSize TextSize { get; init; } = TextSize.Medium;
+
+    /// <summary>v0.16：新建文字标注底色（无默认 / 白底 / 黑底）；已有标注保持创建时底色。</summary>
+    public TextBackground TextBackground { get; init; } = TextBackground.None;
+
+    /// <summary>v0.16：是否在所有输出图像上叠加文字水印（默认关）。</summary>
+    public bool WatermarkEnabled { get; init; }
+
+    /// <summary>v0.16：水印文字（默认「便捷截屏小工具」；空文字时不叠加）。</summary>
+    public string WatermarkText { get; init; } = WatermarkLayout.DefaultText;
+
+    /// <summary>v0.16：水印位置（右下默认 / 左下 / 右上 / 左上 / 平铺）。</summary>
+    public WatermarkPosition WatermarkPosition { get; init; } = WatermarkPosition.BottomRight;
+
+    /// <summary>v0.16：水印透明度（浅 25% / 中 45% 默认 / 深 65%）。</summary>
+    public WatermarkOpacity WatermarkOpacity { get; init; } = WatermarkOpacity.Medium;
+
+    /// <summary>v0.16：固定区域截图热键（默认 Ctrl+Alt+F；空字符串表示禁用）。</summary>
+    public string FixedRegionHotkey { get; init; } = DefaultFixedRegionHotkey;
+
+    /// <summary>v0.16：固定区域（全局物理像素）；null 表示尚未设置。</summary>
+    public PixelRect? FixedRegion { get; init; }
 
     public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
 

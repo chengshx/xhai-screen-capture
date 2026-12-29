@@ -327,6 +327,15 @@ public static class AnnotationRenderer
         dc.DrawGeometry(null, pen, geometry);
     }
 
+    private static readonly Brush TextWhiteBackgroundBrush = Freeze(new SolidColorBrush(Color.FromArgb(0xDB, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush TextBlackBackgroundBrush = Freeze(new SolidColorBrush(Color.FromArgb(0xB8, 0x11, 0x18, 0x27)));
+    private static readonly Brush TextDarkInkBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x11, 0x18, 0x27)));
+
+    /// <summary>
+    /// v0.16：多行文字（按 \n 分行，行高 = 字号 × 1.35）、创建时字号（DIP × 渲染比例）、
+    /// 可选半透明圆角底色（白底深字 / 黑底白字，带 10×6 DIP 内边距与 6 DIP 圆角）；无底色沿用文字颜色 + 阴影。
+    /// 预览与导出共用，因此 1:1 导出与覆盖层显示一致。
+    /// </summary>
     private static void DrawText(DrawingContext dc, TextAnnotation annotation, double scale)
     {
         if (string.IsNullOrEmpty(annotation.Text))
@@ -334,15 +343,80 @@ public static class AnnotationRenderer
             return;
         }
 
-        double fontSize = AnnotationMetrics.TextFontDip * scale;
-        Brush brush = GetBrush(annotation.Color);
-        var formattedShadow = new FormattedText(annotation.Text, TextCulture, FlowDirection.LeftToRight, TextTypeface, fontSize, TextShadowBrush, pixelsPerDip: 1.0);
-        var formatted = new FormattedText(annotation.Text, TextCulture, FlowDirection.LeftToRight, TextTypeface, fontSize, brush, pixelsPerDip: 1.0);
+        IReadOnlyList<string> lines = TextStyles.SplitLines(annotation.Text);
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        double fontSize = TextStyles.NormalizeFontDip(annotation.FontSizeDip) * scale;
+        double lineHeight = fontSize * TextStyles.LineHeightFactor;
+        bool hasBackground = annotation.Background != TextBackground.None;
+        Brush textBrush = annotation.Background switch
+        {
+            TextBackground.White => TextDarkInkBrush,
+            TextBackground.Black => Brushes.White,
+            _ => GetBrush(annotation.Color),
+        };
+
+        var formatted = new FormattedText[lines.Count];
+        double maxWidth = 0;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            string line = lines[i];
+            formatted[i] = new FormattedText(
+                line.Length == 0 ? " " : line,
+                TextCulture,
+                FlowDirection.LeftToRight,
+                TextTypeface,
+                fontSize,
+                textBrush,
+                pixelsPerDip: 1.0);
+            if (line.Length > 0)
+            {
+                maxWidth = Math.Max(maxWidth, formatted[i].WidthIncludingTrailingWhitespace);
+            }
+            else
+            {
+                formatted[i] = new FormattedText(string.Empty, TextCulture, FlowDirection.LeftToRight, TextTypeface, fontSize, textBrush, pixelsPerDip: 1.0);
+            }
+        }
+
+        double originX = annotation.Position.X;
+        double originY = annotation.Position.Y;
+        if (hasBackground)
+        {
+            double padX = TextStyles.BackgroundPaddingHorizontalDip * scale;
+            double padY = TextStyles.BackgroundPaddingVerticalDip * scale;
+            double radius = TextStyles.BackgroundCornerRadiusDip * scale;
+            var backgroundRect = new Rect(
+                originX,
+                originY,
+                Math.Max(1, maxWidth + padX * 2),
+                Math.Max(1, lineHeight * lines.Count + padY * 2));
+            Brush backgroundBrush = annotation.Background == TextBackground.White ? TextWhiteBackgroundBrush : TextBlackBackgroundBrush;
+            dc.DrawRoundedRectangle(backgroundBrush, null, backgroundRect, radius, radius);
+            originX += padX;
+            originY += padY;
+        }
 
         double offset = AnnotationMetrics.TextShadowOffsetDip * scale;
-        var origin = new Point(annotation.Position.X, annotation.Position.Y);
-        dc.DrawText(formattedShadow, new Point(origin.X, origin.Y + offset));
-        dc.DrawText(formatted, origin);
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Length == 0)
+            {
+                continue;
+            }
+
+            double y = originY + i * lineHeight;
+            if (!hasBackground)
+            {
+                var shadow = new FormattedText(lines[i], TextCulture, FlowDirection.LeftToRight, TextTypeface, fontSize, TextShadowBrush, pixelsPerDip: 1.0);
+                dc.DrawText(shadow, new Point(originX, y + offset));
+            }
+
+            dc.DrawText(formatted[i], new Point(originX, y));
+        }
     }
 
     private static void DrawStrokedGeometry(DrawingContext dc, Geometry geometry, RgbColor color, double thicknessPx, double scale)

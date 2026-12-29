@@ -9,9 +9,11 @@ using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.App.LongCapture;
 using XhaiScreenCapture.App.Ocr;
+using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Display;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
+using XhaiScreenCapture.Core.Ocr;
 
 namespace XhaiScreenCapture.App.Overlay;
 
@@ -40,6 +42,7 @@ internal sealed class CaptureSession
     private readonly Action<CaptureSession, SessionResult> _onCompleted;
     private readonly Action<CaptureSession> _onCanceled;
     private readonly Action<string> _notifyError;
+    private readonly Action<string> _notifyInfo;
     private readonly long _startTimestamp;
     private readonly IReadOnlyList<FrozenFrame> _frames;
     private KeyboardFilter? _keyboardFilter;
@@ -48,6 +51,7 @@ internal sealed class CaptureSession
     private bool _firstFrameReported;
     private bool _saveDialogOpen;
     private bool _ocrDialogOpen;
+    private bool _autoRedactBusy;
     private bool _displayChangePending;
 
     public CaptureSession(
@@ -57,7 +61,8 @@ internal sealed class CaptureSession
         long startTimestamp,
         Action<CaptureSession, SessionResult> onCompleted,
         Action<CaptureSession> onCanceled,
-        Action<string> notifyError)
+        Action<string> notifyError,
+        Action<string>? notifyInfo = null)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(frames);
@@ -74,6 +79,7 @@ internal sealed class CaptureSession
         _onCompleted = onCompleted;
         _onCanceled = onCanceled;
         _notifyError = notifyError;
+        _notifyInfo = notifyInfo ?? notifyError;
 
         for (int i = 0; i < layout.Count; i++)
         {
@@ -97,6 +103,8 @@ internal sealed class CaptureSession
     public bool IsSaveDialogOpen => _saveDialogOpen;
 
     public bool IsOcrDialogOpen => _ocrDialogOpen;
+
+    public bool IsAutoRedactBusy => _autoRedactBusy;
 
     public bool IsLongCaptureActive => _longCapture is not null;
 
@@ -194,7 +202,7 @@ internal sealed class CaptureSession
     /// <summary>按 G 或入口提示进入多边形截图模式：无选区时以光标所在屏为目标；已有选区时在同一屏重新开始（清除原选区与标注）。</summary>
     public void StartPolygon(OverlayWindow? requestedOwner = null, string source = "key")
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null || AnyPointerBusy())
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null || AnyPointerBusy())
         {
             return;
         }
@@ -241,7 +249,7 @@ internal sealed class CaptureSession
 
     public void CancelFromButton(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null || !ReferenceEquals(SelectionOwner, requester) || !requester.HasSelection)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(SelectionOwner, requester) || !requester.HasSelection)
         {
             return;
         }
@@ -280,7 +288,7 @@ internal sealed class CaptureSession
 
     public void HandleKey(KeyEventArgs e, OverlayWindow source)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null)
         {
             return;
         }
@@ -432,6 +440,13 @@ internal sealed class CaptureSession
                 ExtractText(owner);
                 return;
             }
+
+            if (key == Key.M)
+            {
+                e.Handled = true;
+                AutoRedact(owner);
+                return;
+            }
         }
 
         if (key == Key.Enter)
@@ -512,7 +527,7 @@ internal sealed class CaptureSession
     /// </summary>
     private bool FilterKeyboard(int virtualKey)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy)
         {
             return false;
         }
@@ -552,7 +567,7 @@ internal sealed class CaptureSession
                 OverlayWindow target = _overlays[index];
                 System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!IsClosing && _longCapture is null && !_ocrDialogOpen && !_saveDialogOpen)
+                    if (!IsClosing && _longCapture is null && !_ocrDialogOpen && !_saveDialogOpen && !_autoRedactBusy)
                     {
                         target.PickColorAtCursor(cursor);
                     }
@@ -568,7 +583,7 @@ internal sealed class CaptureSession
             {
                 System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!IsClosing && _longCapture is null && !_ocrDialogOpen && !_saveDialogOpen && !AnyPointerBusy())
+                    if (!IsClosing && _longCapture is null && !_ocrDialogOpen && !_saveDialogOpen && !_autoRedactBusy && !AnyPointerBusy())
                     {
                         OverlayWindow? currentOwner = SelectionOwner;
                         if (currentOwner is null || !currentOwner.IsEditingText)
@@ -594,6 +609,10 @@ internal sealed class CaptureSession
                 {
                     PostOwnerAction(owner, ExtractText);
                 }
+                else if (virtualKey == 0x4D) // M：自动打码
+                {
+                    PostOwnerAction(owner, AutoRedact);
+                }
             }
 
             return true;
@@ -606,7 +625,7 @@ internal sealed class CaptureSession
     {
         System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
         {
-            if (!IsClosing && !_saveDialogOpen && !_ocrDialogOpen && _longCapture is null &&
+            if (!IsClosing && !_saveDialogOpen && !_ocrDialogOpen && !_autoRedactBusy && _longCapture is null &&
                 ReferenceEquals(SelectionOwner, owner) && owner.HasSelection && !AnyPointerBusy())
             {
                 action(owner);
@@ -694,7 +713,7 @@ internal sealed class CaptureSession
     /// <summary>工具栏「长截图」或快捷键 L：固定选区进入滚动拼接模式。</summary>
     public void StartLongCapture(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null)
         {
             return;
         }
@@ -748,7 +767,7 @@ internal sealed class CaptureSession
     /// <summary>工具栏「贴图」或快捷键 P：合成选区（原图 + 标注）后关闭覆盖层，交给 App 在同位置创建置顶贴图窗口。</summary>
     public void PinSelection(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null)
         {
             return;
         }
@@ -781,7 +800,7 @@ internal sealed class CaptureSession
     /// <summary>工具栏「提取文字」或快捷键 O：对选区冻结原图（不含标注）异步 OCR，模态结果面板关闭后覆盖层恢复可操作。</summary>
     public void ExtractText(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null)
         {
             return;
         }
@@ -829,12 +848,168 @@ internal sealed class CaptureSession
         }
     }
 
+    // ------------------------------------------------------------------ v0.16 自动打码
+
+    private const string NoSensitiveMessage = "未发现敏感信息（手机号 / 身份证号 / 邮箱 / 银行卡号）";
+
+    /// <summary>
+    /// v0.16 自动打码：对选区原图（冻结帧裁剪、不含标注）异步 OCR → 本地正则识别敏感信息 →
+    /// 每个命中生成一个区域马赛克（外扩 3 物理像素，使用当前马赛克样式/强度），全部命中作为一步撤销。
+    /// </summary>
+    public async void AutoRedact(OverlayWindow requester)
+    {
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        {
+            return;
+        }
+
+        requester.CommitTextEditIfAny();
+        BitmapSource crop;
+        try
+        {
+            crop = requester.CropSelectionOriginalBitmap();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("autoredact crop failed", ex);
+            _notifyError("无法准备自动打码图像：" + ex.Message);
+            return;
+        }
+
+        PixelRect selection = requester.SelectionGlobal;
+        _autoRedactBusy = true;
+        AppLog.Info($"autoredact start selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) source={crop.PixelWidth}x{crop.PixelHeight}");
+        OcrRecognitionResult result;
+        try
+        {
+            result = await OcrService.RecognizeAsync(crop);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("autoredact ocr failed", ex);
+            result = OcrRecognitionResult.Failure("OCR 识别失败：" + ex.Message);
+        }
+        finally
+        {
+            _autoRedactBusy = false;
+        }
+
+        if (IsClosing || !ReferenceEquals(SelectionOwner, requester) || !requester.HasSelection)
+        {
+            AppLog.Info("autoredact ignored reason=session-closed");
+            return;
+        }
+
+        if (requester.SelectionGlobal != selection)
+        {
+            AppLog.Info($"autoredact ignored reason=selection-changed before=({selection.X},{selection.Y},{selection.Width},{selection.Height}) now=({requester.SelectionGlobal.X},{requester.SelectionGlobal.Y},{requester.SelectionGlobal.Width},{requester.SelectionGlobal.Height})");
+            requester.ActivateForInput();
+            requester.FocusView();
+            return;
+        }
+
+        if (!result.Success)
+        {
+            string error = result.ErrorMessage ?? "OCR 识别失败";
+            AppLog.Info($"autoredact failed reason=ocr-error detail=\"{error}\"");
+            _notifyError("自动打码失败：" + error);
+            requester.ActivateForInput();
+            requester.FocusView();
+            return;
+        }
+
+        if (result.NoText || result.Lines.Count == 0)
+        {
+            AppLog.Info($"autoredact none chars={result.Text.Length} lines={result.Lines.Count} reason=no-text");
+            _notifyInfo(NoSensitiveMessage);
+            requester.ActivateForInput();
+            requester.FocusView();
+            return;
+        }
+
+        var mappedLines = new List<OcrMappedLine>(result.Lines.Count);
+        foreach (OcrLineData line in result.Lines)
+        {
+            OcrMappedLine mapped = BuildMappedLine(line);
+            if (!string.IsNullOrWhiteSpace(mapped.Text))
+            {
+                mappedLines.Add(mapped);
+            }
+        }
+
+        AutoRedactPlan plan = AutoRedactPlanner.Plan(mappedLines, selection, AutoRedactPlanner.DefaultExpandPx);
+        if (plan.Count == 0)
+        {
+            AppLog.Info($"autoredact none chars={result.Text.Length} lines={mappedLines.Count} language={result.EngineLanguage}");
+            _notifyInfo(NoSensitiveMessage);
+            requester.ActivateForInput();
+            requester.FocusView();
+            return;
+        }
+
+        requester.ApplyAutoRedact(plan.Regions);
+        string summary = plan.FormatSummary();
+        string detail = string.Join(",", SensitiveKinds.DisplayOrder
+            .Select(kind => (kind, n: plan.Regions.Count(r => r.Kind == kind)))
+            .Where(x => x.n > 0)
+            .Select(x => $"{SensitiveKinds.ToDisplayName(x.kind)}x{x.n}"));
+        AppLog.Info($"autoredact done count={plan.Count} detail=[{detail}] expand={AutoRedactPlanner.DefaultExpandPx}px style={MosaicModes.ToSettingsValue(Options.MosaicStyle)} block={Options.MosaicBlockSize} language={result.EngineLanguage} message=\"{summary}\"");
+        _notifyInfo(summary);
+        requester.ActivateForInput();
+        requester.FocusView();
+    }
+
+    private static OcrMappedLine BuildMappedLine(OcrLineData line)
+    {
+        OcrRect lineRect = line.LineRect;
+        if (line.Words.Count > 0)
+        {
+            var segments = new OcrSegment[line.Words.Count];
+            for (int i = 0; i < line.Words.Count; i++)
+            {
+                OcrWordData word = line.Words[i];
+                segments[i] = new OcrSegment(word.Text, word.Rect);
+            }
+
+            IReadOnlyList<OcrMappedWord> words = OcrLineComposer.ComposeWithSpans(segments, out string text);
+            if (text.Length > 0)
+            {
+                if (!AutoRedactPlanner.IsValidRect(lineRect))
+                {
+                    double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+                    foreach (OcrWordData word in line.Words)
+                    {
+                        if (AutoRedactPlanner.IsValidRect(word.Rect))
+                        {
+                            minX = Math.Min(minX, word.Rect.X);
+                            minY = Math.Min(minY, word.Rect.Y);
+                            maxX = Math.Max(maxX, word.Rect.X + word.Rect.Width);
+                            maxY = Math.Max(maxY, word.Rect.Y + word.Rect.Height);
+                        }
+                    }
+
+                    lineRect = double.IsInfinity(minX) ? new OcrRect(0, 0, 0, 0) : new OcrRect(minX, minY, maxX - minX, maxY - minY);
+                }
+
+                return new OcrMappedLine(text, words, lineRect);
+            }
+        }
+
+        // 无词框/无几何信息：使用引擎行文本 + 行框兜底（行框无效时 Planning 会跳过该行）。
+        return new OcrMappedLine(line.Text, Array.Empty<OcrMappedWord>(), lineRect);
+    }
+
     // ------------------------------------------------------------------ 输出 / 取消
 
     /// <summary>Enter、双击选区内或“完成”按钮：合成并复制到剪贴板，然后关闭覆盖层。</summary>
     public void CommitCopy(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
         {
             return;
         }
@@ -862,7 +1037,7 @@ internal sealed class CaptureSession
     /// <summary>Ctrl+S 或“保存”按钮：弹出另存为对话框，保存 PNG 后关闭覆盖层；取消对话框则继续编辑。</summary>
     public void RequestSave(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
         {
             return;
         }

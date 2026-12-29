@@ -15,6 +15,7 @@ using XhaiScreenCapture.App.Ui;
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Export;
+using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Input;
 using XhaiScreenCapture.Core.Settings;
 using XhaiScreenCapture.Core.Ui;
@@ -99,6 +100,9 @@ internal sealed class SettingsWindow : Window
     private readonly bool _initialHotkeyRegistered;
     private readonly HotkeyGesture? _initialFullscreenGesture;
     private readonly bool _initialFullscreenRegistered;
+    private readonly HotkeyGesture? _initialFixedRegionGesture;
+    private readonly bool _initialFixedRegionRegistered;
+    private readonly Func<PixelRect?> _pickFixedRegion;
     private readonly IReadOnlyList<UiFontEntry> _installedFonts;
 
     private Grid _backdropRoot = null!;
@@ -136,6 +140,26 @@ internal sealed class SettingsWindow : Window
     private TextBlock _fullscreenStatusPillText = null!;
     private bool _fullscreenHotkeyAvailable = true;
 
+    // v0.16 固定区域截图（区域值 + 第三个全局热键）
+    private TextBlock _fixedRegionValueText = null!;
+    private Button _pickFixedRegionButton = null!;
+    private Button _clearFixedRegionButton = null!;
+    private TextBox _fixedRegionHotkeyBox = null!;
+    private StackPanel _fixedRegionKeycapPanel = null!;
+    private Grid _fixedRegionHotkeyHost = null!;
+    private Button _fixedRegionRecordButton = null!;
+    private Button _fixedRegionClearButton = null!;
+    private Border _fixedRegionWarningBorder = null!;
+    private System.Windows.Shapes.Path _fixedRegionWarningIcon = null!;
+    private TextBlock _fixedRegionWarningText = null!;
+    private Border _fixedRegionStatusPill = null!;
+    private Border _fixedRegionStatusPillDot = null!;
+    private TextBlock _fixedRegionStatusPillText = null!;
+    private bool _fixedRegionHotkeyAvailable = true;
+    private PixelRect? _fixedRegion;
+    private bool _recordingFixedRegion;
+    private string _fixedRegionHotkeyBeforeRecording = string.Empty;
+
     // v0.14 延时截图
     private readonly Dictionary<int, Button> _delayButtons = new();
     private int _delaySeconds;
@@ -167,6 +191,16 @@ internal sealed class SettingsWindow : Window
     private readonly Dictionary<MosaicSize, Button> _mosaicSizeButtons = new();
     private MosaicStyle _mosaicStyle = MosaicStyle.Pixelate;
     private MosaicSize _mosaicSize = MosaicSize.Medium;
+    private readonly Dictionary<TextSize, Button> _textSizeButtons = new();
+    private readonly Dictionary<TextBackground, Button> _textBackgroundButtons = new();
+    private TextSize _textSize = TextSize.Medium;
+    private TextBackground _textBackground = TextBackground.None;
+    private CheckBox _watermarkEnabledBox = null!;
+    private TextBox _watermarkTextBox = null!;
+    private readonly Dictionary<WatermarkPosition, Button> _watermarkPositionButtons = new();
+    private readonly Dictionary<WatermarkOpacity, Button> _watermarkOpacityButtons = new();
+    private WatermarkPosition _watermarkPosition = WatermarkPosition.BottomRight;
+    private WatermarkOpacity _watermarkOpacity = WatermarkOpacity.Medium;
     private TextBox _thresholdBox = null!;
     private Button _thresholdMinusButton = null!;
     private Button _thresholdPlusButton = null!;
@@ -200,11 +234,14 @@ internal sealed class SettingsWindow : Window
         bool autostartEnabledActual,
         bool hotkeyRegistered,
         bool fullscreenHotkeyRegistered,
+        bool fixedRegionHotkeyRegistered,
+        Func<PixelRect?>? pickFixedRegion,
         Func<AppSettings, bool, SettingsApplyResult> apply)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(apply);
         _apply = apply;
+        _pickFixedRegion = pickFixedRegion ?? (() => null);
 
         _initialHotkeyGesture = HotkeyGesture.TryParse(current.Hotkey, out HotkeyGesture parsedInitial, out _)
             ? parsedInitial
@@ -214,6 +251,17 @@ internal sealed class SettingsWindow : Window
             ? parsedFullscreenInitial
             : null;
         _initialFullscreenRegistered = fullscreenHotkeyRegistered;
+        _initialFixedRegionGesture = HotkeyGesture.TryParse(current.FixedRegionHotkey, out HotkeyGesture parsedFixedInitial, out _)
+            ? parsedFixedInitial
+            : null;
+        _initialFixedRegionRegistered = fixedRegionHotkeyRegistered;
+        _fixedRegion = current.FixedRegion is PixelRect existingRegion && FixedRegionRules.IsValid(existingRegion)
+            ? existingRegion
+            : null;
+        _textSize = Enum.IsDefined(current.TextSize) ? current.TextSize : TextSize.Medium;
+        _textBackground = Enum.IsDefined(current.TextBackground) ? current.TextBackground : TextBackground.None;
+        _watermarkPosition = Enum.IsDefined(current.WatermarkPosition) ? current.WatermarkPosition : WatermarkPosition.BottomRight;
+        _watermarkOpacity = Enum.IsDefined(current.WatermarkOpacity) ? current.WatermarkOpacity : WatermarkOpacity.Medium;
         _delaySeconds = AppSettings.IsValidCaptureDelay(current.CaptureDelaySeconds)
             ? current.CaptureDelaySeconds
             : AppSettings.DefaultCaptureDelaySeconds;
@@ -276,7 +324,7 @@ internal sealed class SettingsWindow : Window
         AppTheme.SetToolTip(_recordButton, "录制新的全局热键组合");
         _recordButton.Click += (_, _) =>
         {
-            if (_recording && !_recordingFullscreen)
+            if (_recording && !_recordingFullscreen && !_recordingFixedRegion)
             {
                 StopRecording(restoreOriginal: false);
             }
@@ -436,6 +484,155 @@ internal sealed class SettingsWindow : Window
 
         UpdateDelayButtonVisuals();
 
+        // v0.16 固定区域截图控件（当前值 + 框选/清除 + 固定区域热键录制/清空/探测）
+        _fixedRegionValueText = new TextBlock
+        {
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = AppTheme.TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        AutomationProperties.SetName(_fixedRegionValueText, "固定区域当前值");
+        _pickFixedRegionButton = AppTheme.CreateButton("框选固定区域…", AppButtonKind.Secondary, 132, 34);
+        AutomationProperties.SetName(_pickFixedRegionButton, "框选固定区域");
+        AppTheme.SetToolTip(_pickFixedRegionButton, "打开覆盖层框选固定区域（仅矩形）；Enter 确认，Esc 取消");
+        _pickFixedRegionButton.Click += (_, _) =>
+        {
+            if (_recording)
+            {
+                StopRecording(restoreOriginal: true);
+            }
+
+            ShowError(string.Empty);
+            PixelRect? picked = _pickFixedRegion();
+            if (picked is PixelRect region && FixedRegionRules.IsValid(region))
+            {
+                _fixedRegion = region;
+                UpdateFixedRegionValueText();
+                AppLog.Info($"settings fixed-region picked=({region.X},{region.Y},{region.Width},{region.Height})");
+            }
+            else
+            {
+                AppLog.Info("settings fixed-region pick canceled");
+            }
+
+            Activate();
+            Focus();
+        };
+
+        _clearFixedRegionButton = AppTheme.CreateButton("清除固定区域", AppButtonKind.Ghost, 118, 34);
+        AutomationProperties.SetName(_clearFixedRegionButton, "清除固定区域");
+        AppTheme.SetToolTip(_clearFixedRegionButton, "清除已保存的固定区域（点击“保存”后生效）");
+        _clearFixedRegionButton.Click += (_, _) =>
+        {
+            _fixedRegion = null;
+            UpdateFixedRegionValueText();
+            AppLog.Info("settings fixed-region cleared pending");
+        };
+
+        _fixedRegionKeycapPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+        };
+        _fixedRegionHotkeyHost = new Grid
+        {
+            MinWidth = 120,
+            MaxWidth = 280,
+            Height = 44,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _fixedRegionHotkeyHost.Children.Add(_fixedRegionKeycapPanel);
+        _fixedRegionHotkeyBox = new TextBox
+        {
+            Height = 42,
+            MaxLength = 64,
+            Opacity = 0,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            FontSize = 14,
+        };
+        AppTheme.StyleTextBox(_fixedRegionHotkeyBox);
+        _fixedRegionHotkeyBox.FontSize = 14;
+        _fixedRegionHotkeyBox.Padding = new Thickness(10, 0, 10, 0);
+        _fixedRegionHotkeyBox.Text = current.FixedRegionHotkey;
+        AutomationProperties.SetName(_fixedRegionHotkeyBox, "固定区域热键输入框");
+        _fixedRegionHotkeyHost.Children.Add(_fixedRegionHotkeyBox);
+        _fixedRegionHotkeyBox.GotKeyboardFocus += (_, _) => UpdateFixedRegionHotkeyInputVisibility();
+        _fixedRegionHotkeyBox.LostKeyboardFocus += (_, _) => UpdateFixedRegionHotkeyInputVisibility();
+        _fixedRegionHotkeyBox.TextChanged += OnFixedRegionHotkeyTextChanged;
+
+        _fixedRegionRecordButton = AppTheme.CreateButton("录制固定区域热键", AppButtonKind.Primary, 142, 38);
+        AutomationProperties.SetName(_fixedRegionRecordButton, "录制固定区域热键");
+        AppTheme.SetToolTip(_fixedRegionRecordButton, "录制固定区域截图的全局热键组合");
+        _fixedRegionRecordButton.Click += (_, _) =>
+        {
+            if (_recording && _recordingFixedRegion)
+            {
+                StopRecording(restoreOriginal: false);
+            }
+            else
+            {
+                if (_recording)
+                {
+                    StopRecording(restoreOriginal: true);
+                }
+
+                StartRecording(fullscreen: false, fixedRegion: true);
+            }
+        };
+
+        _fixedRegionClearButton = AppTheme.CreateButton("清空", AppButtonKind.Ghost, 64, 38);
+        AutomationProperties.SetName(_fixedRegionClearButton, "清空固定区域热键");
+        AppTheme.SetToolTip(_fixedRegionClearButton, "留空以禁用固定区域截图热键");
+        _fixedRegionClearButton.Click += (_, _) =>
+        {
+            if (_recording)
+            {
+                StopRecording(restoreOriginal: true);
+            }
+
+            _fixedRegionHotkeyBox.Text = string.Empty;
+            ValidateAllHotkeys();
+            _fixedRegionHotkeyBox.Focus();
+        };
+
+        _fixedRegionStatusPill = CreateStatusPill(out _fixedRegionStatusPillDot, out _fixedRegionStatusPillText);
+        _fixedRegionWarningIcon = AppTheme.CreateIcon("M8 2.2 L14.5 13 H1.5 Z M8 6.4 V9.6 M8 11.4 V11.5", 15, AppTheme.DangerBrush, 1.8);
+        _fixedRegionWarningIcon.VerticalAlignment = VerticalAlignment.Top;
+        _fixedRegionWarningIcon.Margin = new Thickness(0, 2, 8, 0);
+        _fixedRegionWarningIcon.Stretch = Stretch.Uniform;
+        _fixedRegionWarningText = new TextBlock
+        {
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.DangerBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 19,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var fixedRegionBannerContent = new StackPanel { Orientation = Orientation.Horizontal };
+        fixedRegionBannerContent.Children.Add(_fixedRegionWarningIcon);
+        fixedRegionBannerContent.Children.Add(_fixedRegionWarningText);
+        _fixedRegionWarningBorder = new Border
+        {
+            Background = AppTheme.DangerSoftBrush,
+            BorderBrush = AppTheme.DangerBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(11, 8, 11, 8),
+            Margin = new Thickness(0, 10, 0, 0),
+            Child = fixedRegionBannerContent,
+            Visibility = Visibility.Collapsed,
+            SnapsToDevicePixels = true,
+        };
+        UpdateFixedRegionValueText();
+
         // v0.15 马赛克样式 / 强度分段按钮
         foreach (MosaicStyle style in MosaicModes.AllStyles)
         {
@@ -463,6 +660,80 @@ internal sealed class SettingsWindow : Window
         }
 
         UpdateMosaicButtonVisuals();
+
+        // v0.16 文字标注字号 / 底色分段按钮
+        foreach (TextSize size in TextStyles.AllSizes)
+        {
+            string label = size switch
+            {
+                TextSize.Small => "小",
+                TextSize.Medium => "中",
+                _ => "大",
+            };
+            Button sizeButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 64, 34);
+            AutomationProperties.SetName(sizeButton, $"文字标注字号 {label}");
+            TextSize capturedSize = size;
+            sizeButton.Click += (_, _) => SelectTextSize(capturedSize);
+            _textSizeButtons[size] = sizeButton;
+        }
+
+        foreach (TextBackground background in TextStyles.AllBackgrounds)
+        {
+            string label = background switch
+            {
+                TextBackground.None => "无",
+                TextBackground.White => "白底",
+                _ => "黑底",
+            };
+            Button backgroundButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, background == TextBackground.None ? 64 : 74, 34);
+            AutomationProperties.SetName(backgroundButton, $"文字标注底色 {label}");
+            TextBackground capturedBackground = background;
+            backgroundButton.Click += (_, _) => SelectTextBackground(capturedBackground);
+            _textBackgroundButtons[background] = backgroundButton;
+        }
+
+        // v0.16 水印控件
+        _watermarkEnabledBox = CreateCheckBox("启用文字水印", current.WatermarkEnabled);
+        _watermarkTextBox = CreateTextBox("水印文字输入框");
+        _watermarkTextBox.Height = 34;
+        _watermarkTextBox.MaxLength = AppSettings.MaxWatermarkTextLength;
+        _watermarkTextBox.Text = current.WatermarkText;
+        _watermarkTextBox.Padding = new Thickness(10, 0, 10, 0);
+
+        foreach (WatermarkPosition position in WatermarkLayout.AllPositions)
+        {
+            string label = position switch
+            {
+                WatermarkPosition.BottomRight => "右下",
+                WatermarkPosition.BottomLeft => "左下",
+                WatermarkPosition.TopRight => "右上",
+                WatermarkPosition.TopLeft => "左上",
+                _ => "平铺",
+            };
+            Button positionButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 64, 34);
+            AutomationProperties.SetName(positionButton, $"水印位置 {label}");
+            WatermarkPosition capturedPosition = position;
+            positionButton.Click += (_, _) => SelectWatermarkPosition(capturedPosition);
+            _watermarkPositionButtons[position] = positionButton;
+        }
+
+        foreach (WatermarkOpacity opacity in WatermarkLayout.AllOpacities)
+        {
+            string label = opacity switch
+            {
+                WatermarkOpacity.Light => "浅 25%",
+                WatermarkOpacity.Medium => "中 45%",
+                _ => "深 65%",
+            };
+            Button opacityButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 78, 34);
+            AutomationProperties.SetName(opacityButton, $"水印透明度 {label}");
+            WatermarkOpacity capturedOpacity = opacity;
+            opacityButton.Click += (_, _) => SelectWatermarkOpacity(capturedOpacity);
+            _watermarkOpacityButtons[opacity] = opacityButton;
+        }
+
+        UpdateTextStyleButtonVisuals();
+        UpdateWatermarkButtonVisuals();
 
         // ---- 保存页控件 ----
         _saveDirBox = CreateTextBox("保存目录输入框");
@@ -721,6 +992,7 @@ internal sealed class SettingsWindow : Window
             SelectPage(SettingsPage.Hotkey, focusPrimary: false);
             RefreshKeycaps();
             RefreshFullscreenKeycaps();
+            RefreshFixedRegionKeycaps();
             _layoutRoot.Focus();
         };
         Deactivated += (_, _) =>
@@ -734,6 +1006,7 @@ internal sealed class SettingsWindow : Window
         UpdateFontPreview();
         UpdateFileNameTemplatePreview();
         RefreshFullscreenKeycaps();
+        RefreshFixedRegionKeycaps();
         ValidateAllHotkeys();
     }
 
@@ -969,6 +1242,42 @@ internal sealed class SettingsWindow : Window
         var fullscreenCard = AppTheme.CreateCard(fullscreenStack, padding: 12, marginBottom: 8);
         AutomationProperties.SetName(fullscreenCard, "全屏截图热键卡片");
 
+        // v0.16 固定区域截图卡片（当前固定区域 + 框选/清除 + 固定区域热键）
+        var fixedHeader = new Grid();
+        fixedHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        fixedHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var fixedTitle = CreateCardTitle("固定区域截图");
+        AutomationProperties.SetName(fixedTitle, "设置项标题 固定区域截图");
+        Grid.SetColumn(fixedTitle, 0);
+        fixedHeader.Children.Add(fixedTitle);
+        Grid.SetColumn(_fixedRegionStatusPill, 1);
+        fixedHeader.Children.Add(_fixedRegionStatusPill);
+
+        var fixedValueRow = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        _fixedRegionValueText.Margin = new Thickness(0, 0, 10, 0);
+        fixedValueRow.Children.Add(_fixedRegionValueText);
+        _pickFixedRegionButton.Margin = new Thickness(0, 0, 6, 0);
+        fixedValueRow.Children.Add(_pickFixedRegionButton);
+        fixedValueRow.Children.Add(_clearFixedRegionButton);
+
+        var fixedKeyRow = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        fixedKeyRow.Children.Add(_fixedRegionHotkeyHost);
+        _fixedRegionRecordButton.Margin = new Thickness(8, 0, 0, 0);
+        fixedKeyRow.Children.Add(_fixedRegionRecordButton);
+        _fixedRegionClearButton.Margin = new Thickness(6, 0, 0, 0);
+        fixedKeyRow.Children.Add(_fixedRegionClearButton);
+
+        var fixedStack = new StackPanel();
+        fixedStack.Children.Add(fixedHeader);
+        fixedStack.Children.Add(fixedValueRow);
+        fixedStack.Children.Add(fixedKeyRow);
+        fixedStack.Children.Add(_fixedRegionWarningBorder);
+        fixedStack.Children.Add(CreateHint(
+            "点击“框选固定区域…”打开覆盖层，拖拽或点击窗口选择（仅矩形），方向键微调，Enter 确认、Esc 取消；热键默认 Ctrl+Alt+F（可录制/修改/留空禁用）。按下热键直接捕获该区域并复制（含延时/指针/隐藏贴图/水印/历史/自动保存），不打开覆盖层。",
+            marginTop: 8));
+        var fixedCard = AppTheme.CreateCard(fixedStack, padding: 12, marginBottom: 8);
+        AutomationProperties.SetName(fixedCard, "固定区域截图卡片");
+
         // v0.14 延时截图卡片（无延时 / 3 秒 / 5 秒 / 10 秒；与标题同行以便首屏直接可见）
         var delayHeader = new Grid();
         delayHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1007,6 +1316,7 @@ internal sealed class SettingsWindow : Window
         left.Children.Add(CreateQuickRefRow(new[] { "Ctrl", "Z" }, "撤销标注（Ctrl+Y 重做）"));
         left.Children.Add(CreateQuickRefRow(new[] { "L" }, "长截图（滚动拼接）"));
         left.Children.Add(CreateQuickRefRow(new[] { "O" }, "提取文字（OCR）"));
+        left.Children.Add(CreateQuickRefRow(new[] { "M" }, "自动打码敏感信息"));
         left.Children.Add(CreateQuickRefRow(new[] { "G" }, "多边形截图"));
         right.Children.Add(CreateQuickRefRow(new[] { "Ctrl", "S" }, "保存 PNG"));
         right.Children.Add(CreateQuickRefRow(new[] { "C" }, "复制光标像素色值"));
@@ -1024,6 +1334,7 @@ internal sealed class SettingsWindow : Window
         var page = new StackPanel();
         page.Children.Add(card1);
         page.Children.Add(fullscreenCard);
+        page.Children.Add(fixedCard);
         page.Children.Add(delayCard);
         page.Children.Add(card2);
         return page;
@@ -1260,8 +1571,106 @@ internal sealed class SettingsWindow : Window
         AddSegmentedRow(stack, "M2 5 H14 M2 9 H14 M2 13 H14 M5 2 V16 M11 2 V16",
             "马赛克强度 / 块大小", "设置项标题 马赛克强度",
             "小 = 6 / 中 = 10（默认）/ 大 = 16 物理像素；像素化按块取平均，高斯模糊使用对应半径与高斯核。仅影响之后新画的马赛克标注。", mosaicSizeRow);
+        AddSeparator(stack);
+
+        // v0.16 文字标注字号 / 底色
+        var textSizeRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button sizeButton in _textSizeButtons.Values)
+        {
+            sizeButton.Margin = new Thickness(6, 0, 0, 0);
+            textSizeRow.Children.Add(sizeButton);
+        }
+
+        AddSegmentedRow(stack, "M4 6 H12 M4 10 H10 M4 14 H8",
+            "文字标注字号", "设置项标题 文字标注字号",
+            "小 18 / 中 24（默认）/ 大 32 DIP；新建文字使用当前设置，已有标注保持创建时字号（移动/编辑/撤销保持）。", textSizeRow);
+        AddSeparator(stack);
+
+        var textBackgroundRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button backgroundButton in _textBackgroundButtons.Values)
+        {
+            backgroundButton.Margin = new Thickness(6, 0, 0, 0);
+            textBackgroundRow.Children.Add(backgroundButton);
+        }
+
+        AddSegmentedRow(stack, "M3 4 H13 V12 H3 Z M3 4 L13 12",
+            "文字标注底色", "设置项标题 文字标注底色",
+            "无（默认，文字色 + 阴影）/ 白底（半透明浅色圆角底 + 深色文字）/ 黑底（半透明深色圆角底 + 白色文字）；带内边距与圆角，导出一致。", textBackgroundRow);
+        AddSeparator(stack);
+
+        // v0.16 文字水印区块
+        AddSwitchRow(stack, "M2.5 4.5 H13.5 V11.5 H2.5 Z M5 4.5 V11.5 M8 4.5 V11.5 M11 4.5 V11.5",
+            "启用文字水印", "默认关闭",
+            "开启且水印文字非空时，所有输出图像（截图复制/保存、长截图、贴图、全屏、固定区域、历史、自动保存）在导出阶段叠加水印；覆盖层预览不显示，水印不进撤销栈、不可编辑。", _watermarkEnabledBox);
+        AddSeparator(stack);
+        AddWatermarkTextRow(stack);
+        AddSeparator(stack);
+
+        var watermarkPositionRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button positionButton in _watermarkPositionButtons.Values)
+        {
+            positionButton.Margin = new Thickness(6, 0, 0, 0);
+            watermarkPositionRow.Children.Add(positionButton);
+        }
+
+        AddSegmentedRow(stack, "M2.5 2.5 H13.5 V13.5 H2.5 Z M8 5 V11 M5 8 H11",
+            "水印位置", "设置项标题 水印位置",
+            "右下（默认）/ 左下 / 右上 / 左上 / 平铺（-30° 斜向重复网格）；边距约 16–24 px，字号按输出短边自适应 14–72 px。", watermarkPositionRow);
+        AddSeparator(stack);
+
+        var watermarkOpacityRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button opacityButton in _watermarkOpacityButtons.Values)
+        {
+            opacityButton.Margin = new Thickness(6, 0, 0, 0);
+            watermarkOpacityRow.Children.Add(opacityButton);
+        }
+
+        AddSegmentedRow(stack, "M8 6.5 A1.5 1.5 0 1 1 7.99 6.5 Z M2 8 H6.2 M9.8 8 H14",
+            "水印透明度", "设置项标题 水印透明度",
+            "浅 25% / 中 45%（默认）/ 深 65%；水印使用深色墨 #111827 乘以档位透明度。", watermarkOpacityRow);
 
         return AppTheme.CreateCard(stack, padding: 16, marginBottom: 0);
+    }
+
+    private void AddWatermarkTextRow(StackPanel parent)
+    {
+        var row = new Grid { Margin = new Thickness(0, 10, 0, 10) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var icon = AppTheme.CreateIconTile("M2 4 H14 M2 8 H14 M2 12 H10 M4 2 V14", 34, 17);
+        Grid.SetColumn(icon, 0);
+        row.Children.Add(icon);
+
+        var textStack = new StackPanel { Margin = new Thickness(12, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        var titleBlock = new TextBlock
+        {
+            Text = "水印文字",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 13,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.TextBrush,
+        };
+        AutomationProperties.SetName(titleBlock, "设置项标题 水印文字");
+        textStack.Children.Add(titleBlock);
+        textStack.Children.Add(new TextBlock
+        {
+            Text = $"默认「{WatermarkLayout.DefaultText}」，最多 {AppSettings.MaxWatermarkTextLength} 个字符；留空时不叠加水印。",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
+            Foreground = AppTheme.MutedBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 18,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        Grid.SetColumn(textStack, 1);
+        row.Children.Add(textStack);
+
+        _watermarkTextBox.Width = 204;
+        _watermarkTextBox.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_watermarkTextBox, 2);
+        row.Children.Add(_watermarkTextBox);
+        parent.Children.Add(row);
     }
 
     private void AddSwitchRow(StackPanel parent, string iconPath, string title, string? badge, string desc, CheckBox box)
@@ -1540,7 +1949,7 @@ internal sealed class SettingsWindow : Window
 
         var foot = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         foot.Children.Add(new Border { Height = 1, Background = AppTheme.BorderBrush, Margin = new Thickness(0, 0, 0, 11) });
-        foot.Children.Add(CreateHint("默认热键 Alt+A；截图时按 C 复制光标像素色值（#RRGGBB）；长截图 L、贴图 P、提取文字 O、多边形截图 G。", marginTop: 0, marginBottom: 4, small: true));
+        foot.Children.Add(CreateHint("默认热键 Alt+A；截图时按 C 复制光标像素色值（#RRGGBB）；长截图 L、贴图 P、提取文字 O、自动打码 M、多边形截图 G；固定区域热键 Ctrl+Alt+F。", marginTop: 0, marginBottom: 4, small: true));
         foot.Children.Add(CreateHint("项目代号 xhai-screen-capture。", marginTop: 0, marginBottom: 0, small: true));
         stack.Children.Add(foot);
 
@@ -1930,6 +2339,15 @@ internal sealed class SettingsWindow : Window
         }
     }
 
+    private void OnFixedRegionHotkeyTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        RefreshFixedRegionKeycaps();
+        if (!_recording)
+        {
+            ValidateAllHotkeys();
+        }
+    }
+
     private void UpdateHotkeyInputVisibility()
     {
         _hotkeyBox.Opacity = (_hotkeyBox.IsKeyboardFocused && !_recording) ? 1 : 0;
@@ -1946,7 +2364,7 @@ internal sealed class SettingsWindow : Window
         string raw = _hotkeyBox.Text.Trim();
         if (raw.Length == 0)
         {
-            _keycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && !_recordingFullscreen ? "按下组合键…" : "未设置", 13, 44, 96, 12));
+            _keycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && !_recordingFullscreen && !_recordingFixedRegion ? "按下组合键…" : "未设置", 13, 44, 96, 12));
             return;
         }
 
@@ -2035,11 +2453,171 @@ internal sealed class SettingsWindow : Window
         }
     }
 
+    private void RefreshFixedRegionKeycaps()
+    {
+        if (_fixedRegionKeycapPanel is null)
+        {
+            return;
+        }
+
+        _fixedRegionKeycapPanel.Children.Clear();
+        string raw = _fixedRegionHotkeyBox.Text.Trim();
+        if (raw.Length == 0)
+        {
+            _fixedRegionKeycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && _recordingFixedRegion ? "按下组合键…" : "未设置（已禁用）", 13, 44, 118, 12));
+            return;
+        }
+
+        IReadOnlyList<string> tokens;
+        if (HotkeyGesture.TryParse(raw, out HotkeyGesture parsed, out _))
+        {
+            tokens = parsed.ToDisplayString().Split('+', StringSplitOptions.RemoveEmptyEntries);
+        }
+        else
+        {
+            tokens = new[] { raw };
+        }
+
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            if (i > 0)
+            {
+                _fixedRegionKeycapPanel.Children.Add(new TextBlock
+                {
+                    Text = "+",
+                    FontFamily = AppTheme.FontFamily,
+                    FontSize = 15,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = AppTheme.MutedBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(7, 0, 7, 0),
+                });
+            }
+
+            string token = tokens[i];
+            double fontSize = token.Length > 5 ? 12 : token.Length > 2 ? 15 : 17;
+            double padding = token.Length > 3 ? 10 : 16;
+            Border keycap = AppTheme.CreateKeycap(token, fontSize, 44, 52, padding);
+            keycap.MaxWidth = 170;
+            _fixedRegionKeycapPanel.Children.Add(keycap);
+        }
+    }
+
+    private void UpdateFixedRegionValueText()
+    {
+        if (_fixedRegionValueText is null)
+        {
+            return;
+        }
+
+        if (_fixedRegion is PixelRect region)
+        {
+            _fixedRegionValueText.Text = $"当前固定区域：{FixedRegionRules.Format(region)}";
+            AutomationProperties.SetName(_fixedRegionValueText, $"当前固定区域 {FixedRegionRules.Format(region)}");
+        }
+        else
+        {
+            _fixedRegionValueText.Text = "当前固定区域：未设置";
+            AutomationProperties.SetName(_fixedRegionValueText, "当前固定区域 未设置");
+        }
+
+        if (_clearFixedRegionButton is not null)
+        {
+            _clearFixedRegionButton.IsEnabled = _fixedRegion is not null;
+        }
+    }
+
+    private void SelectTextSize(TextSize size)
+    {
+        if (!Enum.IsDefined(size))
+        {
+            return;
+        }
+
+        _textSize = size;
+        UpdateTextStyleButtonVisuals();
+        AppLog.Info($"settings text-size selected={TextStyles.ToSettingsValue(size)}");
+    }
+
+    private void SelectTextBackground(TextBackground background)
+    {
+        if (!Enum.IsDefined(background))
+        {
+            return;
+        }
+
+        _textBackground = background;
+        UpdateTextStyleButtonVisuals();
+        AppLog.Info($"settings text-background selected={TextStyles.ToSettingsValue(background)}");
+    }
+
+    private void UpdateTextStyleButtonVisuals()
+    {
+        foreach ((TextSize size, Button button) in _textSizeButtons)
+        {
+            StyleSegmentButton(button, size == _textSize);
+        }
+
+        foreach ((TextBackground background, Button button) in _textBackgroundButtons)
+        {
+            StyleSegmentButton(button, background == _textBackground);
+        }
+    }
+
+    private void SelectWatermarkPosition(WatermarkPosition position)
+    {
+        if (!Enum.IsDefined(position))
+        {
+            return;
+        }
+
+        _watermarkPosition = position;
+        UpdateWatermarkButtonVisuals();
+        AppLog.Info($"settings watermark-position selected={WatermarkLayout.ToSettingsValue(position)}");
+    }
+
+    private void SelectWatermarkOpacity(WatermarkOpacity opacity)
+    {
+        if (!Enum.IsDefined(opacity))
+        {
+            return;
+        }
+
+        _watermarkOpacity = opacity;
+        UpdateWatermarkButtonVisuals();
+        AppLog.Info($"settings watermark-opacity selected={WatermarkLayout.ToSettingsValue(opacity)}");
+    }
+
+    private void UpdateWatermarkButtonVisuals()
+    {
+        foreach ((WatermarkPosition position, Button button) in _watermarkPositionButtons)
+        {
+            StyleSegmentButton(button, position == _watermarkPosition);
+        }
+
+        foreach ((WatermarkOpacity opacity, Button button) in _watermarkOpacityButtons)
+        {
+            StyleSegmentButton(button, opacity == _watermarkOpacity);
+        }
+    }
+
+    private static void StyleSegmentButton(Button button, bool active)
+    {
+        button.Background = active ? AppTheme.AccentGradientBrush : AppTheme.SurfaceBrush;
+        button.Foreground = active ? Brushes.White : AppTheme.TextSecondaryBrush;
+        button.BorderBrush = active ? Brushes.Transparent : AppTheme.BorderStrongBrush;
+        button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
+        AutomationProperties.SetHelpText(button, active ? "已选中" : string.Empty);
+    }
+
     private void SetHotkeyPill(string text, Brush foreground, Brush background) =>
         StyleStatusPill(_hotkeyStatusPill, _hotkeyStatusPillDot, _hotkeyStatusPillText, text, foreground, background);
 
     private void SetFullscreenHotkeyPill(string text, Brush foreground, Brush background) =>
         StyleStatusPill(_fullscreenStatusPill, _fullscreenStatusPillDot, _fullscreenStatusPillText, text, foreground, background);
+
+    private void SetFixedRegionHotkeyPill(string text, Brush foreground, Brush background) =>
+        StyleStatusPill(_fixedRegionStatusPill, _fixedRegionStatusPillDot, _fixedRegionStatusPillText, text, foreground, background);
 
     private void ValidateAllHotkeys()
     {
@@ -2050,7 +2628,8 @@ internal sealed class SettingsWindow : Window
 
         ValidateHotkey();
         ValidateFullscreenHotkey();
-        _saveButton.IsEnabled = _hotkeyAvailable && _fullscreenHotkeyAvailable;
+        ValidateFixedRegionHotkey();
+        _saveButton.IsEnabled = _hotkeyAvailable && _fullscreenHotkeyAvailable && _fixedRegionHotkeyAvailable;
     }
 
     private void ValidateFullscreenHotkey()
@@ -2082,6 +2661,14 @@ internal sealed class SettingsWindow : Window
             _fullscreenHotkeyAvailable = false;
             ShowFullscreenBanner($"全屏截图热键不能与截图热键相同（{primaryGesture.ToDisplayString()}），请更换。", danger: true);
             SetFullscreenHotkeyPill("与截图热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
+        if (HotkeyGesture.TryParse(_fixedRegionHotkeyBox.Text.Trim(), out HotkeyGesture fixedGesture, out _) && gesture == fixedGesture)
+        {
+            _fullscreenHotkeyAvailable = false;
+            ShowFullscreenBanner($"全屏截图热键不能与固定区域截图热键相同（{fixedGesture.ToDisplayString()}），请更换。", danger: true);
+            SetFullscreenHotkeyPill("与固定区域热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
 
@@ -2121,6 +2708,101 @@ internal sealed class SettingsWindow : Window
             : $"全屏热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用";
         ShowFullscreenBanner(message, danger: true);
         SetFullscreenHotkeyPill("被占用 · 无法注册", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+    }
+
+    private void ValidateFixedRegionHotkey()
+    {
+        if (_recording)
+        {
+            return;
+        }
+
+        string text = _fixedRegionHotkeyBox.Text.Trim();
+        if (text.Length == 0)
+        {
+            _fixedRegionHotkeyAvailable = true;
+            HideFixedRegionBanner();
+            SetFixedRegionHotkeyPill("已禁用 · 不注册", AppTheme.MutedBrush, AppTheme.ChipBackgroundBrush);
+            return;
+        }
+
+        if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
+        {
+            _fixedRegionHotkeyAvailable = false;
+            ShowFixedRegionBanner($"固定区域热键无效：{parseError}", danger: true);
+            SetFixedRegionHotkeyPill("热键无效 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
+        if (HotkeyGesture.TryParse(_hotkeyBox.Text.Trim(), out HotkeyGesture primaryGesture, out _) && gesture == primaryGesture)
+        {
+            _fixedRegionHotkeyAvailable = false;
+            ShowFixedRegionBanner($"固定区域截图热键不能与截图热键相同（{primaryGesture.ToDisplayString()}），请更换。", danger: true);
+            SetFixedRegionHotkeyPill("与截图热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
+        if (HotkeyGesture.TryParse(_fullscreenHotkeyBox.Text.Trim(), out HotkeyGesture fullscreenGesture, out _) && gesture == fullscreenGesture)
+        {
+            _fixedRegionHotkeyAvailable = false;
+            ShowFixedRegionBanner($"固定区域截图热键不能与全屏截图热键相同（{fullscreenGesture.ToDisplayString()}），请更换。", danger: true);
+            SetFixedRegionHotkeyPill("与全屏热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
+        string display = gesture.ToDisplayString();
+        bool sameAsInitial = _initialFixedRegionGesture is HotkeyGesture initial && gesture == initial;
+        if (_initialFixedRegionRegistered && sameAsInitial)
+        {
+            _fixedRegionHotkeyAvailable = true;
+            HideFixedRegionBanner();
+            SetFixedRegionHotkeyPill("已注册 · 可正常使用", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            return;
+        }
+
+        HotkeyProbeResult probe = HotkeyProbe.Probe(gesture);
+        AppLog.Info($"fixed-region-hotkey probe gesture={display} available={probe.Available} err={probe.Error} sameAsInitial={sameAsInitial} initialRegistered={_initialFixedRegionRegistered}");
+
+        if (probe.Available)
+        {
+            _fixedRegionHotkeyAvailable = true;
+            if (sameAsInitial && !_initialFixedRegionRegistered)
+            {
+                ShowFixedRegionBanner($"当前固定区域热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。", danger: false);
+                SetFixedRegionHotkeyPill("当前可用 · 待保存", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+            }
+            else
+            {
+                HideFixedRegionBanner();
+                SetFixedRegionHotkeyPill("可用 · 点击保存生效", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            }
+
+            return;
+        }
+
+        _fixedRegionHotkeyAvailable = false;
+        string message = sameAsInitial && !_initialFixedRegionRegistered
+            ? $"当前固定区域热键 {display} 被占用，无法注册，请更换或留空禁用"
+            : $"固定区域热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用";
+        ShowFixedRegionBanner(message, danger: true);
+        SetFixedRegionHotkeyPill("被占用 · 无法注册", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+    }
+
+    private void ShowFixedRegionBanner(string message, bool danger)
+    {
+        _fixedRegionWarningBorder.Visibility = Visibility.Visible;
+        _fixedRegionWarningBorder.Background = danger ? AppTheme.DangerSoftBrush : AppTheme.WarningSoftBrush;
+        _fixedRegionWarningBorder.BorderBrush = danger ? AppTheme.DangerBorderBrush : AppTheme.WarningBorderBrush;
+        Brush tone = danger ? AppTheme.DangerBrush : AppTheme.WarningBrush;
+        _fixedRegionWarningIcon.Stroke = tone;
+        _fixedRegionWarningText.Foreground = tone;
+        _fixedRegionWarningText.Text = message;
+        AutomationProperties.SetName(_fixedRegionWarningText, message);
+    }
+
+    private void HideFixedRegionBanner()
+    {
+        _fixedRegionWarningBorder.Visibility = Visibility.Collapsed;
     }
 
     private void ShowFullscreenBanner(string message, bool danger)
@@ -2225,6 +2907,24 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        if (HotkeyGesture.TryParse(_fullscreenHotkeyBox.Text.Trim(), out HotkeyGesture fsGesture, out _) && gesture == fsGesture)
+        {
+            _hotkeyAvailable = false;
+            ShowHotkeyBanner($"截图热键不能与全屏截图热键相同（{fsGesture.ToDisplayString()}），请更换。", danger: true);
+            SetHotkeyPill("与全屏热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            _saveButton.IsEnabled = false;
+            return;
+        }
+
+        if (HotkeyGesture.TryParse(_fixedRegionHotkeyBox.Text.Trim(), out HotkeyGesture fixedGesture, out _) && gesture == fixedGesture)
+        {
+            _hotkeyAvailable = false;
+            ShowHotkeyBanner($"截图热键不能与固定区域截图热键相同（{fixedGesture.ToDisplayString()}），请更换。", danger: true);
+            SetHotkeyPill("与固定区域热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            _saveButton.IsEnabled = false;
+            return;
+        }
+
         string display = gesture.ToDisplayString();
         if (_initialHotkeyRegistered && gesture == _initialHotkeyGesture)
         {
@@ -2289,11 +2989,18 @@ internal sealed class SettingsWindow : Window
         _errorText.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void StartRecording(bool fullscreen)
+    private void StartRecording(bool fullscreen, bool fixedRegion = false)
     {
         _recording = true;
         _recordingFullscreen = fullscreen;
-        if (fullscreen)
+        _recordingFixedRegion = fixedRegion;
+        if (fixedRegion)
+        {
+            _fixedRegionHotkeyBeforeRecording = _fixedRegionHotkeyBox.Text;
+            _fixedRegionRecordButton.Content = "停止录制";
+            SetFixedRegionHotkeyPill("正在录制 · 按 Esc 取消", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+        }
+        else if (fullscreen)
         {
             _fullscreenHotkeyBeforeRecording = _fullscreenHotkeyBox.Text;
             _fullscreenRecordButton.Content = "停止录制";
@@ -2309,9 +3016,11 @@ internal sealed class SettingsWindow : Window
         ShowError(string.Empty);
         RefreshKeycaps();
         RefreshFullscreenKeycaps();
+        RefreshFixedRegionKeycaps();
         UpdateHotkeyInputVisibility();
         UpdateFullscreenHotkeyInputVisibility();
-        (fullscreen ? _fullscreenHotkeyBox : _hotkeyBox).Focus();
+        UpdateFixedRegionHotkeyInputVisibility();
+        (fixedRegion ? _fixedRegionHotkeyBox : fullscreen ? _fullscreenHotkeyBox : _hotkeyBox).Focus();
     }
 
     private void StopRecording(bool restoreOriginal)
@@ -2321,10 +3030,20 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        bool wasFixedRegion = _recordingFixedRegion;
         bool wasFullscreen = _recordingFullscreen;
         _recording = false;
         _recordingFullscreen = false;
-        if (wasFullscreen)
+        _recordingFixedRegion = false;
+        if (wasFixedRegion)
+        {
+            _fixedRegionRecordButton.Content = "录制固定区域热键";
+            if (restoreOriginal)
+            {
+                _fixedRegionHotkeyBox.Text = _fixedRegionHotkeyBeforeRecording;
+            }
+        }
+        else if (wasFullscreen)
         {
             _fullscreenRecordButton.Content = "录制全屏热键";
             if (restoreOriginal)
@@ -2343,14 +3062,21 @@ internal sealed class SettingsWindow : Window
 
         RefreshKeycaps();
         RefreshFullscreenKeycaps();
+        RefreshFixedRegionKeycaps();
         UpdateHotkeyInputVisibility();
         UpdateFullscreenHotkeyInputVisibility();
+        UpdateFixedRegionHotkeyInputVisibility();
         ValidateAllHotkeys();
     }
 
     private void UpdateFullscreenHotkeyInputVisibility()
     {
         _fullscreenHotkeyBox.Opacity = (_fullscreenHotkeyBox.IsKeyboardFocused && !_recording) ? 1 : 0;
+    }
+
+    private void UpdateFixedRegionHotkeyInputVisibility()
+    {
+        _fixedRegionHotkeyBox.Opacity = (_fixedRegionHotkeyBox.IsKeyboardFocused && !_recording) ? 1 : 0;
     }
 
     private static bool IsModifierKey(Key key) => key is
@@ -2377,6 +3103,7 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        bool fixedRegion = _recordingFixedRegion;
         bool fullscreen = _recordingFullscreen;
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.Escape)
@@ -2405,7 +3132,14 @@ internal sealed class SettingsWindow : Window
         {
             _recording = false;
             _recordingFullscreen = false;
-            if (fullscreen)
+            _recordingFixedRegion = false;
+            if (fixedRegion)
+            {
+                _fixedRegionRecordButton.Content = "录制固定区域热键";
+                _fixedRegionHotkeyBox.Text = gesture.ToDisplayString();
+                AppLog.Info($"fixed-region-hotkey recorded gesture={gesture.ToDisplayString()}");
+            }
+            else if (fullscreen)
             {
                 _fullscreenRecordButton.Content = "录制全屏热键";
                 _fullscreenHotkeyBox.Text = gesture.ToDisplayString();
@@ -2420,8 +3154,10 @@ internal sealed class SettingsWindow : Window
 
             UpdateHotkeyInputVisibility();
             UpdateFullscreenHotkeyInputVisibility();
+            UpdateFixedRegionHotkeyInputVisibility();
             RefreshKeycaps();
             RefreshFullscreenKeycaps();
+            RefreshFixedRegionKeycaps();
             ValidateAllHotkeys();
         }
     }
@@ -2915,6 +3651,65 @@ internal sealed class SettingsWindow : Window
             fullscreenGesture = parsedFullscreen;
         }
 
+        // v0.16 固定区域热键：可为空（禁用）；非空时需格式有效、与其它热键不冲突且可用。
+        string fixedRegionText = _fixedRegionHotkeyBox.Text.Trim();
+        HotkeyGesture? fixedRegionGesture = null;
+        if (fixedRegionText.Length > 0)
+        {
+            if (!HotkeyGesture.TryParse(fixedRegionText, out HotkeyGesture parsedFixedRegion, out string fixedRegionError))
+            {
+                string message = $"固定区域截图热键无效：{fixedRegionError} 未保存任何更改，原热键保持不变。";
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowFixedRegionBanner($"固定区域热键无效：{fixedRegionError}", danger: true);
+                ShowError(message);
+                _saveButton.IsEnabled = false;
+                _fixedRegionHotkeyBox.Focus();
+                return;
+            }
+
+            if (parsedFixedRegion == gesture)
+            {
+                string message = $"固定区域截图热键不能与截图热键相同（{gesture.ToDisplayString()}），未保存任何更改；请更换固定区域热键或留空禁用。";
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowFixedRegionBanner($"固定区域截图热键不能与截图热键相同（{gesture.ToDisplayString()}），请更换或留空禁用。", danger: true);
+                ShowError(message);
+                _saveButton.IsEnabled = false;
+                _fixedRegionHotkeyBox.Focus();
+                return;
+            }
+
+            if (fullscreenGesture is HotkeyGesture fsGestureForCheck && parsedFixedRegion == fsGestureForCheck)
+            {
+                string message = $"固定区域截图热键不能与全屏截图热键相同（{fsGestureForCheck.ToDisplayString()}），未保存任何更改；请更换固定区域热键或留空禁用。";
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowFixedRegionBanner($"固定区域截图热键不能与全屏截图热键相同（{fsGestureForCheck.ToDisplayString()}），请更换或留空禁用。", danger: true);
+                ShowError(message);
+                _saveButton.IsEnabled = false;
+                _fixedRegionHotkeyBox.Focus();
+                return;
+            }
+
+            if (!_fixedRegionHotkeyAvailable)
+            {
+                string message = $"固定区域截图热键 {parsedFixedRegion.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换固定区域热键或留空禁用。原热键保持不变，未保存任何更改。";
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowError(message);
+                _fixedRegionHotkeyBox.Focus();
+                return;
+            }
+
+            fixedRegionGesture = parsedFixedRegion;
+        }
+
+        if (!SettingsCodec.TryNormalizeWatermarkText(_watermarkTextBox.Text, out string watermarkText))
+        {
+            string message = $"水印文字无效（最多 {AppSettings.MaxWatermarkTextLength} 个字符且不能包含控制字符），未保存任何更改。";
+            SelectPage(SettingsPage.Switches, focusPrimary: false);
+            ShowError(message);
+            _watermarkTextBox.Focus();
+            return;
+        }
+
         if (!int.TryParse(_thresholdBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int threshold) ||
             threshold < AppSettings.MinSnapThresholdPx || threshold > AppSettings.MaxSnapThresholdPx)
         {
@@ -2968,6 +3763,14 @@ internal sealed class SettingsWindow : Window
             AutoSaveOnCopy = _autoSaveOnCopyBox.IsChecked == true,
             MosaicStyle = _mosaicStyle,
             MosaicSize = _mosaicSize,
+            TextSize = _textSize,
+            TextBackground = _textBackground,
+            WatermarkEnabled = _watermarkEnabledBox.IsChecked == true,
+            WatermarkText = watermarkText,
+            WatermarkPosition = _watermarkPosition,
+            WatermarkOpacity = _watermarkOpacity,
+            FixedRegionHotkey = fixedRegionGesture?.ToDisplayString() ?? string.Empty,
+            FixedRegion = _fixedRegion,
         };
 
         SettingsApplyResult result;
