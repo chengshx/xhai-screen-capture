@@ -1,3 +1,4 @@
+using XhaiScreenCapture.Core.Actions;
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Export;
@@ -140,6 +141,33 @@ public sealed record AppSettings
 
     /// <summary>v0.18：截图并 OCR 全局热键（默认 Ctrl+Alt+O；空字符串表示禁用）。</summary>
     public string CaptureOcrHotkey { get; init; } = DefaultCaptureOcrHotkey;
+
+    /// <summary>v0.19：是否启用自定义命令（默认关）。</summary>
+    public bool CustomCommandEnabled { get; init; }
+
+    /// <summary>v0.19：自定义命令模板（支持 {file}/{type}/{w}/{h}；最长 2000 字符；默认空）。</summary>
+    public string CustomCommand { get; init; } = string.Empty;
+
+    /// <summary>v0.19：自定义命令触发时机（保存后默认 / 复制后 / 保存与复制后）。</summary>
+    public CustomCommandTrigger CustomCommandTrigger { get; init; } = CustomCommandTrigger.AfterSave;
+
+    /// <summary>v0.19：是否启用图床上传（默认关）。</summary>
+    public bool ImageHostEnabled { get; init; }
+
+    /// <summary>v0.19：图床上传地址（仅 http/https；默认空）。</summary>
+    public string ImageHostUrl { get; init; } = string.Empty;
+
+    /// <summary>v0.19：图床请求头（多行 Name: Value；默认空）。</summary>
+    public string ImageHostHeaders { get; init; } = string.Empty;
+
+    /// <summary>v0.19：图床 multipart 文件字段名（默认 file）。</summary>
+    public string ImageHostField { get; init; } = ImageHostRules.DefaultFieldName;
+
+    /// <summary>v0.19：图床响应链接字段 dot 路径（如 data.url；空表示取整个响应文本）。</summary>
+    public string ImageHostLinkPath { get; init; } = string.Empty;
+
+    /// <summary>v0.19：图床自动上传时机（不自动默认 / 保存后 / 复制后 / 保存与复制后）。</summary>
+    public ImageHostTrigger ImageHostTrigger { get; init; } = ImageHostTrigger.Never;
 
     public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
 

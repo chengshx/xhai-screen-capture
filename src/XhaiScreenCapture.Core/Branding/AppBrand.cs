@@ -13,7 +13,7 @@ public static class AppBrand
     /// <summary>仓库/安装目录/进程/注册表值沿用的项目代号。</summary>
     public const string ProjectName = "xhai-screen-capture";
 
-    public const string Version = "0.18.0";
+    public const string Version = "0.19.0";
 
     /// <summary>作者署名（v0.9：侧栏底部版本胶囊与关于页 hero 展示）。</summary>
     public const string Author = "chengshx";

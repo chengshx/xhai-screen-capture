@@ -22,7 +22,7 @@ namespace XhaiScreenCapture.App.History;
 
 /// <summary>
 /// v0.15 截图历史面板（风格 A · 精致浅色，独立窗口 860×560，可滚动）：
-/// 缩略图网格显示时间/尺寸/类型；选中后可复制图像、贴图、打开所在文件夹、另存为、删除；另有清空历史与关闭。
+/// 缩略图网格显示时间/尺寸/类型；选中后可复制图像、贴图、打开所在文件夹、另存为、上传到图床、删除；另有清空历史与关闭。
 /// 数据来自 ScreenshotHistoryStore，操作后即时刷新列表与空状态「暂无截图历史」。
 /// </summary>
 internal sealed class HistoryWindow : Window
@@ -31,6 +31,7 @@ internal sealed class HistoryWindow : Window
     private readonly Action<BitmapSource> _onPin;
     private readonly Func<string?> _saveDirectoryProvider;
     private readonly Func<string?> _fileNameTemplateProvider;
+    private readonly Action<HistoryEntry> _onUploadRequested;
 
     private readonly ListBox _list;
     private readonly StackPanel _emptyPanel;
@@ -40,6 +41,7 @@ internal sealed class HistoryWindow : Window
     private readonly Button _pinButton;
     private readonly Button _openFolderButton;
     private readonly Button _saveAsButton;
+    private readonly Button _uploadButton;
     private readonly Button _deleteButton;
     private readonly Button _clearButton;
     private readonly Button _closeButton;
@@ -52,7 +54,8 @@ internal sealed class HistoryWindow : Window
         ScreenshotHistoryStore store,
         Action<BitmapSource> onPin,
         Func<string?> saveDirectoryProvider,
-        Func<string?> fileNameTemplateProvider)
+        Func<string?> fileNameTemplateProvider,
+        Action<HistoryEntry>? onUploadRequested = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(onPin);
@@ -62,6 +65,7 @@ internal sealed class HistoryWindow : Window
         _onPin = onPin;
         _saveDirectoryProvider = saveDirectoryProvider;
         _fileNameTemplateProvider = fileNameTemplateProvider;
+        _onUploadRequested = onUploadRequested ?? (_ => { });
 
         Title = $"截图历史 - {AppBrand.Name}";
         Width = 860;
@@ -123,7 +127,7 @@ internal sealed class HistoryWindow : Window
         });
         titleStack.Children.Add(new TextBlock
         {
-            Text = "记录最近 50 条成功输出的 PNG；选中条目后可复制、贴图、打开位置、另存为或删除。",
+            Text = "记录最近 50 条成功输出的 PNG；选中条目后可复制、贴图、打开位置、另存为、上传到图床或删除。",
             FontFamily = AppTheme.FontFamily,
             FontSize = 12,
             Foreground = AppTheme.MutedBrush,
@@ -267,6 +271,10 @@ internal sealed class HistoryWindow : Window
         _saveAsButton = CreateActionButton("另存为…", AppButtonKind.Secondary, "另存为");
         _saveAsButton.Click += (_, _) => SaveSelectedAs();
         leftActions.Children.Add(_saveAsButton);
+
+        _uploadButton = CreateActionButton("上传到图床", AppButtonKind.Secondary, "上传到图床");
+        _uploadButton.Click += (_, _) => UploadSelected();
+        leftActions.Children.Add(_uploadButton);
 
         _deleteButton = CreateActionButton("删除", AppButtonKind.Danger, "删除");
         _deleteButton.Click += (_, _) => DeleteSelected();
@@ -584,6 +592,7 @@ internal sealed class HistoryWindow : Window
         _pinButton.IsEnabled = hasSelection;
         _openFolderButton.IsEnabled = hasSelection;
         _saveAsButton.IsEnabled = hasSelection;
+        _uploadButton.IsEnabled = hasSelection;
         _deleteButton.IsEnabled = hasSelection;
         _clearButton.IsEnabled = _entries.Count > 0;
     }
@@ -774,6 +783,34 @@ internal sealed class HistoryWindow : Window
         {
             AppLog.Error("history save-as failed", ex);
             SetStatus("另存为失败：" + ex.Message, error: true);
+        }
+    }
+
+    private void UploadSelected()
+    {
+        HistoryEntry? entry = SelectedEntry;
+        if (entry is null)
+        {
+            return;
+        }
+
+        if (!_store.TryGetPngPath(entry, out string path) || !File.Exists(path))
+        {
+            SetStatus("文件不存在或已被移动。", error: true);
+            AppLog.Info($"history missing file id={entry.Id}");
+            return;
+        }
+
+        AppLog.Info($"history action=upload id={entry.Id} width={entry.Width} height={entry.Height} source={HistorySources.ToSettingsValue(entry.Source)}");
+        SetStatus("正在上传到图床…（结果见托盘气泡）");
+        try
+        {
+            _onUploadRequested(entry);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("history upload dispatch failed", ex);
+            SetStatus("上传失败：" + ex.Message, error: true);
         }
     }
 

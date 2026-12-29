@@ -12,6 +12,7 @@ using Microsoft.Win32;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Hotkey;
 using XhaiScreenCapture.App.Ui;
+using XhaiScreenCapture.Core.Actions;
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Export;
@@ -244,6 +245,19 @@ internal sealed class SettingsWindow : Window
     private Button _thresholdMinusButton = null!;
     private Button _thresholdPlusButton = null!;
 
+    // v0.19 自定义动作 / 图床上传
+    private CheckBox _customCommandEnabledBox = null!;
+    private TextBox _customCommandBox = null!;
+    private CustomCommandTrigger _customCommandTrigger = CustomCommandTrigger.AfterSave;
+    private readonly Dictionary<CustomCommandTrigger, Button> _customCommandTriggerButtons = new();
+    private CheckBox _imageHostEnabledBox = null!;
+    private TextBox _imageHostUrlBox = null!;
+    private TextBox _imageHostHeadersBox = null!;
+    private TextBox _imageHostFieldBox = null!;
+    private TextBox _imageHostLinkPathBox = null!;
+    private ImageHostTrigger _imageHostTrigger = ImageHostTrigger.Never;
+    private readonly Dictionary<ImageHostTrigger, Button> _imageHostTriggerButtons = new();
+
     // 界面与外观页
     private CheckBox _toolbarLabelsBox = null!;
     private TextBox _fontBox = null!;
@@ -312,6 +326,8 @@ internal sealed class SettingsWindow : Window
         _mosaicSize = Enum.IsDefined(current.MosaicSize) ? current.MosaicSize : MosaicSize.Medium;
         _saveFormat = Enum.IsDefined(current.SaveFormat) ? current.SaveFormat : SaveFormat.Png;
         _imageQuality = Enum.IsDefined(current.ImageQuality) ? current.ImageQuality : ImageQuality.Medium;
+        _customCommandTrigger = Enum.IsDefined(current.CustomCommandTrigger) ? current.CustomCommandTrigger : CustomCommandTrigger.AfterSave;
+        _imageHostTrigger = Enum.IsDefined(current.ImageHostTrigger) ? current.ImageHostTrigger : ImageHostTrigger.Never;
         _installedFonts = UiFontCatalog.Installed;
 
         Title = AppBrand.WindowTitle("设置");
@@ -800,6 +816,87 @@ internal sealed class SettingsWindow : Window
         UpdateTextStyleButtonVisuals();
         UpdateWatermarkButtonVisuals();
         UpdateOcrLanguageButtonVisuals();
+
+        // v0.19 自定义动作 / 图床上传控件
+        _customCommandEnabledBox = CreateCheckBox("启用自定义命令", current.CustomCommandEnabled);
+        _customCommandBox = CreateTextBox("自定义命令输入框");
+        _customCommandBox.Height = 36;
+        _customCommandBox.MaxLength = CustomCommandRules.MaxCommandLength;
+        _customCommandBox.Padding = new Thickness(10, 0, 10, 0);
+        _customCommandBox.FontFamily = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI");
+        _customCommandBox.FontSize = 12.5;
+        _customCommandBox.Text = current.CustomCommand;
+        AppTheme.SetToolTip(_customCommandBox, "命令模板，例如 powershell -NoProfile -File D:\\scripts\\upload.ps1 \"{file}\"");
+
+        _imageHostEnabledBox = CreateCheckBox("启用图床上传", current.ImageHostEnabled);
+        _imageHostUrlBox = CreateTextBox("图床上传地址输入框");
+        _imageHostUrlBox.Height = 36;
+        _imageHostUrlBox.MaxLength = ImageHostRules.MaxUrlLength;
+        _imageHostUrlBox.Padding = new Thickness(10, 0, 10, 0);
+        _imageHostUrlBox.FontFamily = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI");
+        _imageHostUrlBox.FontSize = 12.5;
+        _imageHostUrlBox.Text = current.ImageHostUrl;
+        AppTheme.SetToolTip(_imageHostUrlBox, "仅支持 http/https 上传地址；不会写入日志");
+
+        _imageHostHeadersBox = new TextBox
+        {
+            Height = 76,
+            MaxLength = ImageHostRules.MaxHeadersLength,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.NoWrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalContentAlignment = VerticalAlignment.Top,
+            Padding = new Thickness(10, 7, 10, 7),
+            FontFamily = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI"),
+            FontSize = 12.5,
+        };
+        AppTheme.StyleTextBox(_imageHostHeadersBox);
+        AutomationProperties.SetName(_imageHostHeadersBox, "图床请求头输入框");
+        _imageHostHeadersBox.Text = (current.ImageHostHeaders ?? string.Empty).Replace("\r\n", "\n");
+        AppTheme.SetToolTip(_imageHostHeadersBox, "每行 Name: Value，可空；例如 Authorization: Bearer xxx；不会写入日志");
+
+        _imageHostFieldBox = CreateTextBox("图床文件字段名输入框");
+        _imageHostFieldBox.Height = 34;
+        _imageHostFieldBox.MaxLength = ImageHostRules.MaxFieldNameLength;
+        _imageHostFieldBox.Padding = new Thickness(10, 0, 10, 0);
+        _imageHostFieldBox.Text = string.IsNullOrWhiteSpace(current.ImageHostField) ? ImageHostRules.DefaultFieldName : current.ImageHostField;
+
+        _imageHostLinkPathBox = CreateTextBox("图床响应链接字段输入框");
+        _imageHostLinkPathBox.Height = 34;
+        _imageHostLinkPathBox.MaxLength = ImageHostRules.MaxLinkPathLength;
+        _imageHostLinkPathBox.Padding = new Thickness(10, 0, 10, 0);
+        _imageHostLinkPathBox.FontFamily = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI");
+        _imageHostLinkPathBox.Text = current.ImageHostLinkPath;
+
+        foreach (CustomCommandTrigger trigger in Enum.GetValues<CustomCommandTrigger>())
+        {
+            string label = ActionTriggers.GetDisplayName(trigger);
+            Button triggerButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, trigger == CustomCommandTrigger.AfterSaveAndCopy ? 118 : 74, 34);
+            AutomationProperties.SetName(triggerButton, $"自定义命令触发时机 {label}");
+            CustomCommandTrigger captured = trigger;
+            triggerButton.Click += (_, _) => SelectCustomCommandTrigger(captured);
+            _customCommandTriggerButtons[trigger] = triggerButton;
+        }
+
+        foreach (ImageHostTrigger trigger in Enum.GetValues<ImageHostTrigger>())
+        {
+            string label = ActionTriggers.GetDisplayName(trigger);
+            double width = trigger switch
+            {
+                ImageHostTrigger.Never => 74,
+                ImageHostTrigger.AfterSaveAndCopy => 118,
+                _ => 74,
+            };
+            Button triggerButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, width, 34);
+            AutomationProperties.SetName(triggerButton, $"图床上传时机 {label}");
+            ImageHostTrigger captured = trigger;
+            triggerButton.Click += (_, _) => SelectImageHostTrigger(captured);
+            _imageHostTriggerButtons[trigger] = triggerButton;
+        }
+
+        UpdateCustomCommandTriggerVisuals();
+        UpdateImageHostTriggerVisuals();
 
         // v0.18 保存格式 / 图片质量分段按钮
         foreach (SaveFormat format in SaveFormats.All)
@@ -1912,7 +2009,265 @@ internal sealed class SettingsWindow : Window
             "OCR 识别语言", "设置项标题 OCR 识别语言",
             "自动（中文优先，默认）：优先 zh-Hans-CN、其次 en-US；简体中文 zh-Hans-CN / 英文 en-US；所选语言包未安装时提示并回退自动。", ocrLanguageRow);
 
-        return AppTheme.CreateCard(stack, padding: 16, marginBottom: 0);
+        var page = new StackPanel();
+        page.Children.Add(AppTheme.CreateCard(stack, padding: 16, marginBottom: 11));
+        page.Children.Add(BuildCustomCommandCard());
+        page.Children.Add(BuildImageHostCard());
+        return page;
+    }
+
+    private UIElement BuildCustomCommandCard()
+    {
+        var stack = new StackPanel();
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var title = CreateCardTitle("自定义动作");
+        AutomationProperties.SetName(title, "设置项标题 自定义动作");
+        Grid.SetColumn(title, 0);
+        header.Children.Add(title);
+        var badge = new Border
+        {
+            Background = AppTheme.ChipBackgroundBrush,
+            CornerRadius = new CornerRadius(999),
+            Padding = new Thickness(9, 2, 9, 3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = "异步 · 30 秒超时",
+                FontFamily = AppTheme.FontFamily,
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Foreground = AppTheme.ChipForegroundBrush,
+            },
+        };
+        Grid.SetColumn(badge, 1);
+        header.Children.Add(badge);
+        stack.Children.Add(header);
+
+        AddSwitchRow(stack,
+            "M3 4 H13 V12 H3 Z M5.5 7 L7.5 9 L10.8 5.6",
+            "启用自定义命令",
+            "默认关闭",
+            "开启后按触发时机异步执行下方命令模板；命令文本不写入日志（只记录长度）。",
+            _customCommandEnabledBox);
+        AddSeparator(stack);
+
+        var commandStack = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
+        var commandTitle = new TextBlock
+        {
+            Text = "命令",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 13,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.TextBrush,
+        };
+        AutomationProperties.SetName(commandTitle, "设置项标题 自定义命令");
+        commandStack.Children.Add(commandTitle);
+        commandStack.Children.Add(new TextBlock
+        {
+            Text = "命令行模板（单行，最长 2000 字符），例如 powershell -NoProfile -File D:\\scripts\\upload.ps1 \"{file}\"。占位符：{file}（图像文件路径；保存后为实际保存文件，复制后为临时 PNG）、{type}（截图/长截图/贴图）、{w}/{h}（物理像素）；路径含空格时请加引号。",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
+            Foreground = AppTheme.MutedBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 18,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        _customCommandBox.Margin = new Thickness(0, 7, 0, 0);
+        commandStack.Children.Add(_customCommandBox);
+        stack.Children.Add(commandStack);
+        AddSeparator(stack);
+
+        var triggerRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button triggerButton in _customCommandTriggerButtons.Values)
+        {
+            triggerButton.Margin = new Thickness(6, 0, 0, 0);
+            triggerRow.Children.Add(triggerButton);
+        }
+
+        AddSegmentedRow(stack, "M3 4 H13 V12 H3 Z M5.5 7.2 L7.5 9.2 L10.8 5.8",
+            "触发时机", "设置项标题 自定义动作触发时机",
+            "保存后（默认）/ 复制后 / 保存与复制后。保存后=真实保存（Ctrl+S/长截图/贴图另存/快捷保存）；复制后=真实复制到剪贴板（编辑完成/全屏/固定区域），先把 PNG 写到 %TEMP%\\XhaiScreenCapture\\actions\\ 作为 {file}；保存与复制后=任一事件（同一次保存同时复制只执行一次）。自动保存/保存时复制等次级动作不触发，动作写剪贴板也不再次触发。",
+            triggerRow);
+        AddSeparator(stack);
+
+        stack.Children.Add(CreateHint(
+            "异步执行不阻塞界面；约 30 秒超时并结束进程树。退出码 0 → 气泡「自定义动作已执行」；stdout 非空时 trim 后自动写入剪贴板，并在气泡显示前 80 个字符摘要；非 0/超时/启动失败 → 气泡错误并写日志（不含命令原文）。",
+            marginTop: 8,
+            marginBottom: 0));
+        var card = AppTheme.CreateCard(stack, padding: 16, marginBottom: 11);
+        AutomationProperties.SetName(card, "自定义动作卡片");
+        return card;
+    }
+
+    private UIElement BuildImageHostCard()
+    {
+        var stack = new StackPanel();
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var title = CreateCardTitle("图床上传");
+        AutomationProperties.SetName(title, "设置项标题 图床上传");
+        Grid.SetColumn(title, 0);
+        header.Children.Add(title);
+        var badge = new Border
+        {
+            Background = AppTheme.ChipBackgroundBrush,
+            CornerRadius = new CornerRadius(999),
+            Padding = new Thickness(9, 2, 9, 3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = "HTTP POST · multipart/form-data",
+                FontFamily = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI"),
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Foreground = AppTheme.ChipForegroundBrush,
+            },
+        };
+        Grid.SetColumn(badge, 1);
+        header.Children.Add(badge);
+        stack.Children.Add(header);
+
+        AddSwitchRow(stack,
+            "M8 2.5 V10.5 M4.8 7.4 L8 10.6 L11.2 7.4 M3 13.5 H13",
+            "启用图床上传",
+            "默认关闭",
+            "开启后可按自动时机上传输出 PNG，且在截图历史面板启用「上传到图床」按钮；上传地址与请求头不会写入日志。",
+            _imageHostEnabledBox);
+        AddSeparator(stack);
+
+        var urlStack = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
+        var urlTitle = new TextBlock
+        {
+            Text = "上传地址",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 13,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.TextBrush,
+        };
+        AutomationProperties.SetName(urlTitle, "设置项标题 图床上传地址");
+        urlStack.Children.Add(urlTitle);
+        urlStack.Children.Add(new TextBlock
+        {
+            Text = "仅支持 http/https 绝对 URL（最长 2048 字符）；POST 到该地址。不会写入日志。",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
+            Foreground = AppTheme.MutedBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 18,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        _imageHostUrlBox.Margin = new Thickness(0, 7, 0, 0);
+        urlStack.Children.Add(_imageHostUrlBox);
+        stack.Children.Add(urlStack);
+        AddSeparator(stack);
+
+        var headersStack = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
+        var headersTitle = new TextBlock
+        {
+            Text = "请求头",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 13,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.TextBrush,
+        };
+        AutomationProperties.SetName(headersTitle, "设置项标题 图床请求头");
+        headersStack.Children.Add(headersTitle);
+        headersStack.Children.Add(new TextBlock
+        {
+            Text = "每行一条 Name: Value，可空；例如 Authorization: Bearer xxx（最长 8192 字符）。不会写入日志；Content-Type / Content-Length 由上传器管理。",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
+            Foreground = AppTheme.MutedBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 18,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        _imageHostHeadersBox.Margin = new Thickness(0, 7, 0, 0);
+        headersStack.Children.Add(_imageHostHeadersBox);
+        stack.Children.Add(headersStack);
+        AddSeparator(stack);
+
+        var fieldsGrid = new Grid { Margin = new Thickness(0, 10, 0, 10) };
+        fieldsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        fieldsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+        fieldsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var fieldStack = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
+        var fieldTitle = new TextBlock
+        {
+            Text = "文件字段名",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 13,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.TextBrush,
+        };
+        AutomationProperties.SetName(fieldTitle, "设置项标题 图床文件字段名");
+        fieldStack.Children.Add(fieldTitle);
+        fieldStack.Children.Add(new TextBlock
+        {
+            Text = "multipart/form-data 文件字段名，默认 file（最长 128 字符）。",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
+            Foreground = AppTheme.MutedBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 18,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        _imageHostFieldBox.Margin = new Thickness(0, 7, 0, 0);
+        fieldStack.Children.Add(_imageHostFieldBox);
+        Grid.SetColumn(fieldStack, 0);
+        fieldsGrid.Children.Add(fieldStack);
+
+        var linkStack = new StackPanel();
+        var linkTitle = new TextBlock
+        {
+            Text = "响应链接字段",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 13,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.TextBrush,
+        };
+        AutomationProperties.SetName(linkTitle, "设置项标题 图床响应链接字段");
+        linkStack.Children.Add(linkTitle);
+        linkStack.Children.Add(new TextBlock
+        {
+            Text = "dot 路径，如 data.url（支持 a.b[0].c 与 $.data.url）；留空则取整个响应文本。",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
+            Foreground = AppTheme.MutedBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 18,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        _imageHostLinkPathBox.Margin = new Thickness(0, 7, 0, 0);
+        linkStack.Children.Add(_imageHostLinkPathBox);
+        Grid.SetColumn(linkStack, 2);
+        fieldsGrid.Children.Add(linkStack);
+        stack.Children.Add(fieldsGrid);
+        AddSeparator(stack);
+
+        var triggerRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button triggerButton in _imageHostTriggerButtons.Values)
+        {
+            triggerButton.Margin = new Thickness(6, 0, 0, 0);
+            triggerRow.Children.Add(triggerButton);
+        }
+
+        AddSegmentedRow(stack, "M3 4 H13 V12 H3 Z M5.5 7.2 L7.5 9.2 L10.8 5.8",
+            "自动上传时机", "设置项标题 图床上传时机",
+            "不自动（默认）/ 保存后 / 复制后 / 保存与复制后；语义与自定义动作相同（真实保存/复制事件、防递归；保存与复制后同一事件只上传一次）。历史面板「上传到图床」为手动入口，需启用且地址有效。",
+            triggerRow);
+        AddSeparator(stack);
+
+        stack.Children.Add(CreateHint(
+            "POST multipart/form-data：文件字段名=上方设置，文件名按文件名模板/时间命名 .png，Content-Type image/png（无论当前保存格式）。2xx 成功后按响应链接字段从 JSON 提取链接；响应非 JSON、字段缺失或为空时回退整个响应文本（trim 后非空）→ 写入剪贴板并气泡「已上传，链接已复制」；HTTP 非 2xx/网络错误/空响应/超时（约 30 秒）→ 气泡错误并写日志。异步不阻塞 UI；URL、请求头与响应链接不写入日志。",
+            marginTop: 8,
+            marginBottom: 0));
+        var card = AppTheme.CreateCard(stack, padding: 16, marginBottom: 0);
+        AutomationProperties.SetName(card, "图床上传卡片");
+        return card;
     }
 
     private void AddWatermarkTextRow(StackPanel parent)
@@ -3179,6 +3534,34 @@ internal sealed class SettingsWindow : Window
             StyleSegmentButton(button, language == _ocrLanguage);
         }
     }
+
+    private void SelectCustomCommandTrigger(CustomCommandTrigger trigger)
+    {
+        if (!Enum.IsDefined(trigger))
+        {
+            return;
+        }
+
+        _customCommandTrigger = trigger;
+        UpdateCustomCommandTriggerVisuals();
+        AppLog.Info($"settings custom-command-trigger selected={ActionTriggers.ToSettingsValue(trigger)}");
+    }
+
+    private void UpdateCustomCommandTriggerVisuals() => ApplySegmentState(_customCommandTriggerButtons, _customCommandTrigger);
+
+    private void SelectImageHostTrigger(ImageHostTrigger trigger)
+    {
+        if (!Enum.IsDefined(trigger))
+        {
+            return;
+        }
+
+        _imageHostTrigger = trigger;
+        UpdateImageHostTriggerVisuals();
+        AppLog.Info($"settings image-host-trigger selected={ActionTriggers.ToSettingsValue(trigger)}");
+    }
+
+    private void UpdateImageHostTriggerVisuals() => ApplySegmentState(_imageHostTriggerButtons, _imageHostTrigger);
 
     private static void StyleSegmentButton(Button button, bool active)
     {
@@ -4495,6 +4878,70 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        // v0.19 自定义命令 / 图床上传校验
+        if (!CustomCommandRules.TryNormalizeCommand(_customCommandBox.Text, out string customCommand, out string? customCommandError))
+        {
+            string message = $"自定义命令无效：{customCommandError} 未保存任何更改。";
+            SelectPage(SettingsPage.Switches, focusPrimary: false);
+            ShowError(message);
+            _customCommandBox.Focus();
+            return;
+        }
+
+        if (_customCommandEnabledBox.IsChecked == true && customCommand.Length == 0)
+        {
+            string message = "已启用自定义命令但命令为空，请填写命令或关闭开关。未保存任何更改。";
+            SelectPage(SettingsPage.Switches, focusPrimary: false);
+            ShowError(message);
+            _customCommandBox.Focus();
+            return;
+        }
+
+        if (!ImageHostRules.TryNormalizeUrl(_imageHostUrlBox.Text, out string imageHostUrl, out string? imageHostUrlError))
+        {
+            string message = $"图床上传地址无效：{imageHostUrlError} 未保存任何更改。";
+            SelectPage(SettingsPage.Switches, focusPrimary: false);
+            ShowError(message);
+            _imageHostUrlBox.Focus();
+            return;
+        }
+
+        if (_imageHostEnabledBox.IsChecked == true && imageHostUrl.Length == 0)
+        {
+            string message = "已启用图床上传但上传地址为空，请填写 http/https 地址或关闭开关。未保存任何更改。";
+            SelectPage(SettingsPage.Switches, focusPrimary: false);
+            ShowError(message);
+            _imageHostUrlBox.Focus();
+            return;
+        }
+
+        if (!ImageHostRules.TryNormalizeHeaders(_imageHostHeadersBox.Text, out string imageHostHeaders, out string? imageHostHeadersError))
+        {
+            string message = $"图床请求头无效：{imageHostHeadersError} 未保存任何更改。";
+            SelectPage(SettingsPage.Switches, focusPrimary: false);
+            ShowError(message);
+            _imageHostHeadersBox.Focus();
+            return;
+        }
+
+        if (!ImageHostRules.TryNormalizeFieldName(_imageHostFieldBox.Text, out string imageHostField, out string? imageHostFieldError))
+        {
+            string message = $"图床文件字段名无效：{imageHostFieldError} 未保存任何更改。";
+            SelectPage(SettingsPage.Switches, focusPrimary: false);
+            ShowError(message);
+            _imageHostFieldBox.Focus();
+            return;
+        }
+
+        if (!ImageHostRules.TryNormalizeLinkPath(_imageHostLinkPathBox.Text, out string imageHostLinkPath, out string? imageHostLinkPathError))
+        {
+            string message = $"图床响应链接字段无效：{imageHostLinkPathError} 未保存任何更改。";
+            SelectPage(SettingsPage.Switches, focusPrimary: false);
+            ShowError(message);
+            _imageHostLinkPathBox.Focus();
+            return;
+        }
+
         string requestedFontText = _fontBox.Text.Trim();
         string uiFontCandidate = requestedFontText.Length == 0 ? AppBrand.DefaultUiFont : requestedFontText;
         if (!SettingsCodec.TryNormalizeUiFont(uiFontCandidate, out string uiFont))
@@ -4544,6 +4991,15 @@ internal sealed class SettingsWindow : Window
             CaptureSaveHotkey = quickGestures[0]?.ToDisplayString() ?? string.Empty,
             CapturePinHotkey = quickGestures[1]?.ToDisplayString() ?? string.Empty,
             CaptureOcrHotkey = quickGestures[2]?.ToDisplayString() ?? string.Empty,
+            CustomCommandEnabled = _customCommandEnabledBox.IsChecked == true,
+            CustomCommand = customCommand,
+            CustomCommandTrigger = _customCommandTrigger,
+            ImageHostEnabled = _imageHostEnabledBox.IsChecked == true,
+            ImageHostUrl = imageHostUrl,
+            ImageHostHeaders = imageHostHeaders,
+            ImageHostField = imageHostField,
+            ImageHostLinkPath = imageHostLinkPath,
+            ImageHostTrigger = _imageHostTrigger,
         };
 
         SettingsApplyResult result;

@@ -41,6 +41,7 @@ internal sealed class PinWindow : Window
     private readonly Func<string?> _saveDirectoryProvider;
     private readonly Func<string?>? _fileNameTemplateProvider;
     private readonly Action<BitmapSource>? _onPngSaved;
+    private readonly Action<BitmapSource, string>? _onSavedWithPath;
     private readonly Func<OcrLanguageMode> _ocrLanguageProvider;
     private readonly Func<SaveFormat> _saveFormatProvider;
     private readonly Func<ImageQuality> _imageQualityProvider;
@@ -76,11 +77,13 @@ internal sealed class PinWindow : Window
         Func<SaveFormat>? saveFormatProvider = null,
         Func<ImageQuality>? imageQualityProvider = null,
         double initialZoom = 1.0,
-        double initialOpacity = 1.0)
+        double initialOpacity = 1.0,
+        Action<BitmapSource, string>? onSavedWithPath = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(saveDirectoryProvider);
         _onPngSaved = onPngSaved;
+        _onSavedWithPath = onSavedWithPath;
         _id = id;
         _image = image.IsFrozen ? image : image.Clone();
         _saveDirectoryProvider = saveDirectoryProvider;
@@ -698,6 +701,18 @@ internal sealed class PinWindow : Window
                 catch (Exception callbackEx)
                 {
                     AppLog.Error("pin png-saved callback failed", callbackEx);
+                }
+            }
+
+            if (_onSavedWithPath is not null)
+            {
+                try
+                {
+                    _onSavedWithPath(_image, path);
+                }
+                catch (Exception callbackEx)
+                {
+                    AppLog.Error("pin saved-with-path callback failed", callbackEx);
                 }
             }
         }

@@ -7,9 +7,9 @@ public class V09AboutAndCatalogTests
     [Fact]
     public void Brand_CurrentVersion_ExposesAuthorAndVersion()
     {
-        Assert.Equal("0.18.0", AppBrand.Version);
+        Assert.Equal("0.19.0", AppBrand.Version);
         Assert.Equal("chengshx", AppBrand.Author);
-        Assert.Equal("便捷截屏小工具 v0.18.0", AppBrand.AboutTitle);
+        Assert.Equal("便捷截屏小工具 v0.19.0", AppBrand.AboutTitle);
         Assert.Equal("便捷截屏小工具", AppBrand.Name);
     }
 
@@ -89,6 +89,11 @@ public class V09AboutAndCatalogTests
     [InlineData("界面字体（默认等线）")]
     [InlineData("工具栏文字标签开关")]
     [InlineData("界面主题")]
+    [InlineData("自定义动作")]
+    [InlineData("图床上传")]
+    [InlineData("上传到图床")]
+    [InlineData("multipart/form-data")]
+    [InlineData("30 秒超时")]
     public void FeatureCatalog_CoversRequiredCapability(string keyword)
     {
         Assert.Contains(keyword, FeatureCatalog.AllText, StringComparison.Ordinal);

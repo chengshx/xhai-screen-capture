@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using XhaiScreenCapture.Core.Actions;
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
@@ -353,6 +354,134 @@ public static class SettingsCodec
             }
 
 
+            // v0.19：自定义动作（自定义命令）与图床上传设置
+            settings = ParseBoolean(root, "customCommandEnabled", defaultValue: false, warnings, settings, static (s, v) => s with { CustomCommandEnabled = v });
+            if (TryGetProperty(root, "customCommand", out JsonElement customCommandElement))
+            {
+                if (customCommandElement.ValueKind == JsonValueKind.String &&
+                    CustomCommandRules.TryNormalizeCommand(customCommandElement.GetString(), out string normalizedCommand, out string? commandError))
+                {
+                    settings = settings with { CustomCommand = normalizedCommand };
+                }
+                else
+                {
+                    string detail = customCommandElement.ValueKind == JsonValueKind.String
+                        ? (CustomCommandRules.TryNormalizeCommand(customCommandElement.GetString(), out _, out string? parseError) ? string.Empty : parseError ?? "无效")
+                        : "字段类型无效";
+                    warnings.Add($"customCommand 无效（{detail}），已回退为空");
+                    settings = settings with { CustomCommand = string.Empty };
+                }
+            }
+
+            if (TryGetProperty(root, "customCommandTrigger", out JsonElement customTriggerElement))
+            {
+                if (customTriggerElement.ValueKind == JsonValueKind.String &&
+                    ActionTriggers.TryParseCustomTrigger(customTriggerElement.GetString(), out CustomCommandTrigger parsedCustomTrigger))
+                {
+                    settings = settings with { CustomCommandTrigger = parsedCustomTrigger };
+                }
+                else
+                {
+                    warnings.Add("customCommandTrigger 无效（仅支持 save / copy / both），已回退默认值 save");
+                    settings = settings with { CustomCommandTrigger = CustomCommandTrigger.AfterSave };
+                }
+            }
+
+            settings = ParseBoolean(root, "imageHostEnabled", defaultValue: false, warnings, settings, static (s, v) => s with { ImageHostEnabled = v });
+            if (TryGetProperty(root, "imageHostUrl", out JsonElement imageHostUrlElement))
+            {
+                if (imageHostUrlElement.ValueKind == JsonValueKind.String &&
+                    ImageHostRules.TryNormalizeUrl(imageHostUrlElement.GetString(), out string normalizedHostUrl, out string? urlError))
+                {
+                    settings = settings with { ImageHostUrl = normalizedHostUrl };
+                }
+                else
+                {
+                    string detail = imageHostUrlElement.ValueKind == JsonValueKind.String
+                        ? (ImageHostRules.TryNormalizeUrl(imageHostUrlElement.GetString(), out _, out string? parseError) ? string.Empty : parseError ?? "无效")
+                        : "字段类型无效";
+                    warnings.Add($"imageHostUrl 无效（{detail}），已回退为空");
+                    settings = settings with { ImageHostUrl = string.Empty };
+                }
+            }
+
+            if (TryGetProperty(root, "imageHostHeaders", out JsonElement imageHostHeadersElement))
+            {
+                if (imageHostHeadersElement.ValueKind == JsonValueKind.String &&
+                    ImageHostRules.TryNormalizeHeaders(imageHostHeadersElement.GetString(), out string normalizedHeaders, out string? headersError))
+                {
+                    settings = settings with { ImageHostHeaders = normalizedHeaders };
+                }
+                else
+                {
+                    string detail = imageHostHeadersElement.ValueKind == JsonValueKind.String
+                        ? (ImageHostRules.TryNormalizeHeaders(imageHostHeadersElement.GetString(), out _, out string? parseError) ? string.Empty : parseError ?? "无效")
+                        : "字段类型无效";
+                    warnings.Add($"imageHostHeaders 无效（{detail}），已回退为空");
+                    settings = settings with { ImageHostHeaders = string.Empty };
+                }
+            }
+
+            if (TryGetProperty(root, "imageHostField", out JsonElement imageHostFieldElement))
+            {
+                if (imageHostFieldElement.ValueKind == JsonValueKind.String &&
+                    ImageHostRules.TryNormalizeFieldName(imageHostFieldElement.GetString(), out string normalizedField, out string? fieldError))
+                {
+                    settings = settings with { ImageHostField = normalizedField };
+                }
+                else
+                {
+                    string detail = imageHostFieldElement.ValueKind == JsonValueKind.String
+                        ? (ImageHostRules.TryNormalizeFieldName(imageHostFieldElement.GetString(), out _, out string? parseError) ? string.Empty : parseError ?? "无效")
+                        : "字段类型无效";
+                    warnings.Add($"imageHostField 无效（{detail}），已回退默认值 {ImageHostRules.DefaultFieldName}");
+                    settings = settings with { ImageHostField = ImageHostRules.DefaultFieldName };
+                }
+            }
+
+            if (TryGetProperty(root, "imageHostLinkPath", out JsonElement imageHostLinkPathElement))
+            {
+                if (imageHostLinkPathElement.ValueKind == JsonValueKind.String &&
+                    ImageHostRules.TryNormalizeLinkPath(imageHostLinkPathElement.GetString(), out string normalizedLinkPath, out string? linkPathError))
+                {
+                    settings = settings with { ImageHostLinkPath = normalizedLinkPath };
+                }
+                else
+                {
+                    string detail = imageHostLinkPathElement.ValueKind == JsonValueKind.String
+                        ? (ImageHostRules.TryNormalizeLinkPath(imageHostLinkPathElement.GetString(), out _, out string? parseError) ? string.Empty : parseError ?? "无效")
+                        : "字段类型无效";
+                    warnings.Add($"imageHostLinkPath 无效（{detail}），已回退为空");
+                    settings = settings with { ImageHostLinkPath = string.Empty };
+                }
+            }
+
+            if (TryGetProperty(root, "imageHostTrigger", out JsonElement imageHostTriggerElement))
+            {
+                if (imageHostTriggerElement.ValueKind == JsonValueKind.String &&
+                    ActionTriggers.TryParseImageHostTrigger(imageHostTriggerElement.GetString(), out ImageHostTrigger parsedImageHostTrigger))
+                {
+                    settings = settings with { ImageHostTrigger = parsedImageHostTrigger };
+                }
+                else
+                {
+                    warnings.Add("imageHostTrigger 无效（仅支持 never / save / copy / both），已回退默认值 never");
+                    settings = settings with { ImageHostTrigger = ImageHostTrigger.Never };
+                }
+            }
+
+            if (settings.CustomCommandEnabled && string.IsNullOrWhiteSpace(settings.CustomCommand))
+            {
+                warnings.Add("customCommandEnabled 为 true 但 customCommand 为空，已禁用自定义命令");
+                settings = settings with { CustomCommandEnabled = false };
+            }
+
+            if (settings.ImageHostEnabled && string.IsNullOrWhiteSpace(settings.ImageHostUrl))
+            {
+                warnings.Add("imageHostEnabled 为 true 但 imageHostUrl 为空或无效，已禁用图床上传");
+                settings = settings with { ImageHostEnabled = false };
+            }
+
             // saveDirectory
             if (TryGetProperty(root, "saveDirectory", out JsonElement directoryElement))
             {
@@ -481,6 +610,15 @@ public static class SettingsCodec
         string captureSaveHotkey = NormalizeOptionalHotkey(settings.CaptureSaveHotkey, AppSettings.DefaultCaptureSaveHotkey);
         string capturePinHotkey = NormalizeOptionalHotkey(settings.CapturePinHotkey, AppSettings.DefaultCapturePinHotkey);
         string captureOcrHotkey = NormalizeOptionalHotkey(settings.CaptureOcrHotkey, AppSettings.DefaultCaptureOcrHotkey);
+        string customCommand = CustomCommandRules.TryNormalizeCommand(settings.CustomCommand, out string normalizedCustomCommand, out _) ? normalizedCustomCommand : string.Empty;
+        bool customCommandEnabled = settings.CustomCommandEnabled && customCommand.Length > 0;
+        CustomCommandTrigger customCommandTrigger = Enum.IsDefined(settings.CustomCommandTrigger) ? settings.CustomCommandTrigger : CustomCommandTrigger.AfterSave;
+        string imageHostUrl = ImageHostRules.TryNormalizeUrl(settings.ImageHostUrl, out string normalizedImageHostUrl, out _) ? normalizedImageHostUrl : string.Empty;
+        bool imageHostEnabled = settings.ImageHostEnabled && imageHostUrl.Length > 0;
+        string imageHostHeaders = ImageHostRules.TryNormalizeHeaders(settings.ImageHostHeaders, out string normalizedImageHostHeaders, out _) ? normalizedImageHostHeaders : string.Empty;
+        string imageHostField = ImageHostRules.TryNormalizeFieldName(settings.ImageHostField, out string normalizedImageHostField, out _) ? normalizedImageHostField : ImageHostRules.DefaultFieldName;
+        string imageHostLinkPath = ImageHostRules.TryNormalizeLinkPath(settings.ImageHostLinkPath, out string normalizedImageHostLinkPath, out _) ? normalizedImageHostLinkPath : string.Empty;
+        ImageHostTrigger imageHostTrigger = Enum.IsDefined(settings.ImageHostTrigger) ? settings.ImageHostTrigger : ImageHostTrigger.Never;
 
         var options = new JsonWriterOptions
         {
@@ -533,6 +671,15 @@ public static class SettingsCodec
             writer.WriteString("captureSaveHotkey", captureSaveHotkey);
             writer.WriteString("capturePinHotkey", capturePinHotkey);
             writer.WriteString("captureOcrHotkey", captureOcrHotkey);
+            writer.WriteBoolean("customCommandEnabled", customCommandEnabled);
+            writer.WriteString("customCommand", customCommand);
+            writer.WriteString("customCommandTrigger", ActionTriggers.ToSettingsValue(customCommandTrigger));
+            writer.WriteBoolean("imageHostEnabled", imageHostEnabled);
+            writer.WriteString("imageHostUrl", imageHostUrl);
+            writer.WriteString("imageHostHeaders", imageHostHeaders);
+            writer.WriteString("imageHostField", imageHostField);
+            writer.WriteString("imageHostLinkPath", imageHostLinkPath);
+            writer.WriteString("imageHostTrigger", ActionTriggers.ToSettingsValue(imageHostTrigger));
             if (fixedRegion is PixelRect fr)
             {
                 writer.WriteStartObject("fixedRegion");

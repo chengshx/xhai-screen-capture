@@ -19,6 +19,7 @@ internal sealed class PinManager
     private readonly Func<string?> _saveDirectoryProvider;
     private readonly Func<string?>? _fileNameTemplateProvider;
     private readonly Action<BitmapSource>? _onPngSaved;
+    private readonly Action<BitmapSource, string>? _onFileSaved;
     private readonly Func<OcrLanguageMode> _ocrLanguageProvider;
     private readonly Func<SaveFormat> _saveFormatProvider;
     private readonly Func<ImageQuality> _imageQualityProvider;
@@ -30,11 +31,13 @@ internal sealed class PinManager
         Action<BitmapSource>? onPngSaved = null,
         Func<OcrLanguageMode>? ocrLanguageProvider = null,
         Func<SaveFormat>? saveFormatProvider = null,
-        Func<ImageQuality>? imageQualityProvider = null)
+        Func<ImageQuality>? imageQualityProvider = null,
+        Action<BitmapSource, string>? onFileSaved = null)
     {
         _saveDirectoryProvider = saveDirectoryProvider;
         _fileNameTemplateProvider = fileNameTemplateProvider;
         _onPngSaved = onPngSaved;
+        _onFileSaved = onFileSaved;
         _ocrLanguageProvider = ocrLanguageProvider ?? (() => OcrLanguageMode.Auto);
         _saveFormatProvider = saveFormatProvider ?? (() => SaveFormat.Png);
         _imageQualityProvider = imageQualityProvider ?? (() => ImageQuality.Medium);
@@ -56,7 +59,7 @@ internal sealed class PinManager
 
     private PinWindow CreatePinWindow(int id, BitmapSource image, PixelRect bounds, double zoom, double opacity)
     {
-        var window = new PinWindow(id, image, bounds, _saveDirectoryProvider, _fileNameTemplateProvider, _onPngSaved, _ocrLanguageProvider, _saveFormatProvider, _imageQualityProvider, zoom, opacity);
+        var window = new PinWindow(id, image, bounds, _saveDirectoryProvider, _fileNameTemplateProvider, _onPngSaved, _ocrLanguageProvider, _saveFormatProvider, _imageQualityProvider, zoom, opacity, _onFileSaved);
         window.Closed += (_, _) =>
         {
             _pins.Remove(window);
