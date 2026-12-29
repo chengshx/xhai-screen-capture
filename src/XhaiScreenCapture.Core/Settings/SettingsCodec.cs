@@ -8,6 +8,7 @@ using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Input;
 using XhaiScreenCapture.Core.Ocr;
+using XhaiScreenCapture.Core.Ui;
 
 namespace XhaiScreenCapture.Core.Settings;
 
@@ -482,6 +483,21 @@ public static class SettingsCodec
                 settings = settings with { ImageHostEnabled = false };
             }
 
+            // v0.20：主题模式（light 默认 / dark / system；缺失默认、非法/类型错误回退 light 并警告）
+            if (TryGetProperty(root, "themeMode", out JsonElement themeModeElement))
+            {
+                if (themeModeElement.ValueKind == JsonValueKind.String &&
+                    ThemeModes.TryParse(themeModeElement.GetString(), out ThemeMode parsedThemeMode))
+                {
+                    settings = settings with { ThemeMode = parsedThemeMode };
+                }
+                else
+                {
+                    warnings.Add("themeMode 无效（仅支持 light / dark / system），已回退默认值 light");
+                    settings = settings with { ThemeMode = ThemeMode.Light };
+                }
+            }
+
             // saveDirectory
             if (TryGetProperty(root, "saveDirectory", out JsonElement directoryElement))
             {
@@ -619,6 +635,7 @@ public static class SettingsCodec
         string imageHostField = ImageHostRules.TryNormalizeFieldName(settings.ImageHostField, out string normalizedImageHostField, out _) ? normalizedImageHostField : ImageHostRules.DefaultFieldName;
         string imageHostLinkPath = ImageHostRules.TryNormalizeLinkPath(settings.ImageHostLinkPath, out string normalizedImageHostLinkPath, out _) ? normalizedImageHostLinkPath : string.Empty;
         ImageHostTrigger imageHostTrigger = Enum.IsDefined(settings.ImageHostTrigger) ? settings.ImageHostTrigger : ImageHostTrigger.Never;
+        ThemeMode themeMode = Enum.IsDefined(settings.ThemeMode) ? settings.ThemeMode : ThemeMode.Light;
 
         var options = new JsonWriterOptions
         {
@@ -680,6 +697,7 @@ public static class SettingsCodec
             writer.WriteString("imageHostField", imageHostField);
             writer.WriteString("imageHostLinkPath", imageHostLinkPath);
             writer.WriteString("imageHostTrigger", ActionTriggers.ToSettingsValue(imageHostTrigger));
+            writer.WriteString("themeMode", ThemeModes.ToSettingsValue(themeMode));
             if (fixedRegion is PixelRect fr)
             {
                 writer.WriteStartObject("fixedRegion");

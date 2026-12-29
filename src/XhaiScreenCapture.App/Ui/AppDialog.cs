@@ -3,7 +3,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using XhaiScreenCapture.Core.Branding;
 
 namespace XhaiScreenCapture.App.Ui;
@@ -39,24 +38,28 @@ internal static class AppDialog
 
     private static Window Build(string message, string title, AppDialogKind kind)
     {
-        Color toneColor;
-        Color softColor;
+        Brush toneBrush;
+        Brush softBrush;
+        Brush badgeBorderBrush;
         string iconPath;
         switch (kind)
         {
             case AppDialogKind.Error:
-                toneColor = AppTheme.DangerColor;
-                softColor = AppTheme.DangerSoftColor;
+                toneBrush = AppTheme.DangerBrush;
+                softBrush = AppTheme.DangerSoftBrush;
+                badgeBorderBrush = AppTheme.DangerBadgeBorderBrush;
                 iconPath = "M9 2.5 A6.5 6.5 0 1 1 8.99 2.5 Z M6.8 6.8 L11.2 11.2 M11.2 6.8 L6.8 11.2";
                 break;
             case AppDialogKind.Warning:
-                toneColor = AppTheme.WarningColor;
-                softColor = AppTheme.WarningSoftColor;
+                toneBrush = AppTheme.WarningBrush;
+                softBrush = AppTheme.WarningSoftBrush;
+                badgeBorderBrush = AppTheme.WarningBadgeBorderBrush;
                 iconPath = "M9 2.8 L15.8 14.2 H2.2 Z M9 7.2 V10.4 M9 12.2 V12.4";
                 break;
             default:
-                toneColor = AppTheme.AccentColor;
-                softColor = AppTheme.AccentSoftColor;
+                toneBrush = AppTheme.AccentBrush;
+                softBrush = AppTheme.AccentSoftBrush;
+                badgeBorderBrush = AppTheme.AccentBadgeBorderBrush;
                 iconPath = "M9 2.5 A6.5 6.5 0 1 1 8.99 2.5 Z M9 8.2 V13 M9 5.4 V5.7";
                 break;
         }
@@ -94,7 +97,7 @@ internal static class AppDialog
             CornerRadius = new CornerRadius(14),
             Padding = new Thickness(20, 16, 20, 16),
             Margin = new Thickness(18, 12, 18, 18),
-            Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Direction = 270, Opacity = 0.12, Color = Color.FromRgb(0x25, 0x63, 0xEB) },
+            Effect = AppTheme.DialogShadow,
         };
 
         var content = new Grid();
@@ -106,15 +109,15 @@ internal static class AppDialog
             Width = 40,
             Height = 40,
             CornerRadius = new CornerRadius(20),
-            Background = AppTheme.FrozenBrush(0xFF, softColor),
-            BorderBrush = AppTheme.FrozenBrush(0x40, toneColor),
+            Background = softBrush,
+            BorderBrush = badgeBorderBrush,
             BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Top,
             Child = new System.Windows.Controls.Viewbox
             {
                 Width = 20,
                 Height = 20,
-                Child = AppTheme.CreateIcon(iconPath, 18, AppTheme.FrozenBrush(0xFF, toneColor), 1.8),
+                Child = AppTheme.CreateIcon(iconPath, 18, toneBrush, 1.8),
             },
         };
         Grid.SetColumn(iconBadge, 0);

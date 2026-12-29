@@ -207,7 +207,7 @@ internal sealed class OcrResultWindow : Window
         _statusPill = new Border
         {
             Background = AppTheme.AccentSoftBrush,
-            BorderBrush = AppTheme.FrozenBrush(0xFF, 0xC7, 0xDD, 0xFB),
+            BorderBrush = AppTheme.AccentStatusBorderBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(10, 7, 10, 7),
@@ -232,7 +232,7 @@ internal sealed class OcrResultWindow : Window
         };
         AppTheme.StyleTextBox(_textBox, multiline: true);
         _textBox.Background = AppTheme.FontPreviewGradientBrush;
-        _textBox.BorderBrush = AppTheme.FrozenBrush(0xFF, 0xDB, 0xE7, 0xF6);
+        _textBox.BorderBrush = AppTheme.PreviewBorderBrush;
         _textBox.Padding = new Thickness(12, 10, 12, 10);
         _textBox.FontSize = 14;
         _textBox.TextWrapping = TextWrapping.Wrap;

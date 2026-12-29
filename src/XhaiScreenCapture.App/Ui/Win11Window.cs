@@ -19,6 +19,12 @@ namespace XhaiScreenCapture.App.Ui;
 internal static class Win11Window
 {
     public const double TitleBarHeight = 38;
+    private static readonly List<WeakReference<Window>> OpenWindows = new();
+
+    static Win11Window()
+    {
+        AppTheme.ThemeChanged += RefreshOpenWindowBorders;
+    }
 
     public static void Prepare(Window window, FrameworkElement backdropRoot, bool mica = false, double resizeBorderThickness = 0)
     {
@@ -38,7 +44,80 @@ internal static class Win11Window
             UseAeroCaptionButtons = false,
         });
 
-        window.SourceInitialized += (_, _) => ApplyDwm(window);
+        window.SourceInitialized += (_, _) =>
+        {
+            Track(window);
+            ApplyDwm(window);
+        };
+        window.Closed += (_, _) => Untrack(window);
+    }
+
+    private static void Track(Window window)
+    {
+        lock (OpenWindows)
+        {
+            OpenWindows.RemoveAll(item => !item.TryGetTarget(out _));
+            if (!OpenWindows.Any(item => item.TryGetTarget(out Window? existing) && ReferenceEquals(existing, window)))
+            {
+                OpenWindows.Add(new WeakReference<Window>(window));
+            }
+        }
+    }
+
+    private static void Untrack(Window window)
+    {
+        lock (OpenWindows)
+        {
+            OpenWindows.RemoveAll(item => !item.TryGetTarget(out Window? existing) || ReferenceEquals(existing, window));
+        }
+    }
+
+    private static void RefreshOpenWindowBorders()
+    {
+        List<Window> windows = new();
+        lock (OpenWindows)
+        {
+            OpenWindows.RemoveAll(item => !item.TryGetTarget(out _));
+            foreach (WeakReference<Window> item in OpenWindows)
+            {
+                if (item.TryGetTarget(out Window? window))
+                {
+                    windows.Add(window);
+                }
+            }
+        }
+
+        foreach (Window window in windows)
+        {
+            try
+            {
+                ApplyBorderColor(window);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("win11-window theme border refresh failed", ex);
+            }
+        }
+    }
+
+    private static void ApplyBorderColor(Window window)
+    {
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        // v0.20 主题边框色：浅色 #D9E5F5，深色 #2A3A52（COLORREF 0x00BBGGRR）。
+        int borderColor = AppTheme.DwmBorderColorRef;
+        try
+        {
+            _ = NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("win11-window dwm border refresh failed", ex);
+        }
     }
 
     private static void ApplyDwm(Window window)
@@ -56,8 +135,8 @@ internal static class Win11Window
             int corner = NativeMethods.DWMWCP_ROUND;
             cornerHr = NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
 
-            // 风格 A 浅色细描边 #D9E5F5（COLORREF 0x00BBGGRR）。
-            int borderColor = 0x00F5E5D9;
+            // 风格 A 浅色细描边 #D9E5F5 / 深色 #2A3A52（COLORREF 0x00BBGGRR），随主题刷新。
+            int borderColor = AppTheme.DwmBorderColorRef;
             borderHr = NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
         }
         catch (Exception ex)
@@ -74,7 +153,7 @@ internal static class Win11Window
         var bar = new Grid
         {
             Height = TitleBarHeight,
-            Background = AppTheme.FrozenBrush(0xC6, 0xFF, 0xFF, 0xFF),
+            Background = AppTheme.TitleBarBackgroundBrush,
             VerticalAlignment = VerticalAlignment.Top,
             SnapsToDevicePixels = true,
         };
@@ -239,11 +318,11 @@ internal static class Win11Window
         template.VisualTree = border;
 
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.FrozenBrush(0xFF, 0xC4, 0x2B, 0x1C)) { TargetName = "border" });
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.ThemeBinding("CloseButtonHover")) { TargetName = "border" });
         template.Triggers.Add(hover);
 
         var pressed = new Trigger { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Value = true };
-        pressed.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.DangerPressedBrush) { TargetName = "border" });
+        pressed.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.ThemeBinding("DangerPressed")) { TargetName = "border" });
         template.Triggers.Add(pressed);
 
         return template;

@@ -303,10 +303,15 @@ public static class ActionPaths
     public static string GetTempActionsDirectory(string tempRoot) =>
         Path.Combine(tempRoot, "XhaiScreenCapture", "actions");
 
-    public static string BuildTempImagePath(string tempRoot, DateTime localTime, int sequence)
+    public static string BuildTempImagePath(string tempRoot, DateTime localTime, int sequence) =>
+        BuildTempImagePathInDirectory(GetTempActionsDirectory(tempRoot), localTime, sequence);
+
+    /// <summary>在指定 actions 目录生成动作临时图像路径（便携模式指向 XhaiScreenCapture-data\actions）。</summary>
+    public static string BuildTempImagePathInDirectory(string actionsDirectory, DateTime localTime, int sequence)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actionsDirectory);
         string fileName = $"action_{localTime:yyyyMMdd_HHmmss_fff}_{Math.Max(1, sequence)}.png";
-        return Path.Combine(GetTempActionsDirectory(tempRoot), fileName);
+        return Path.Combine(actionsDirectory, fileName);
     }
 }
 

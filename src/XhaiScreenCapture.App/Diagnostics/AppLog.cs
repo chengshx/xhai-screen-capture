@@ -1,27 +1,27 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using XhaiScreenCapture.App.Storage;
 using XhaiScreenCapture.Core.Branding;
 
 namespace XhaiScreenCapture.App.Diagnostics;
 
-/// <summary>轻量文件日志（%LOCALAPPDATA%\XhaiScreenCapture\app.log），用于排障与自动化验收。</summary>
+/// <summary>轻量文件日志（默认 %LOCALAPPDATA%\XhaiScreenCapture\app.log；v0.20 便携模式为 exe 同目录 XhaiScreenCapture-data\app.log），用于排障与自动化验收。</summary>
 internal static class AppLog
 {
     private static readonly object Gate = new();
     private static string? _path;
 
-    public static string LogDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XhaiScreenCapture");
+    public static string LogDirectory => AppPaths.LogDirectory;
 
-    public static string LogPath => _path ?? Path.Combine(LogDirectory, "app.log");
+    public static string LogPath => _path ?? AppPaths.LogPath;
 
     public static void Initialize()
     {
         try
         {
             Directory.CreateDirectory(LogDirectory);
-            _path = Path.Combine(LogDirectory, "app.log");
+            _path = AppPaths.LogPath;
             if (File.Exists(_path) && new FileInfo(_path).Length > 2_000_000)
             {
                 File.Delete(_path);

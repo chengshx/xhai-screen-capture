@@ -21,6 +21,8 @@ using XhaiScreenCapture.Core.Input;
 using XhaiScreenCapture.Core.Ocr;
 using XhaiScreenCapture.Core.Settings;
 using XhaiScreenCapture.Core.Ui;
+using AppThemeMode = XhaiScreenCapture.Core.Ui.ThemeMode;
+using AppThemeModes = XhaiScreenCapture.Core.Ui.ThemeModes;
 
 namespace XhaiScreenCapture.App.Settings;
 
@@ -259,6 +261,8 @@ internal sealed class SettingsWindow : Window
     private readonly Dictionary<ImageHostTrigger, Button> _imageHostTriggerButtons = new();
 
     // 界面与外观页
+    private AppThemeMode _themeMode = AppThemeMode.Light;
+    private readonly Dictionary<AppThemeMode, Button> _themeButtons = new();
     private CheckBox _toolbarLabelsBox = null!;
     private TextBox _fontBox = null!;
     private Button _fontDropButton = null!;
@@ -328,6 +332,7 @@ internal sealed class SettingsWindow : Window
         _imageQuality = Enum.IsDefined(current.ImageQuality) ? current.ImageQuality : ImageQuality.Medium;
         _customCommandTrigger = Enum.IsDefined(current.CustomCommandTrigger) ? current.CustomCommandTrigger : CustomCommandTrigger.AfterSave;
         _imageHostTrigger = Enum.IsDefined(current.ImageHostTrigger) ? current.ImageHostTrigger : ImageHostTrigger.Never;
+        _themeMode = Enum.IsDefined(current.ThemeMode) ? (AppThemeMode)current.ThemeMode : AppThemeMode.Light;
         _installedFonts = UiFontCatalog.Installed;
 
         Title = AppBrand.WindowTitle("设置");
@@ -1015,6 +1020,24 @@ internal sealed class SettingsWindow : Window
         UpdateThresholdEnabled();
 
         // ---- 界面与外观页控件 ----
+        foreach (AppThemeMode mode in AppThemeModes.All)
+        {
+            string label = AppThemeModes.GetDisplayName(mode);
+            double width = mode == AppThemeMode.System ? 104 : 74;
+            Button themeButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, width, 34);
+            AutomationProperties.SetName(themeButton, $"外观主题 {label}");
+            AppTheme.SetToolTip(themeButton, mode switch
+            {
+                AppThemeMode.Light => "浅色：默认风格 A",
+                AppThemeMode.Dark => "深色：深色配色（保留蓝青强调色）",
+                _ => "跟随系统：读取 Windows 应用深浅色设置并随系统变化自动切换",
+            });
+            AppThemeMode capturedMode = mode;
+            themeButton.Click += (_, _) => SelectThemeMode(capturedMode);
+            _themeButtons[mode] = themeButton;
+        }
+
+        UpdateThemeButtonVisuals();
         _toolbarLabelsBox = CreateCheckBox("工具栏显示文字标签", current.ToolbarLabels);
 
         _fontBox = new TextBox
@@ -1079,7 +1102,7 @@ internal sealed class SettingsWindow : Window
         _fontPreviewBorder = new Border
         {
             Background = AppTheme.FontPreviewGradientBrush,
-            BorderBrush = AppTheme.FrozenBrush(0xFF, 0xDB, 0xE7, 0xF6),
+            BorderBrush = AppTheme.PreviewBorderBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(11),
             Padding = new Thickness(15, 12, 15, 11),
@@ -1100,6 +1123,7 @@ internal sealed class SettingsWindow : Window
         ScrollViewer.SetVerticalScrollBarVisibility(_fontList, ScrollBarVisibility.Auto);
         AutomationProperties.SetName(_fontList, "界面字体列表");
         _fontList.KeyDown += OnFontListKeyDown;
+        AppTheme.ApplyThemedScrollBars(_fontList);
 
         _fontPopup = new Popup
         {
@@ -1118,7 +1142,7 @@ internal sealed class SettingsWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(4),
-            Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Direction = 270, Opacity = 0.18, Color = Color.FromRgb(0x25, 0x63, 0xEB) },
+            Effect = AppTheme.PopupShadow,
             Child = _fontList,
         };
 
@@ -1284,7 +1308,7 @@ internal sealed class SettingsWindow : Window
 
         var sideBorder = new Border
         {
-            Background = AppTheme.FrozenBrush(0xA8, 0xFF, 0xFF, 0xFF),
+            Background = AppTheme.SidebarBackgroundBrush,
             BorderBrush = AppTheme.BorderBrush,
             BorderThickness = new Thickness(0, 0, 1, 0),
             Child = navGrid,
@@ -2422,6 +2446,27 @@ internal sealed class SettingsWindow : Window
 
     private UIElement BuildAppearancePage()
     {
+        // v0.20 外观主题卡片（浅色 / 深色 / 跟随系统）
+        var themeTitle = CreateCardTitle("外观主题");
+        AutomationProperties.SetName(themeTitle, "设置项标题 外观主题");
+        var themeRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        AutomationProperties.SetName(themeRow, "外观主题选项");
+        foreach (AppThemeMode mode in AppThemeModes.All)
+        {
+            Button themeButton = _themeButtons[mode];
+            themeButton.Margin = new Thickness(0, 0, 8, 0);
+            themeRow.Children.Add(themeButton);
+        }
+
+        var themeStack = new StackPanel();
+        themeStack.Children.Add(themeTitle);
+        themeStack.Children.Add(themeRow);
+        themeStack.Children.Add(CreateHint(
+            "浅色为默认风格 A；深色使用深色配色并保留品牌蓝青渐变强调色；跟随系统读取 Windows 应用深浅色设置（AppsUseLightTheme），系统切换时自动更新。保存后立即生效、无需重启；截图与 OCR/预览内容不受主题影响。",
+            marginTop: 8));
+        var themeCard = AppTheme.CreateCard(themeStack, padding: 16, marginBottom: 11);
+        AutomationProperties.SetName(themeCard, "外观主题卡片");
+
         // 界面字体卡片
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -2466,6 +2511,7 @@ internal sealed class SettingsWindow : Window
         var toggleCard = AppTheme.CreateCard(toggleStack, padding: 16, marginBottom: 0);
 
         var page = new StackPanel();
+        page.Children.Add(themeCard);
         page.Children.Add(fontCard);
         page.Children.Add(toggleCard);
         return page;
@@ -2854,10 +2900,10 @@ internal sealed class SettingsWindow : Window
         border.AppendChild(presenter);
         template.VisualTree = border;
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.NeutralHoverBrush) { TargetName = "border" });
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.ThemeBinding("NeutralHover")) { TargetName = "border" });
         template.Triggers.Add(hover);
         var pressed = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
-        pressed.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.NeutralPressedBrush) { TargetName = "border" });
+        pressed.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.ThemeBinding("NeutralPressed")) { TargetName = "border" });
         template.Triggers.Add(pressed);
         return template;
     }
@@ -3562,6 +3608,20 @@ internal sealed class SettingsWindow : Window
     }
 
     private void UpdateImageHostTriggerVisuals() => ApplySegmentState(_imageHostTriggerButtons, _imageHostTrigger);
+
+    private void SelectThemeMode(AppThemeMode mode)
+    {
+        if (!Enum.IsDefined(mode))
+        {
+            return;
+        }
+
+        _themeMode = mode;
+        UpdateThemeButtonVisuals();
+        AppLog.Info($"settings theme-mode selected={AppThemeModes.ToSettingsValue(mode)}");
+    }
+
+    private void UpdateThemeButtonVisuals() => ApplySegmentState(_themeButtons, _themeMode);
 
     private static void StyleSegmentButton(Button button, bool active)
     {
@@ -4556,10 +4616,10 @@ internal sealed class SettingsWindow : Window
         template.VisualTree = border;
 
         var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.NeutralHoverBrush) { TargetName = "border" });
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.ThemeBinding("NeutralHover")) { TargetName = "border" });
         template.Triggers.Add(hover);
         var selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
-        selected.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.AccentSoftBrush) { TargetName = "border" });
+        selected.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.ThemeBinding("AccentSoft")) { TargetName = "border" });
         template.Triggers.Add(selected);
         return template;
     }
@@ -5000,6 +5060,7 @@ internal sealed class SettingsWindow : Window
             ImageHostField = imageHostField,
             ImageHostLinkPath = imageHostLinkPath,
             ImageHostTrigger = _imageHostTrigger,
+            ThemeMode = _themeMode,
         };
 
         SettingsApplyResult result;

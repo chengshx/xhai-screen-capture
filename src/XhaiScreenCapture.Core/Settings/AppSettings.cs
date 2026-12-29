@@ -5,6 +5,7 @@ using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Input;
 using XhaiScreenCapture.Core.Ocr;
+using XhaiScreenCapture.Core.Ui;
 
 namespace XhaiScreenCapture.Core.Settings;
 
@@ -168,6 +169,9 @@ public sealed record AppSettings
 
     /// <summary>v0.19：图床自动上传时机（不自动默认 / 保存后 / 复制后 / 保存与复制后）。</summary>
     public ImageHostTrigger ImageHostTrigger { get; init; } = ImageHostTrigger.Never;
+
+    /// <summary>v0.20：界面主题（浅色 Light 默认风格 A / 深色 Dark / 跟随系统 System）。</summary>
+    public ThemeMode ThemeMode { get; init; } = ThemeMode.Light;
 
     public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
 

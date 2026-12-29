@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -6,6 +7,9 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using CoreThemeMode = XhaiScreenCapture.Core.Ui.ThemeMode;
+using CoreThemeModes = XhaiScreenCapture.Core.Ui.ThemeModes;
 using XhaiScreenCapture.App.Autostart;
 using XhaiScreenCapture.App.Capture;
 using XhaiScreenCapture.App.Diagnostics;
@@ -17,6 +21,7 @@ using XhaiScreenCapture.App.Ocr;
 using XhaiScreenCapture.App.Overlay;
 using XhaiScreenCapture.App.Pinning;
 using XhaiScreenCapture.App.Settings;
+using XhaiScreenCapture.App.Storage;
 using XhaiScreenCapture.App.Tray;
 using XhaiScreenCapture.App.Ui;
 using XhaiScreenCapture.App.Windows;
@@ -96,11 +101,20 @@ public partial class XhaiApp : System.Windows.Application
     private bool _silentStartup;
     private bool _exiting;
     private bool _pinsPersistedOnExit;
+    private const int WmSettingChange = 0x001A;
+    private DispatcherTimer? _themeWatchTimer;
+    private CoreThemeMode _themeMode = CoreThemeMode.Light;
+    private bool _effectiveDark;
+    private bool _themeAppliedOnce;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // v0.20：AppPaths 必须在 AppLog.Initialize 之前初始化（便携模式日志改写到 exe 同目录 XhaiScreenCapture-data）。
+        AppPaths.Initialize();
         AppLog.Initialize();
+        AppLog.Info($"paths portable={AppPaths.IsPortable} exeDir=\"{AppPaths.ExeDirectory}\" root=\"{AppPaths.RootDirectory}\" settings=\"{AppPaths.SettingsPath}\" log=\"{AppPaths.LogPath}\" history=\"{AppPaths.HistoryDirectory}\" pins=\"{AppPaths.PinsDirectory}\" actions=\"{AppPaths.ActionsDirectory}\"");
+        ApplyThemeForEarlyDialogs();
         DispatcherUnhandledException += (_, args) => AppLog.Error("dispatcher-unhandled", args.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, args) => AppLog.Error("appdomain-unhandled", args.ExceptionObject as Exception);
         UiFontService.EnsureDefault();
@@ -142,6 +156,27 @@ public partial class XhaiApp : System.Windows.Application
         }
     }
 
+    /// <summary>v0.20：在单实例检测/启动失败提示等早期 AppDialog 之前按已保存 themeMode 应用主题，确保消息框也随主题着色。</summary>
+    private void ApplyThemeForEarlyDialogs()
+    {
+        try
+        {
+            string path = GetSettingsPath();
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            SettingsParseResult parsed = SettingsCodec.Parse(File.ReadAllText(path));
+            CoreThemeMode mode = Enum.IsDefined(parsed.Settings.ThemeMode) ? parsed.Settings.ThemeMode : CoreThemeMode.Light;
+            AppTheme.ApplyTheme(ResolveEffectiveDark(mode));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("apply theme before early dialogs failed", ex);
+        }
+    }
+
     private void InitializeTrayAndHotkey(IReadOnlyList<string> args)
     {
         // 隐藏的 message-only 窗口：接收 WM_HOTKEY 与托盘回调消息。
@@ -177,6 +212,9 @@ public partial class XhaiApp : System.Windows.Application
         {
             AppLog.Info($"startup-warning: {warning.Replace('\n', ' ')}");
         }
+
+        _themeMode = Enum.IsDefined(_settings.ThemeMode) ? _settings.ThemeMode : CoreThemeMode.Light;
+        ApplyThemeForMode(_themeMode, "startup", forceLog: true);
 
         UiFontService.Apply(_settings.UiFont);
         AppLog.Info($"autostart registry-enabled={AutostartManager.IsEnabled()} settings-autostart={_settings.Autostart} host-framework-dependent={AutostartManager.IsFrameworkDependentHost()}");
@@ -393,6 +431,7 @@ public partial class XhaiApp : System.Windows.Application
 
         AppLog.Info($"v0.17 settings ocrLanguage={OcrLanguageModes.ToSettingsValue(_settings.OcrLanguage)} restorePinsOnStartup={_settings.RestorePinsOnStartup}");
         AppLog.Info($"v0.18 settings saveFormat={SaveFormats.ToSettingsValue(_settings.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(_settings.ImageQuality)} captureSaveHotkey={(string.IsNullOrEmpty(_settings.CaptureSaveHotkey) ? "<disabled>" : _settings.CaptureSaveHotkey)} capturePinHotkey={(string.IsNullOrEmpty(_settings.CapturePinHotkey) ? "<disabled>" : _settings.CapturePinHotkey)} captureOcrHotkey={(string.IsNullOrEmpty(_settings.CaptureOcrHotkey) ? "<disabled>" : _settings.CaptureOcrHotkey)}");
+        AppLog.Info($"v0.20 settings themeMode={CoreThemeModes.ToSettingsValue(_settings.ThemeMode)}");
         AppLog.Info($"v0.19 settings customCommandEnabled={_settings.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(_settings.CustomCommandTrigger)} {ActionLogFields.CommandSummary(_settings.CustomCommand)} imageHostEnabled={_settings.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(_settings.ImageHostTrigger)} imageHostField={_settings.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(_settings.ImageHostLinkPath) ? "<body>" : _settings.ImageHostLinkPath)} {ActionLogFields.UrlSummary(_settings.ImageHostUrl)} {ActionLogFields.HeadersSummary(_settings.ImageHostHeaders)}");
 
         // 空闲时在屏幕外预热一次，消除首次热键的 JIT / 模板 / 字体冷启动开销。
@@ -602,8 +641,108 @@ public partial class XhaiApp : System.Windows.Application
             : (settingsGesture, null, "settings");
     }
 
-    private static string GetSettingsPath() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "XhaiScreenCapture", "settings.json");
+    private static string GetSettingsPath() => AppPaths.SettingsPath;
+
+    private static bool ReadSystemPrefersDark()
+    {
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                writable: false);
+            object? raw = key?.GetValue("AppsUseLightTheme");
+            if (raw is null)
+            {
+                return false;
+            }
+
+            return Convert.ToInt32(raw, CultureInfo.InvariantCulture) == 0;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("read AppsUseLightTheme failed", ex);
+            return false;
+        }
+    }
+
+    private bool ResolveEffectiveDark(CoreThemeMode mode) => mode switch
+    {
+        CoreThemeMode.Dark => true,
+        CoreThemeMode.System => ReadSystemPrefersDark(),
+        _ => false,
+    };
+
+    private void ApplyThemeForMode(CoreThemeMode mode, string reason, bool forceLog = false)
+    {
+        if (!Enum.IsDefined(mode))
+        {
+            mode = CoreThemeMode.Light;
+        }
+
+        _themeMode = mode;
+        bool systemDark = ReadSystemPrefersDark();
+        bool dark = mode switch
+        {
+            CoreThemeMode.Dark => true,
+            CoreThemeMode.System => systemDark,
+            _ => false,
+        };
+        bool wasApplied = _themeAppliedOnce;
+        bool previousDark = _effectiveDark;
+        AppTheme.ApplyTheme(dark);
+        _effectiveDark = dark;
+        _themeAppliedOnce = true;
+        UpdateThemeWatchTimer();
+        if (forceLog || !wasApplied || previousDark != dark)
+        {
+            AppLog.Info($"theme mode={CoreThemeModes.ToSettingsValue(mode)} effective={(dark ? "dark" : "light")} systemPrefersDark={systemDark} reason={reason}");
+        }
+    }
+
+    private void UpdateThemeWatchTimer()
+    {
+        if (_themeMode != CoreThemeMode.System)
+        {
+            _themeWatchTimer?.Stop();
+            return;
+        }
+
+        if (_themeWatchTimer is null)
+        {
+            _themeWatchTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(800),
+            };
+            _themeWatchTimer.Tick += (_, _) => CheckSystemThemeChange("timer");
+        }
+
+        _themeWatchTimer.Start();
+    }
+
+    private void CheckSystemThemeChange(string reason)
+    {
+        if (_themeMode != CoreThemeMode.System || _exiting)
+        {
+            return;
+        }
+
+        bool dark = ReadSystemPrefersDark();
+        if (dark != _effectiveDark)
+        {
+            ApplyThemeForMode(CoreThemeMode.System, reason);
+        }
+    }
+
+    private void StopThemeWatchTimer()
+    {
+        if (_themeWatchTimer is null)
+        {
+            return;
+        }
+
+        _themeWatchTimer.Stop();
+        _themeWatchTimer = null;
+    }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
@@ -653,6 +792,10 @@ public partial class XhaiApp : System.Windows.Application
         else if (msg == NativeMethods.WM_TRAYICON)
         {
             _tray?.HandleMessage(msg, wParam, lParam, ref handled);
+        }
+        else if (msg == WmSettingChange)
+        {
+            Dispatcher.BeginInvoke(new Action(() => CheckSystemThemeChange("settingchange")), DispatcherPriority.Background);
         }
         else if (msg == NativeMethods.WM_DISPLAYCHANGE)
         {
@@ -1697,6 +1840,7 @@ public partial class XhaiApp : System.Windows.Application
                 ImageHostField = normalizedImageHostField,
                 ImageHostLinkPath = normalizedImageHostLinkPath,
                 ImageHostTrigger = Enum.IsDefined(requested.ImageHostTrigger) ? requested.ImageHostTrigger : ImageHostTrigger.Never,
+                ThemeMode = Enum.IsDefined(requested.ThemeMode) ? requested.ThemeMode : CoreThemeMode.Light,
             };
 
             try
@@ -1725,6 +1869,15 @@ public partial class XhaiApp : System.Windows.Application
             _settings = final;
             try
             {
+                ApplyThemeForMode(final.ThemeMode, "settings");
+            }
+            catch (Exception themeEx)
+            {
+                AppLog.Error("apply theme after settings save failed", themeEx);
+            }
+
+            try
+            {
                 UiFontService.Apply(final.UiFont);
             }
             catch (Exception fontEx)
@@ -1733,7 +1886,7 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             UpdateTrayHotkeyUi();
-            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} ocrLanguage={OcrLanguageModes.ToSettingsValue(final.OcrLanguage)} restorePinsOnStartup={final.RestorePinsOnStartup} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" saveFormat={SaveFormats.ToSettingsValue(final.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(final.ImageQuality)} quickSaveHotkey={(string.IsNullOrEmpty(final.CaptureSaveHotkey) ? "<disabled>" : final.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(string.IsNullOrEmpty(final.CapturePinHotkey) ? "<disabled>" : final.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(string.IsNullOrEmpty(final.CaptureOcrHotkey) ? "<disabled>" : final.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} customCommandEnabled={final.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(final.CustomCommandTrigger)} customCommandChars={final.CustomCommand.Length} imageHostEnabled={final.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(final.ImageHostTrigger)} imageHostField={final.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(final.ImageHostLinkPath) ? "<body>" : final.ImageHostLinkPath)} imageHostUrlChars={final.ImageHostUrl.Length} imageHostHeaderLines={(string.IsNullOrEmpty(final.ImageHostHeaders) ? 0 : final.ImageHostHeaders.Count(c => c == '\n') + 1)} warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged} quickSaveChanged={quickSaveChanged} quickPinChanged={quickPinChanged} quickOcrChanged={quickOcrChanged}");
+            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} ocrLanguage={OcrLanguageModes.ToSettingsValue(final.OcrLanguage)} restorePinsOnStartup={final.RestorePinsOnStartup} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" saveFormat={SaveFormats.ToSettingsValue(final.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(final.ImageQuality)} quickSaveHotkey={(string.IsNullOrEmpty(final.CaptureSaveHotkey) ? "<disabled>" : final.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(string.IsNullOrEmpty(final.CapturePinHotkey) ? "<disabled>" : final.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(string.IsNullOrEmpty(final.CaptureOcrHotkey) ? "<disabled>" : final.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} customCommandEnabled={final.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(final.CustomCommandTrigger)} customCommandChars={final.CustomCommand.Length} imageHostEnabled={final.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(final.ImageHostTrigger)} imageHostField={final.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(final.ImageHostLinkPath) ? "<body>" : final.ImageHostLinkPath)} imageHostUrlChars={final.ImageHostUrl.Length} imageHostHeaderLines={(string.IsNullOrEmpty(final.ImageHostHeaders) ? 0 : final.ImageHostHeaders.Count(c => c == '\n') + 1)} themeMode={CoreThemeModes.ToSettingsValue(final.ThemeMode)} warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged} quickSaveChanged={quickSaveChanged} quickPinChanged={quickPinChanged} quickOcrChanged={quickOcrChanged}");
             return SettingsApplyResult.Ok("设置已保存", warning);
         }
         catch (Exception ex)
@@ -1844,17 +1997,9 @@ public partial class XhaiApp : System.Windows.Application
 
     // ------------------------------------------------------------------ v0.15 历史 / 自动动作 / 贴图
 
-    private static string GetHistoryDirectoryPath() =>
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "XhaiScreenCapture",
-            "history");
+    private static string GetHistoryDirectoryPath() => AppPaths.HistoryDirectory;
 
-    private static string GetPinsDirectoryPath() =>
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "XhaiScreenCapture",
-            "pins");
+    private static string GetPinsDirectoryPath() => AppPaths.PinsDirectory;
 
     private PinManager EnsurePinManager()
     {
@@ -2195,6 +2340,7 @@ public partial class XhaiApp : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         _exiting = true;
+        StopThemeWatchTimer();
         // 若未经 ExitApplication 直接进入关闭流程，仍尽量保存当前贴图（通常此时窗口已被 WPF 关闭，列表为空则不动磁盘）。
         if (!_pinsPersistedOnExit && _pinManager is { Count: > 0 })
         {

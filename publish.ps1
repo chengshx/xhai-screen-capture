@@ -1,7 +1,8 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  发布 便捷截屏小工具（xhai-screen-capture）v0.19.0 的 Windows x64 自包含单文件版本到 dist\win-x64\XhaiScreenCapture.exe。
+  发布 便捷截屏小工具（xhai-screen-capture）v0.20.0 的 Windows x64 自包含单文件版本到 dist\win-x64\XhaiScreenCapture.exe，
+  并生成便携版 zip（dist\XhaiScreenCapture-<版本>-portable-win-x64.zip：exe + portable.txt + 便携版说明.txt）。
 .DESCRIPTION
   - Release + win-x64 + self-contained（目标机器无需安装 .NET 运行时）；
   - 单文件、压缩、原生库随包自解压（WPF/WinForms 单文件必需 IncludeNativeLibrariesForSelfExtract）；
@@ -79,6 +80,73 @@ foreach ($unexpected in @('XhaiScreenCapture.runtimeconfig.json', 'XhaiScreenCap
         throw "发布目录出现非单文件产物: $unexpected"
     }
 }
+
+# ---- v0.20 便携版 zip：自包含单文件 exe + 空 portable.txt 标记 + 便携版说明.txt ----
+$csprojText = Get-Content -LiteralPath $project -Raw -Encoding UTF8
+$versionMatch = [regex]::Match($csprojText, '<Version>\s*([^<]+?)\s*</Version>')
+if (-not $versionMatch.Success) {
+    throw '无法从 csproj 读取 <Version>'
+}
+$version = $versionMatch.Groups[1].Value.Trim()
+$distDir = Join-Path $root 'dist'
+$portableZip = Join-Path $distDir ("XhaiScreenCapture-{0}-portable-win-x64.zip" -f $version)
+$stageDir = Join-Path $env:TEMP ("XhaiScreenCapture-portable-stage-" + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+try {
+    Copy-Item -LiteralPath $exe -Destination (Join-Path $stageDir 'XhaiScreenCapture.exe') -Force
+    # portable.txt 必须为空文件（仅作为存在性标记）。
+    [System.IO.File]::WriteAllBytes((Join-Path $stageDir 'portable.txt'), [byte[]]@())
+    $note = @"
+便捷截屏小工具 v$version 便携版说明
+====================================
+1. 解压即用：本压缩包内为自包含单文件 XhaiScreenCapture.exe，无需安装 .NET 运行时，直接双击运行即可。
+2. 数据位置：只要 exe 同目录保留 portable.txt 空标记文件，程序就会把全部用户数据保存到 exe 同目录的 XhaiScreenCapture-data\ 目录中（包括 settings.json、app.log、history\、pins\、actions\ 等），不会写入 %APPDATA% 或 %LOCALAPPDATA%。
+3. 便携标记：请勿删除 portable.txt；如果删除它再运行，同一个 exe 将按安装版路径使用 %APPDATA%\XhaiScreenCapture 与 %LOCALAPPDATA%\XhaiScreenCapture。
+4. 清理/迁移：关闭程序后，直接删除整个解压目录即可完成清理；把整个目录（连同 XhaiScreenCapture-data\）复制到 U 盘或另一台电脑即可迁移设置、历史与贴图。
+5. 开机自启：便携版若开启开机自启，仍写入当前 exe 的完整路径；移动目录后请重新保存设置。
+"@
+    $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+    [System.IO.File]::WriteAllText((Join-Path $stageDir '便携版说明.txt'), $note, $utf8Bom)
+
+    if (Test-Path -LiteralPath $portableZip) {
+        Remove-Item -LiteralPath $portableZip -Force
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $portableZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+} finally {
+    if (Test-Path -LiteralPath $stageDir) {
+        Remove-Item -LiteralPath $stageDir -Recurse -Force
+    }
+}
+
+# 校验 zip 根目录清单：恰好 XhaiScreenCapture.exe、portable.txt、便携版说明.txt 三个文件，且 portable.txt 为 0 字节。
+$zip = [System.IO.Compression.ZipFile]::OpenRead($portableZip)
+try {
+    $entryNames = @($zip.Entries | ForEach-Object { $_.FullName } | Sort-Object)
+    $expectedNames = @('portable.txt', 'XhaiScreenCapture.exe', '便携版说明.txt') | Sort-Object
+    if (($entryNames -join '|') -ne ($expectedNames -join '|')) {
+        throw ("便携版 zip 文件清单不符合预期: " + ($entryNames -join ', '))
+    }
+    $markerEntry = $zip.Entries | Where-Object { $_.FullName -eq 'portable.txt' }
+    if ($markerEntry.Length -ne 0) {
+        throw "portable.txt 必须为空文件，实际 $($markerEntry.Length) 字节"
+    }
+    $zipExeEntry = $zip.Entries | Where-Object { $_.FullName -eq 'XhaiScreenCapture.exe' }
+    if ($zipExeEntry.Length -ne $exeItem.Length) {
+        throw "zip 内 exe 大小与发布产物不一致: $($zipExeEntry.Length) != $($exeItem.Length)"
+    }
+} finally {
+    $zip.Dispose()
+}
+
+$zipItem = Get-Item -LiteralPath $portableZip
+$shaZip = [System.Security.Cryptography.SHA256]::Create()
+$zipStream = [System.IO.File]::OpenRead($portableZip)
+try { $zipHash = ([System.BitConverter]::ToString($shaZip.ComputeHash($zipStream))).Replace('-', '') } finally { $zipStream.Dispose(); $shaZip.Dispose() }
+Write-Host ("[publish] 便携版 zip: {0}" -f $portableZip)
+Write-Host ("[publish] 便携版 zip 大小: {0:N2} MB ({1} bytes)" -f ($zipItem.Length / 1MB), $zipItem.Length)
+Write-Host ("[publish] 便携版 zip 文件清单: {0}" -f (($expectedNames | Sort-Object) -join ', '))
+Write-Host "[publish] 便携版 zip SHA256: $zipHash"
 
 if (-not $SkipVerify) {
     # 干净环境启动冒烟：清空 DOTNET_ROOT 并把 PATH 缩到最小，确认自包含单文件可直接运行。

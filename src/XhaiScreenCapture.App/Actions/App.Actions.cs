@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Windows.Media.Imaging;
 using XhaiScreenCapture.App.Diagnostics;
+using XhaiScreenCapture.App.Storage;
 using XhaiScreenCapture.App.Output;
 using XhaiScreenCapture.Core.Actions;
 using XhaiScreenCapture.Core.Export;
@@ -210,7 +211,7 @@ public partial class XhaiApp
             }
             else
             {
-                string tempPath = ActionPaths.BuildTempImagePath(Path.GetTempPath(), DateTime.Now, ActionPaths.NextSequence());
+                string tempPath = ActionPaths.BuildTempImagePathInDirectory(AppPaths.ActionsDirectory, DateTime.Now, ActionPaths.NextSequence());
                 string? directory = Path.GetDirectoryName(tempPath);
                 if (!string.IsNullOrEmpty(directory))
                 {

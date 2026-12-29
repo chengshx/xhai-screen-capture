@@ -229,7 +229,7 @@ internal sealed class HistoryWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(14),
             Padding = new Thickness(8, 8, 4, 8),
-            Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 5, Direction = 270, Opacity = 0.10, Color = Color.FromRgb(0x25, 0x63, 0xEB) },
+            Effect = AppTheme.HistoryCardShadow,
             Child = cardContent,
             SnapsToDevicePixels = true,
         };
@@ -366,13 +366,13 @@ internal sealed class HistoryWindow : Window
         template.VisualTree = border;
 
         var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.SurfaceMutedBrush) { TargetName = "bd" });
-        hover.Setters.Add(new Setter(Border.BorderBrushProperty, AppTheme.BorderBrush) { TargetName = "bd" });
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.ThemeBinding("SurfaceMuted")) { TargetName = "bd" });
+        hover.Setters.Add(new Setter(Border.BorderBrushProperty, AppTheme.ThemeBinding("Border")) { TargetName = "bd" });
         template.Triggers.Add(hover);
 
         var selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
-        selected.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.AccentSoftBrush) { TargetName = "bd" });
-        selected.Setters.Add(new Setter(Border.BorderBrushProperty, AppTheme.AccentBrush) { TargetName = "bd" });
+        selected.Setters.Add(new Setter(Border.BackgroundProperty, AppTheme.ThemeBinding("AccentSoft")) { TargetName = "bd" });
+        selected.Setters.Add(new Setter(Border.BorderBrushProperty, AppTheme.ThemeBinding("Accent")) { TargetName = "bd" });
         template.Triggers.Add(selected);
 
         return template;
