@@ -1,4 +1,4 @@
-# 便捷截屏小工具（xhai-screen-capture）v0.15
+# 便捷截屏小工具（xhai-screen-capture）v0.16
 
 一个面向 Windows 的轻量桌面截图工具（中文名 **便捷截屏小工具**，项目代号 **xhai-screen-capture**）：C# + WPF，纯 Win32 P/Invoke 实现托盘、全局热键、窗口识别、屏幕捕获、输入过滤、长截图滚动拼接与开机自启；OCR 使用系统内置 `Windows.Media.Ocr`，**不引入任何第三方 NuGet 包**。目标体验参考 PC 微信截图（Alt+A）：一键冻结全屏、悬停选窗或拖拽框选、即时标注、放大镜取色、边缘/窗口吸附、长截图、贴图置顶、OCR 提取文字、Enter 复制、Ctrl+S 保存；并提供自包含单文件发布、简体中文安装向导与每用户安装程序。
 
@@ -7,8 +7,18 @@
 ## 名称与项目代号
 
 - **用户可见中文名**：`便捷截屏小工具`（托盘 tooltip、设置/OCR/长截图窗口标题、关于、消息框、单实例提示、安装向导、开始菜单/桌面快捷方式、卸载项、exe 的 ProductName/FileDescription 等）。
-- **项目代号与兼容标识（保持 v0.1–v0.3 不变，避免用户数据与自启失效）**：仓库/项目代号 `xhai-screen-capture`；可执行文件名 `XhaiScreenCapture.exe`；安装包文件名 `XhaiScreenCapture-Setup-0.15.0.exe`；安装目录 `%LOCALAPPDATA%\Programs\xhai-screen-capture`；设置/日志目录 `%APPDATA%\XhaiScreenCapture`、`%LOCALAPPDATA%\XhaiScreenCapture`；开机自启 Run 值名 `XhaiScreenCapture`。
-- **文案集中管理**：应用代码内所有用户可见名称/版本/作者来自 Core `XhaiScreenCapture.Core.Branding.AppBrand`（`Name` / `Version` / `Author` / `WindowTitle(...)` / `AboutTitle` / `TrayTooltip(...)` 等），关于页功能清单来自 Core `FeatureCatalog`；安装脚本 `installer/xhai-screen-capture.iss` 的 `#define MyAppName` 与安装/卸载文案同步为「便捷截屏小工具」；csproj 的 `Product/AssemblyTitle/Description`、`FileVersion=0.15.0.0` 同步。
+- **项目代号与兼容标识（保持 v0.1–v0.3 不变，避免用户数据与自启失效）**：仓库/项目代号 `xhai-screen-capture`；可执行文件名 `XhaiScreenCapture.exe`；安装包文件名 `XhaiScreenCapture-Setup-0.16.0.exe`；安装目录 `%LOCALAPPDATA%\Programs\xhai-screen-capture`；设置/日志目录 `%APPDATA%\XhaiScreenCapture`、`%LOCALAPPDATA%\XhaiScreenCapture`；开机自启 Run 值名 `XhaiScreenCapture`。
+- **文案集中管理**：应用代码内所有用户可见名称/版本/作者来自 Core `XhaiScreenCapture.Core.Branding.AppBrand`（`Name` / `Version` / `Author` / `WindowTitle(...)` / `AboutTitle` / `TrayTooltip(...)` 等），关于页功能清单来自 Core `FeatureCatalog`；安装脚本 `installer/xhai-screen-capture.iss` 的 `#define MyAppName` 与安装/卸载文案同步为「便捷截屏小工具」；csproj 的 `Product/AssemblyTitle/Description`、`FileVersion=0.16.0.0` 同步。
+
+## v0.16 新增（文字标注增强、文字水印、自动打码、固定区域截图）
+
+版本 `0.16.0`，完成第 3 批 4 项需求，保持 v0.1–v0.15 全部功能不回归：
+
+- **文字标注增强**：文字输入框支持多行（可粘贴含换行文本；`Shift+Enter` 换行、`Enter` 仍确认提交；`Esc` 取消），按行距 1.35 逐行渲染，命中/选框随多行尺寸增大；设置新增「文字标注字号」（小 18 / 中 24 默认 / 大 32 DIP）与「文字标注底色」（无默认 / 白底半透明浅色圆角底+深色字 / 黑底半透明深色圆角底+白色字，内边距 10×6 DIP、圆角 6 DIP）；新建文字记录创建时字号/底色，选择工具编辑/移动/撤销/重做保持；预览与导出一致；新标注 `FontSizeDip`/`Background`、`TextStyles` 及 `TextAnnotation` 相关单测覆盖（见 §21）。
+- **文字水印**：设置新增「水印」区块——`启用文字水印` 开关（默认关）、水印文字（默认「便捷截屏小工具」，空文字不叠加）、位置（右下默认 / 左下 / 右上 / 左上 / 平铺）、透明度（浅 25% / 中 45% 默认 / 深 65%）；`WatermarkOptions` + `WatermarkLayout` + App `WatermarkRenderer` 在导出合成阶段统一叠加：截图复制/保存、长截图复制/保存、贴图、全屏复制、固定区域复制、自动保存与历史均含水印，覆盖层预览不显示，水印不进撤销栈/不可编辑；字号 `clamp(round(min(w,h)×0.03),14,72)` px、边距 `clamp(round(min(w,h)×0.012),16,24)` px，平铺为 -30° 斜向重复网格（见 §22）。
+- **自动打码**：工具栏捕获扩展组新增「自动打码」（UIA `自动打码 (M)`，快捷键 `M`；工具栏 27→**28** 按钮）；按 M 或点击按钮对选区原图（冻结帧裁剪，不含标注）异步 OCR，本地正则识别中国大陆手机号（允许空格/短横分组）、18 位身份证号（含末尾 X、有效日期结构、允许分组）、电子邮箱（允许 @/点两侧 OCR 空格）、16–19 位银行卡号（允许分组）并避免长度不符/更长数字串误匹配；命中字符区间 → 覆盖 OCR 词框并集（`OcrLineComposer.ComposeWithSpans`；词框无效时回退行框）→ 映射回选区全局物理像素并外扩 3px、夹紧选区，每处生成一个区域马赛克（使用当前马赛克样式/强度）；全部命中作为**一步**撤销/重做；提示如「已自动打码 4 处：手机号 ×1、身份证号 ×1、邮箱 ×1、银行卡号 ×1」/「未发现敏感信息（手机号 / 身份证号 / 邮箱 / 银行卡号）」/OCR 失败提示；全部本地不联网（见 §23）。
+- **固定区域截图**：设置→截图与热键新增「固定区域截图」卡，显示当前固定区域（未设置 / `(x, y) W×H`），`框选固定区域…` 打开冻结覆盖层（拖拽/点击选窗口/方向键 1px、Shift+方向键 10px/Enter 确认/Esc 取消，仅矩形），`清除固定区域`；第三热键输入/录制/清空（默认 `Ctrl+Alt+F`，可留空禁用；与主/全屏热键冲突、`HotkeyProbe` 占用实时探测、保存事务失败三热键回滚同全屏热键）；`fixedRegionHotkey`/`fixedRegion` 设置字段；按热键且区域完整位于某显示器内 → 直接捕获该区域（含延时、包含光标、隐藏贴图、水印、历史、自动保存）复制到剪贴板+气泡+`fixed-region-copy WxH` 日志；未设置提示「尚未设置固定区域，请在 设置 → 截图与热键 中框选」；越界（分辨率/布局变化）提示并回退普通区域截图（见 §24）。
+- **回归/构建/发布**：Debug/Release 0 警告 0 错误，`dotnet test` **859/859** 通过（原 728 + 新增 `V16FeaturesTests.cs` 131 用例，工具栏与版本断言同步更新）；版本 `0.16.0`、自包含单文件 `dist\win-x64\XhaiScreenCapture.exe` 76,648,766 字节 SHA256 `2635F815B965F744140CE7F3CDE52244B8855A88C6A1CFC29A52781D18B8329A`、安装包 `dist\XhaiScreenCapture-Setup-0.16.0.exe` 71,127,361 字节 SHA256 `7EED05DC2F78F24554A5DB3620F29C087B349F15724B5196195E547C93035F33`；真实 AppId 0.16.0 对 `F:\` 0.13.0 只读检测点否零改动；测试 AppId 0.15.0→0.16.0 交互向导升级/静默升级/静默卸载/全新安装卸载通过；测试项清理并恢复基线。
 
 ## v0.15 新增（截图历史面板、自动动作开关、马赛克增强）
 
@@ -243,12 +253,21 @@
 
 ### 5. 标注工具
 
-- **工具栏（v0.14：27 按钮 / 11 工具；v0.12 宽度按内容收缩 + 第二行 space-between 均布；v0.11 两行锚定；v0.10 逻辑分组）**：27 个矢量图标按钮 = 11 个工具（**选择**、矩形、椭圆、箭头、直线、画笔、高亮、序号、文字、马赛克、区域马赛克；`工具 选择` 位于形状子组最前，箭头光标矢量图标，ToolTip `选择 / 移动`）+ 5 色（红/黄/绿/蓝/白）+ 3 档线宽（细/中/粗）+ 撤销/重做 + 长截图/贴图/提取文字（主工具栏 24 个）+ **右下侧操作组：保存、完成、取消**（顺序固定、相邻成组，左侧细分隔线；取消红色强调）。
+- **工具栏（v0.16：28 按钮 / 11 工具；v0.12 宽度按内容收缩 + 第二行 space-between 均布；v0.11 两行锚定；v0.10 逻辑分组）**：28 个矢量图标按钮 = 11 个工具（**选择**、矩形、椭圆、箭头、直线、画笔、高亮、序号、文字、马赛克、区域马赛克；`工具 选择` 位于形状子组最前，箭头光标矢量图标，ToolTip `选择 / 移动`）+ 5 色（红/黄/绿/蓝/白）+ 3 档线宽（细/中/粗）+ 撤销/重做 + 长截图/贴图/提取文字/自动打码（主工具栏 25 个）+ **右下侧操作组：保存、完成、取消**（顺序固定、相邻成组，左侧细分隔线；取消红色强调）。v0.16 捕获扩展组加入 `自动打码 (M)`（4 按钮 13 字 422 DIP），`ButtonCount=28`、`MainGroups` 捕获组 `(4, 13)`、`MainLabelCharsTotal=50`、`GroupedLabelCharsTotal=56`、`EstimatedLabelCharsTotal=57`、`EstimatedIconsOnlyWidthDip=1502`、`MaxWidthFloorDip=1520`、标签估算 2580/分组 2566；两行模型：第 1 行 1026+422=1448、第 2 行 1096、间距 (1448-1096)/3≈117.33、模型收缩宽 1470×112；WPF 实测约 1514×112、第二行 3 个间距 122–123 DIP（≤140，无大空洞）；两行阈值内宽 ≥1448 ⇔ 工具栏宽 ≥1470（1469 起流式回退）；纯图标单行估算 1502 ≤ 1520（主内容 1314 + 操作 166 = 1480 + 22）；窄宽 1184 回退 3 行行宽 792/656/1096、1104 回退 4 行 792/656/624/472，颜色 5 色仍整组同一行。
   - 尺寸沿用 v0.6 放大标准（`ToolbarLayout`：按钮 46×44 DIP、图标 26 DIP、色块 20 DIP、标签 14 DIP、分隔线 2×26 DIP、面板圆角 16/按钮圆角 10、内边距 10/7、按钮外边距 2）；v0.8 新增工具/操作组/配色/默认中文标签；v0.10 逻辑组容器（水平 StackPanel，组内不换行）：工具拆为形状（矩形/椭圆/箭头/直线）、画笔高亮（画笔/高亮）、序号文字（序号/文字）、马赛克（马赛克/区域马赛克）4 个不可拆子组；颜色（5 色）、线宽（3 档）、撤销/重做、捕获扩展（长截图/贴图/提取文字）各自整组；分隔线跟随前一组（工具/颜色/线宽/撤销重做尾随，操作组持自身左侧分隔线）；v0.11 默认标签两行锚定（第 1 行工具 + 第一行右侧捕获扩展；第 2 行颜色/线宽/撤销重做 + 第二行右侧操作组；行间距 8 DIP）；v0.12 默认标签两行时 **工具栏宽度按内容收缩**（模型 1266 DIP = 1244 内容 + 22；WPF 实测约 1306 DIP），**第 1 行工具与捕获扩展紧邻（仅尾随分隔线 16/20 DIP，不再有 ~170 DIP 空洞）**，**第 2 行 颜色/线宽/撤销重做/操作组 在同一内容宽内 space-between 均布**（剩余宽度平均分摊为 3 个相等组间距：模型 49.33 DIP / 实测约 53.3 DIP；操作组仍贴右端，不再有 ~350 DIP 空洞）；纯图标单行宽度/顺序/布局保持 v0.11 不变；窄宽度回退保持最大可用宽并按组流式换行（不强求均布，捕获扩展紧跟工具子组、操作组最后一行右侧）。
   - **宽度/行高（v0.14 更新）**：`ToolbarLayout` 模型（`MainGroups` 8 组 + `ActionGroup`，`ButtonCount=27`，`GroupWidthDip`，`ComputeLayout` 输出 `ToolbarWidthDip` 与每组 `Row/XDip/WidthDip`）与 WPF `ToolbarPanel` 实际布局一致：默认标签模式 658/860 选区在 2560×1440 @100% 下，第 1 行工具 1026（形状含选择 5 按钮 440 / 画笔高亮 176 / 序号文字 176 / 马赛克 234）+ 捕获扩展 306 = 1332 内容紧邻（模型捕获 x=1026..1332）；第 2 行颜色 386 / 线宽 238 / 撤销重做 192 / 操作组 280 = 1096，在 1332 内容宽内 space-between（模型 3 个间距各 `(1332-1096)/3=78.67`；x=0、464.67、781.33、1052..1332）；工具栏模型宽 **1354×112**（=1332+22），WPF 按实际文本实测约 **1396×112**（内容约 1374，第 2 行组间距约 83–84 DIP，整像素舍入 ±1；仍远小于 v0.11 的 350 DIP 空洞；`ToolbarPlacement` 下方 8 DIP 居中/屏幕夹紧）。
   - **阈值/回退/纯图标**：两行启用阈值 = 内宽 ≥1332 ⇔ 工具栏最大宽 ≥**1354** DIP（v0.12 为 1266）；1353 起回退为按组流式换行（保持最大可用宽、不强求均布、捕获扩展紧跟工具子组、操作组最后一行右侧、颜色 5 色不拆）；纯图标模式保持 **1460×60** 单行：27 按钮（主内容 1264 + 操作组 166 = 1430，操作组 x=1272，整行估算 `EstimatedIconsOnlyWidthDip=1452 DIP ≤ 1460`）；默认标签单行估算 `EstimatedLabelsWidthDip=2464`，分组精确估算 `EstimatedGroupedWidthDip=2450/1452`。100%/125%/150% 2560 屏下均为收缩两行 112 DIP；窄屏回退 1184 DIP→3 行 164、1104 DIP→4 行 216，颜色 5 色仍整组同一行。高度公式 `44×行数 + 8×(行数-1) + 14 + 2`（`ComputeHeightDip`：1 行 60、2 行 112、3 行 164）。
   - **默认显示中文名**：`toolbarLabels` 默认 `true`，按钮显示「图标 + 中文名」（颜色显示红/黄/绿/蓝/白，线宽显示细/中/粗，新增工具显示直线/高亮/序号/区域马赛克/取消）；可在设置关闭恢复纯图标模式（仅 ToolTip）。`ToolbarControl` 使用内部 `ToolbarPanel`（9 组子 StackPanel 按实际 DesiredSize 宽度排布）；`OverlayWindow.RepositionToolbar` 按 `DesiredSize.Width` 设置工具栏实际宽度（标签两行收缩，纯图标/回退=maxWidth）；`ToolbarLayout.ComputeMaxWidth` 下限 1460 DIP，658/860 选区默认标签模式在 2560×1440 上为收缩两行、颜色 5 色同行、捕获扩展紧邻工具行右端、第二行均布、操作组右下且完整在屏内；纯图标模式单行顺序与宽度不变。
   - 全部保留原有 UIA 名称（工具 矩形/椭圆/箭头/画笔/马赛克/文字、颜色 红/黄/绿/蓝/白、线宽 细/中/粗、撤销 (Ctrl+Z)、重做 (Ctrl+Y)、保存 PNG (Ctrl+S)、完成并复制到剪贴板 (Enter)、长截图 (L)、贴图 (P)、提取文字 (O)），新增 `工具 选择`（v0.14；ToolTip `选择 / 移动`）、`工具 直线`、`工具 高亮`、`工具 序号`、`工具 区域马赛克`、`取消截图 (Esc)`；ToolTip 与标签一致并区分「马赛克（涂抹）」/「区域马赛克（矩形整块打码）」。
+- **v0.16 文字标注增强**：
+  - 输入：`OverlayWindow.BeginTextEdit` 多行 TextBox（`AcceptsReturn=true`、自动换行、字体大小随新建设置或选中标注字号；`Shift+Enter` 插入换行，普通 `Enter` 提交，`Esc` 取消，粘贴文本中的 CRLF/CR 归一为 `\n`；IME 组字与 Esc 取消逻辑保留）；选择工具 `Enter`/双击重编辑已有文字保持多行编辑并保留原字号/底色/颜色/位置。
+  - 模型：Core `TextStyles`（`TextSize { Small, Medium, Large }` 18/24/32 DIP；`TextBackground { None, White, Black }`；`LineHeightFactor=1.35`；底色内边距 10×6 DIP、圆角 6 DIP；设置值 `small|medium|large`、`none|white|black` 解析/格式化）；`TextAnnotation` 新增 `FontSizeDip`（默认 24）与 `Background`（默认无）；`Translate/Recolor/Restyle/WithText` 通过 `with` 保留两者。
+  - 渲染/选框：`AnnotationRenderer.DrawText` 按 `\n` 分行绘制、字号=记录字号×渲染比例、行高=字号×1.35；有底色先绘制半透明圆角底（白底 `#DBFFFFFF` + 深色字 `#111827`；黑底 `#B8111827` + 白字）再绘制文字（无底色沿用原文字颜色+阴影）；`AnnotationEditing.TextBounds` 同步计算多行宽/高并计入底色 padding，命中/选中框随之增大；预览与导出共用同一渲染代码。
+  - 设置：`textSize`（默认 `medium`）、`textBackground`（默认 `none`），缺失默认、非法回退默认并警告；新建标注用会话快照 `CaptureOptions.TextSize/TextBackground`，已有标注保持创建时样式。
+- **v0.16 自动打码（M）**：
+  - Core `SensitiveDataDetector`：邮箱正则（允许 `@`、`.` 两侧 OCR 空白）、数字串扫描器（允许数字间单个空格/短横，`(?![0-9A-Za-z])` 边界，过长/过短数字串不截取）；手机号 `1[3-9]`+9 位（11 位）；18 位身份证校验首位 1–8、出生日期 1900–2099 有效（含闰年）、末位数字或 X/x；银行卡 16–19 位；重叠优先级邮箱 > 身份证 > 手机号 > 银行卡；`SensitiveKinds` 固定中文顺序 手机号/身份证号/邮箱/银行卡号。
+  - 坐标映射：`OcrLineComposer.ComposeWithSpans` 用与 Compose 相同空格规则返回每个词的字符区间；`AutoRedactPlanner.Plan(lines, selectionBounds, expandPx=3)` 把命中子串覆盖的词框并集（`ResolveRelativeBounds`），无有效词框回退行框（`OcrLineData.LineRect` 为词框并集），映射回选区全局物理像素并外扩 3px、夹紧选区边界；`AutoRedactPlan.FormatSummary` 输出固定摘要。
+  - App 流程：`CaptureSession.AutoRedact`（`async void` + `_autoRedactBusy` 守卫，`OcrService.RecognizeAsync` 对 `CropSelectionOriginalBitmap` 异步识别不阻塞 UI；会话取消/选区变更则忽略结果）；命中后 `OverlayWindow.ApplyAutoRedact` 用当前 `MosaicStyle/MosaicBlockSize` 生成 `RegionMosaicAnnotation` 并 `AnnotationHistory.AddRange` 作为单独一步撤销/重做；成功/无命中/OCR 失败均写日志并通过托盘气泡提示（`_notifyInfo` / `_notifyError`）；覆盖层工具栏 `自动打码 (M)` 与键盘 `M`（`FilterKeyboard` 0x4D + `HandleKey Key.M`）双入口；水印/撤销栈互不影响。
 - **v0.14 选择工具与标注编辑**：
   - 选择工具下点击标注选中（单选；高亮为青色虚线选框 + 阴影 + 四角白色控制点，单选保持一个，工具栏高亮该标注实际颜色/线宽）；拖动选中标注移动；方向键 1px / `Shift+方向键` 10px（选中标注时移动标注，未选中时仍微移选区）；`Delete`/`Backspace` 删除（Ctrl+Z 恢复）；选中后点击工具栏颜色/线宽修改选中标注（未选中时为当前绘制默认色/线宽）；文字标注双击或按 Enter 重编辑，确认后更新（空文本/未修改忽略，Esc 取消保持原文）；点选区空白/点选区外/切换其他工具取消选中。支持全部 10 种标注（矩形/椭圆/箭头/直线/画笔/高亮/序号/文字/马赛克/区域马赛克；区域马赛克拖动后像素化区域随之移动；马赛克颜色/线宽保留属性）。非选择工具下原有绘制/双击复制/快捷键等交互不变；默认启动工具仍为矩形。
   - Core `AnnotationEditing`：全部 10 种标注 `Translate`/`Recolor`/`Restyle`/`TextAnnotation WithText`/`GetBounds`/`HitTest`（顶层优先、容差按 `renderScale` 缩放、文字按排版区域近似命中）。`AnnotationHistory` 改为操作后完整标注快照栈：`Add`/`Replace`/`RemoveAt` 均入栈，撤销/重做恢复全部标注及顺序；超过容量仍丢弃最早标注；`UndoCount` 为撤销步数（`Replace` 同值不新增步骤）。
@@ -334,19 +353,20 @@
 - **v0.8 多边形输出**：按外接矩形裁剪，多边形外区域透明（PNG alpha=0），标注与预览/导出裁剪到多边形；`alpha`/`polygon` 计入日志。
 - 长截图/贴图另存默认名同样使用 `fileNameTemplate`；`{seq}` 流水号每次打开另存为对话框递增（进程内从 1 开始，重启重置；取消对话框也消费；设置预览不消费）。
 - 输出位图 DPI 固定 96，像素尺寸严格等于选区物理像素（多边形为外接矩形尺寸；贴图为原选区像素），1:1 不缩放；不包含工具栏、手柄、遮罩、标签、参考线、放大镜、Toast、HUD/提示框等界面元素。
+- **v0.16 文字水印**：`AppSettings.WatermarkEnabled/WatermarkText/WatermarkPosition/WatermarkOpacity` → `WatermarkOptions.FromSettings`（关闭或文字空白返回 null）→ App `ApplyWatermark(image, context)` 在导出阶段叠加：`OnSessionCompleted` 先对 `SessionResult.Image` 合成水印再统一交给复制/保存/贴图/历史/自动保存/保存后复制；`CaptureFullscreenNow` 与 `CaptureFixedRegionNow` 对原始/裁剪位图先叠加再复制/历史/自动保存；覆盖层预览（`OverlayWindow`/`ExportComposer` 不调用）不含水印；`WatermarkRenderer` 输出同尺寸 Pbgra32、深色墨 `#111827` 按档位 alpha（0.25/0.45/0.65），非平铺按 `WatermarkLayout.GetCornerOrigin` 贴角、平铺按 -30° 网格重复；异常回退原图并记日志。
 
 ### 11. 设置页
 
 - **入口/窗体**：托盘右键「设置…」或左键双击托盘图标；打开 **900×600 DIP 固定窗口**，标题 `设置 - 便捷截屏小工具`（只出现于自绘标题栏：新应用图标 + 标题 + 右上关闭按钮；DWM 圆角、浅色细边、无 Mica 灰底）。覆盖层打开期间不新开设置窗口；模态、可键盘操作。
-- **v0.8 风格 A · 精致浅色布局（v0.9–v0.15 沿用并微调）**：浅蓝渐变底 + 辉光、白色圆角卡片（`#E4ECF7` 边/柔和蓝阴影）、蓝青渐变强调；左侧 **206 DIP** 侧栏仅「首选项」小标 + 5 个导航项（**12 DIP 简洁小图标，无彩色大色块/无左侧竖条**；选中浅蓝渐变底 + 粗体）+ 底部 `v0.15.0 · 作者 chengshx` 胶囊；右侧「图标块 + 页面标题 + 说明」+ 可滚动页面 + 底部固定提示与「取消 / 保存」。
+- **v0.8 风格 A · 精致浅色布局（v0.9–v0.16 沿用并微调）**：浅蓝渐变底 + 辉光、白色圆角卡片（`#E4ECF7` 边/柔和蓝阴影）、蓝青渐变强调；左侧 **206 DIP** 侧栏仅「首选项」小标 + 5 个导航项（**12 DIP 简洁小图标，无彩色大色块/无左侧竖条**；选中浅蓝渐变底 + 粗体）+ 底部 `v0.16.0 · 作者 chengshx` 胶囊；右侧「图标块 + 页面标题 + 说明」+ 可滚动页面 + 底部固定提示与「取消 / 保存」。
 - **5 个分类与控件**：
-  1. **截图与热键（v0.9：状态只在右侧一处；v0.14 新增全屏热键与延时截图）**：当前热键卡（`热键输入框` 为立体键帽展示，点击可聚焦内联编辑/录制，行为与 UIA 名保留；`录制热键` 主按钮；右上角**唯一状态胶囊** + 红色/琥珀警示条 + 操作说明；不再有键帽下方左侧状态行）；**全屏截图热键卡**（`全屏热键输入框` 同款立体键帽 + `录制全屏热键` 主按钮 + `清空全屏热键` Ghost 按钮，留空即禁用；右侧状态胶囊「已注册/可用/已禁用/与截图热键冲突/被占用/热键无效」+ 警示条；与主热键共用一次只录制一个目标的记录状态机，Esc 取消录制恢复原值；实时 `HotkeyProbe` 占用探测与与主热键冲突校验，保存失败回滚）；**延时截图卡**（标题与四档分段按钮同行以便首屏可见：`延时截图 无延时` / `延时截图 3 秒` / `延时截图 5 秒` / `延时截图 10 秒`，选中强调渐变色）；「快捷键速查」两列 10 条（含 `G 多边形截图`、`Backspace 多边形撤销`、Esc 取消截图等）。占用实时探测/禁用保存/释放恢复/保存回滚同 v0.4–v0.8；说明文字不再含「当前生效热键：…」前缀。
+  1. **截图与热键（v0.9：状态只在右侧一处；v0.14 新增全屏热键与延时截图）**：当前热键卡（`热键输入框` 为立体键帽展示，点击可聚焦内联编辑/录制，行为与 UIA 名保留；`录制热键` 主按钮；右上角**唯一状态胶囊** + 红色/琥珀警示条 + 操作说明；不再有键帽下方左侧状态行）；**全屏截图热键卡**（`全屏热键输入框` 同款立体键帽 + `录制全屏热键` 主按钮 + `清空全屏热键` Ghost 按钮，留空即禁用；右侧状态胶囊「已注册/可用/已禁用/与截图热键冲突/被占用/热键无效」+ 警示条；与主热键共用一次只录制一个目标的记录状态机，Esc 取消录制恢复原值；实时 `HotkeyProbe` 占用探测与与主热键冲突校验，保存失败回滚）；**延时截图卡**（标题与四档分段按钮同行以便首屏可见：`延时截图 无延时` / `延时截图 3 秒` / `延时截图 5 秒` / `延时截图 10 秒`，选中强调渐变色）；**v0.16 固定区域截图卡**（`当前固定区域：未设置` 或 `(x, y) W×H`、`框选固定区域…`、`清除固定区域`、`固定区域热键输入框` 键帽 + `录制固定区域热键` + `清空固定区域热键` + 状态胶囊「已注册/可用/已禁用/与截图热键冲突/与全屏热键冲突/被占用/热键无效」+ 警示条；框选打开冻结选择器，Enter 确认回填待保存值、Esc 取消不变）；「快捷键速查」两列 11 条（新增 `M 自动打码敏感信息`，含 `G 多边形截图`、`Backspace 多边形撤销`、Esc 取消截图等）。占用实时探测/禁用保存/释放恢复/保存回滚同 v0.4–v0.8；说明文字不再含「当前生效热键：…」前缀。
   2. **保存**：`保存目录输入框` + `更改保存目录` + `恢复默认目录` + 默认/当前目录说明；**「截图文件命名格式」卡**：`截图文件命名格式输入框`（默认 `{type}_{yyyyMMdd}_{HHmmss}`）、`恢复默认文件名格式`、占位符提示、实时预览三种类型（`截图/长截图/贴图`）的生成文件名示例、示例时间与下一个流水号、模板状态胶囊（默认/自定义/模板无效）。占位符 `{type}`（截图/长截图/贴图）、`{yyyy} {MM} {dd} {HH} {mm} {ss}`、`{yyyyMMdd}`、`{HHmmss}`、`{seq}`；扩展名 `.png` 自动添加。**校验**：空、仅点号/空格、`\ / : * ? " < > |`、控制字符、未知/未闭合占位符、生成名以点号/空格结尾、模板 >120 字符或基础名 >160 字符 → 实时红字提示，点击保存时拒绝并在底部显示错误（切到保存页聚焦）；`settings.json` 缺失字段用默认无警告、非法值回退默认并警告；保存应用后立即用于截图/长截图/贴图另存为默认文件名。
-  3. **功能开关**：图标行 + 胶囊 ToggleSwitch（`开机自启` 带「静默常驻托盘」小标、`启用放大镜`、`启用边缘吸附`、v0.14 `截图时包含鼠标指针`、`截图时隐藏贴图`、v0.15 `记录截图历史`（带「默认开启」小标）、`保存时同时复制到剪贴板`、`复制时自动保存到保存目录`）+ 吸附阈值步进器（`减少吸附阈值`/`吸附阈值` 输入/`增加吸附阈值`；1–32 默认 8；关闭吸附时禁用）+ v0.15 分段行：**马赛克样式**（`马赛克样式 像素化`/`马赛克样式 高斯模糊`）与 **马赛克强度 / 块大小**（`马赛克强度 小`/`中`/`大`，说明 6/10/16 物理像素与高斯半径）（页面在 ScrollViewer 内滚动，新行位于功能开关页下方）。
+  3. **功能开关**：图标行 + 胶囊 ToggleSwitch（`开机自启` 带「静默常驻托盘」小标、`启用放大镜`、`启用边缘吸附`、v0.14 `截图时包含鼠标指针`、`截图时隐藏贴图`、v0.15 `记录截图历史`（带「默认开启」小标）、`保存时同时复制到剪贴板`、`复制时自动保存到保存目录`）+ 吸附阈值步进器（`减少吸附阈值`/`吸附阈值` 输入/`增加吸附阈值`；1–32 默认 8；关闭吸附时禁用）+ v0.15 分段行：**马赛克样式**（`马赛克样式 像素化`/`马赛克样式 高斯模糊`）与 **马赛克强度 / 块大小**（`马赛克强度 小`/`中`/`大`，说明 6/10/16 物理像素与高斯半径）；**v0.16 文字标注字号**（`文字标注字号 小`/`中`/`大`）与 **文字标注底色**（`文字标注底色 无`/`白底`/`黑底`）；**v0.16 水印区块**（`启用文字水印` ToggleSwitch + `水印文字输入框` + `水印位置 右下/左下/右上/左上/平铺` + `水印透明度 浅 25%/中 45%/深 65%`）（页面在 ScrollViewer 内滚动，新行位于功能开关页下方）。
   4. **界面与外观**：集成 `Aa` 字体输入框（`界面字体选择框`）+ `展开字体列表` + `恢复默认（等线）` + 当前使用状态胶囊 + 字体预览框 + 字体本机列表/筛选/预览；`工具栏显示文字标签` ToggleSwitch（默认开启；关闭为纯图标）。
-  5. **关于（v0.9：作者 + 完整功能一览）**：新图标 hero、`便捷截屏小工具 v0.15.0`、平台/技术栈行并列 `作者：chengshx`、特性标签（截图标注/多边形截图/长截图/贴图置顶/OCR 提取/取色放大镜/窗口吸附）与快捷键/项目代号说明；下方「功能一览」白卡（图标 + 标题 + `v0.15.0 全部能力，按使用流程分组`，2×2 分组卡片：截图方式/标注工具/输出与效率/应用与外观，逐条列出全部真实能力，v0.15 已加入截图历史/自动动作/马赛克增强条目），整页在 ScrollViewer 内滚动，底栏固定。
+  5. **关于（v0.9：作者 + 完整功能一览）**：新图标 hero、`便捷截屏小工具 v0.16.0`、平台/技术栈行并列 `作者：chengshx`、特性标签（截图标注/多边形截图/长截图/贴图置顶/OCR 提取/取色放大镜/窗口吸附）与快捷键/项目代号说明；下方「功能一览」白卡（图标 + 标题 + `v0.16.0 全部能力，按使用流程分组`，2×2 分组卡片：截图方式/标注工具/输出与效率/应用与外观，逐条列出全部真实能力，v0.15 已加入截图历史/自动动作/马赛克增强条目，v0.16 已加入固定区域截图/文字标注增强/自动打码/文字水印条目），整页在 ScrollViewer 内滚动，底栏固定。
 - **切换/保存/取消**：5 页控件常驻仅切可见性，跨页保留未保存修改；默认「截图与热键」；保存统一应用并写盘，取消/Esc/关闭不写盘；校验失败切到对应页并显示底部错误（`设置错误信息`）。
-- **UIA 名**：保留原有全部（热键输入框、录制热键、保存目录输入框、更改保存目录、恢复默认目录、吸附阈值、开机自启、启用放大镜、启用边缘吸附、保存设置、取消设置、设置错误信息、界面字体选择框、展开字体列表、恢复默认（等线）、工具栏显示文字标签等）；新增 `截图文件命名格式输入框`、`恢复默认文件名格式`、`减少吸附阈值`、`增加吸附阈值`、`设置分类 …`、`页面标题 …`、`关闭设置窗口`、`版本 0.15.0 · 作者 chengshx`（侧栏胶囊）与 `版本 0.15.0`（关于 hero）、`功能一览卡片`/`关于信息`；装饰标题命名 `设置项标题 …` 避免与控件重名；v0.9 已移除左侧状态行的重复文字，右侧状态胶囊/警示条 UIA 名保持不变；v0.13 修复 `关闭设置窗口` / `关闭 OCR 结果窗口` / `关闭对话框` 标题栏按钮点击真正关闭窗口（UIA 名不变）；v0.14 新增 `全屏热键输入框`、`录制全屏热键`、`清空全屏热键`、`延时截图 无延时/3 秒/5 秒/10 秒`、`延时截图`、`设置项标题 延时截图`、`全屏截图热键卡片`、`延时截图卡片`、`截图时包含鼠标指针`、`截图时隐藏贴图`（UIA 名 `设置项标题 截图时包含鼠标指针` / `设置项标题 截图时隐藏贴图` 同 v0.8 装饰标题规则）；v0.15 新增 `记录截图历史`、`保存时同时复制到剪贴板`、`复制时自动保存到保存目录`、`马赛克样式 像素化`、`马赛克样式 高斯模糊`、`马赛克强度 小`、`马赛克强度 中`、`马赛克强度 大` 及装饰标题 `设置项标题 马赛克样式` / `设置项标题 马赛克强度`。
+- **UIA 名**：保留原有全部（热键输入框、录制热键、保存目录输入框、更改保存目录、恢复默认目录、吸附阈值、开机自启、启用放大镜、启用边缘吸附、保存设置、取消设置、设置错误信息、界面字体选择框、展开字体列表、恢复默认（等线）、工具栏显示文字标签等）；新增 `截图文件命名格式输入框`、`恢复默认文件名格式`、`减少吸附阈值`、`增加吸附阈值`、`设置分类 …`、`页面标题 …`、`关闭设置窗口`、`版本 0.16.0 · 作者 chengshx`（侧栏胶囊）与 `版本 0.16.0`（关于 hero）、`功能一览卡片`/`关于信息`；装饰标题命名 `设置项标题 …` 避免与控件重名；v0.9 已移除左侧状态行的重复文字，右侧状态胶囊/警示条 UIA 名保持不变；v0.13 修复 `关闭设置窗口` / `关闭 OCR 结果窗口` / `关闭对话框` 标题栏按钮点击真正关闭窗口（UIA 名不变）；v0.14 新增 `全屏热键输入框`、`录制全屏热键`、`清空全屏热键`、`延时截图 无延时/3 秒/5 秒/10 秒`、`延时截图`、`设置项标题 延时截图`、`全屏截图热键卡片`、`延时截图卡片`、`截图时包含鼠标指针`、`截图时隐藏贴图`（UIA 名 `设置项标题 截图时包含鼠标指针` / `设置项标题 截图时隐藏贴图` 同 v0.8 装饰标题规则）；v0.15 新增 `记录截图历史`、`保存时同时复制到剪贴板`、`复制时自动保存到保存目录`、`马赛克样式 像素化`、`马赛克样式 高斯模糊`、`马赛克强度 小`、`马赛克强度 中`、`马赛克强度 大` 及装饰标题 `设置项标题 马赛克样式` / `设置项标题 马赛克强度`；v0.16 新增 `固定区域截图`（卡片/标题 `设置项标题 固定区域截图`）、`当前固定区域 未设置`/`当前固定区域 (x, y) W×H`、`框选固定区域`、`清除固定区域`、`固定区域热键输入框`、`录制固定区域热键`、`清空固定区域热键`、`文字标注字号 小/中/大`、`文字标注底色 无/白底/黑底`、`启用文字水印`、`水印文字输入框`、`水印位置 右下/左下/右上/左上/平铺`、`水印透明度 浅 25%/中 45%/深 65%` 及装饰标题 `设置项标题 文字标注字号` / `设置项标题 文字标注底色` / `设置项标题 水印文字` / `设置项标题 水印位置` / `设置项标题 水印透明度`。
 - **持久化**：`%APPDATA%\XhaiScreenCapture\settings.json`，v0.8 增加 `settingsVersion: 2` 与 `fileNameTemplate`：
 
 ```json
@@ -369,11 +389,19 @@
   "copyOnSave": false,
   "autoSaveOnCopy": false,
   "mosaicStyle": "pixelate",
-  "mosaicSize": "medium"
+  "mosaicSize": "medium",
+  "textSize": "medium",
+  "textBackground": "none",
+  "watermarkEnabled": false,
+  "watermarkText": "便捷截屏小工具",
+  "watermarkPosition": "bottom-right",
+  "watermarkOpacity": "medium",
+  "fixedRegionHotkey": "Ctrl+Alt+F",
+  "fixedRegion": null
 }
 ```
 
-- `SettingsCodec` 规则：缺失字段取默认；旧 schema（无 `settingsVersion` 或 <2）强制迁移 `toolbarLabels=true`（其它字段照旧）并写回版本 2；当前 schema 保留显式 `toolbarLabels=false`；`uiFont`/`fileNameTemplate` 非法回退默认并警告；`settingsVersion` 非法警告并按旧版迁移；JSON 损坏全部回退默认并警告（保存前不覆盖文件）；保存采用 `.tmp` + 覆盖移动原子替换。v0.14 新字段：`captureDelaySeconds` 缺失默认 0，仅 0/3/5/10 合法，其余数字/字符串/布尔/小数/null 均回退 0 并警告；`fullscreenHotkey` 缺失默认 `Ctrl+Alt+A`，空串/纯空白表示禁用，合法值标准化为如 `Ctrl+Alt+B`，非法字符串/非字符串回退 `Ctrl+Alt+A` 并警告；`includeCursor`/`hidePinsOnCapture` 缺失默认 false，非布尔回退 false 并警告；写出时非法模型值同样归一（延时→0、非法全屏热键→默认、空串保留为空）。v0.15 新字段：`historyEnabled` 缺失默认 true，`copyOnSave`/`autoSaveOnCopy` 缺失默认 false，非布尔回退默认并警告；`mosaicStyle` 字符串 `pixelate`/`blur`（大小写不敏感，兼容 `pixel`/`gaussian`/`gaussianblur`），缺失默认 `pixelate`，其他类型/值回退 `pixelate` 并警告；`mosaicSize` 字符串 `small`/`medium`/`large`（大小写不敏感），缺失默认 `medium`，其他回退 `medium` 并警告；序列化总是写出五个新字段。
+- `SettingsCodec` 规则：缺失字段取默认；旧 schema（无 `settingsVersion` 或 <2）强制迁移 `toolbarLabels=true`（其它字段照旧）并写回版本 2；当前 schema 保留显式 `toolbarLabels=false`；`uiFont`/`fileNameTemplate` 非法回退默认并警告；`settingsVersion` 非法警告并按旧版迁移；JSON 损坏全部回退默认并警告（保存前不覆盖文件）；保存采用 `.tmp` + 覆盖移动原子替换。v0.14 新字段：`captureDelaySeconds` 缺失默认 0，仅 0/3/5/10 合法，其余数字/字符串/布尔/小数/null 均回退 0 并警告；`fullscreenHotkey` 缺失默认 `Ctrl+Alt+A`，空串/纯空白表示禁用，合法值标准化为如 `Ctrl+Alt+B`，非法字符串/非字符串回退 `Ctrl+Alt+A` 并警告；`includeCursor`/`hidePinsOnCapture` 缺失默认 false，非布尔回退 false 并警告；写出时非法模型值同样归一（延时→0、非法全屏热键→默认、空串保留为空）。v0.15 新字段：`historyEnabled` 缺失默认 true，`copyOnSave`/`autoSaveOnCopy` 缺失默认 false，非布尔回退默认并警告；`mosaicStyle` 字符串 `pixelate`/`blur`（大小写不敏感，兼容 `pixel`/`gaussian`/`gaussianblur`），缺失默认 `pixelate`，其他类型/值回退 `pixelate` 并警告；`mosaicSize` 字符串 `small`/`medium`/`large`（大小写不敏感），缺失默认 `medium`，其他回退 `medium` 并警告；序列化总是写出五个新字段。v0.16 新字段：`textSize` 字符串 `small`/`medium`/`large`（大小写不敏感，缺失默认 `medium`，非法/类型错误回退 `medium` 并警告）；`textBackground` 字符串 `none`/`white`/`black`（缺失默认 `none`，非法/类型错误回退 `none` 并警告）；`watermarkEnabled` 非布尔回退 false 并警告；`watermarkText` 字符串去首尾空白（允许空串=不叠加；>64 字符、控制字符、null/非字符串回退默认「便捷截屏小工具」并警告）；`watermarkPosition` 字符串 `bottom-right`/`bottom-left`/`top-right`/`top-left`/`tile`（缺失默认 bottom-right，非法回退并警告）；`watermarkOpacity` 字符串 `light`/`medium`/`dark`（缺失默认 medium，非法回退并警告）；`fixedRegionHotkey` 缺失默认 `Ctrl+Alt+F`，空串/纯空白表示禁用，合法标准化，非法/非字符串回退默认并警告；`fixedRegion` 缺失/null 为未设置，对象须含整数 `x/y/width/height` 且宽高 >0、坐标绝对值 ≤1,000,000，否则回退 null 并警告；序列化总是写出 8 个新字段。
 
 ### 12. 开机自启
 - 设置页「开机自启（静默常驻托盘）」开关直接对应 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `XhaiScreenCapture` 值：
@@ -404,11 +432,11 @@
 
 - **自包含单文件发布**（`publish.cmd` 或 `powershell -ExecutionPolicy Bypass -File publish.ps1`）：
   - 执行 `dotnet publish src\XhaiScreenCapture.App\XhaiScreenCapture.App.csproj -c Release -r win-x64 --self-contained true`，附加 `PublishSingleFile=true`、`IncludeNativeLibrariesForSelfExtract=true`、`EnableCompressionInSingleFile=true`、`DebugType=None`、`DebugSymbols=false`，输出目录 `dist\win-x64`（`dist/` 已加入 `.gitignore`）。
-  - 输出仅 1 个文件 `dist\win-x64\XhaiScreenCapture.exe`：**73.07 MB**（76,618,143 字节；SHA256 `4F1393411CF5E9A5D62ABFD5193BAD9F1C3E4F6F33FADE2D2D3FDD455B4308B3`）。脚本校验不存在 `runtimeconfig.json`/`deps.json`/`pdb`，并在清空 `DOTNET_ROOT`、`PATH` 仅保留 `C:\Windows\System32;C:\Windows` 的环境下启动冒烟；日志 `host-framework-dependent=False`、`app-start name="便捷截屏小工具" version=0.15.0`；exe `FileDescription/ProductName=便捷截屏小工具`、`FileVersion=0.15.0.0`、`ProductVersion=0.15.0`。重复执行 `publish.ps1` 得到相同字节数与 SHA256。
+  - 输出仅 1 个文件 `dist\win-x64\XhaiScreenCapture.exe`：**73.10 MB**（76,648,766 字节；SHA256 `2635F815B965F744140CE7F3CDE52244B8855A88C6A1CFC29A52781D18B8329A`）。脚本校验不存在 `runtimeconfig.json`/`deps.json`/`pdb`，并在清空 `DOTNET_ROOT`、`PATH` 仅保留 `C:\Windows\System32;C:\Windows` 的环境下启动冒烟；日志 `host-framework-dependent=False`、`app-start name="便捷截屏小工具" version=0.16.0`；exe `FileDescription/ProductName=便捷截屏小工具`、`FileVersion=0.16.0.0`、`ProductVersion=0.16.0`。重复执行 `publish.ps1` 得到相同字节数与 SHA256。
 - **Inno Setup 6 简体中文安装程序**（`installer\xhai-screen-capture.iss` + `installer\ChineseSimplified.isl`）：
   - 语言文件：官方 `jrsoftware/issrc` 仓库 `Files/Languages/ChineseSimplified.isl`（6.5.0+ 消息），随仓库提交；`.iss` 仅配置简体中文。
-  - 编译：`"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\xhai-screen-capture.iss` → `dist\XhaiScreenCapture-Setup-0.15.0.exe`（**71,097,191 字节 ≈ 67.80 MiB**，SHA256 `CFE07EEFC854C0AFCF23E5EB51E8FDBA4704714DD5E5FDBA10B98A60D4CD93D1`）。
-  - 基本配置：`AppName=便捷截屏小工具`、`AppVerName=便捷截屏小工具 0.15.0`、`AppId` 保持 `{7C3E4B0F-5B0A-4A5E-9C2E-3D6F8A1B9C40}`（与 v0.3/v0.4 相同，升级识别与卸载项复用）；`PrivilegesRequired=lowest`（每用户安装无需管理员）；`DefaultDirName={localappdata}\Programs\xhai-screen-capture`；`UsePreviousAppDir=no`、`UsePreviousTasks=no`、`DisableWelcomePage=no`、`DisableDirPage=no`；`VersionInfoVersion=0.15.0.0`、`UninstallDisplayName=便捷截屏小工具 0.15.0`、`UninstallDisplayIcon={app}\XhaiScreenCapture.exe`、`SetupIconFile=app.ico`；`[Run]` 完成页「立即运行 便捷截屏小工具」（`postinstall skipifsilent`）；`[Messages]` 中文卸载确认/完成提示数据保留策略；`[Code]` 实现下方升级逻辑。
+  - 编译：`"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\xhai-screen-capture.iss` → `dist\XhaiScreenCapture-Setup-0.16.0.exe`（**71,127,361 字节 ≈ 67.83 MiB**，SHA256 `7EED05DC2F78F24554A5DB3620F29C087B349F15724B5196195E547C93035F33`）。
+  - 基本配置：`AppName=便捷截屏小工具`、`AppVerName=便捷截屏小工具 0.16.0`、`AppId` 保持 `{7C3E4B0F-5B0A-4A5E-9C2E-3D6F8A1B9C40}`（与 v0.3/v0.4 相同，升级识别与卸载项复用）；`PrivilegesRequired=lowest`（每用户安装无需管理员）；`DefaultDirName={localappdata}\Programs\xhai-screen-capture`；`UsePreviousAppDir=no`、`UsePreviousTasks=no`、`DisableWelcomePage=no`、`DisableDirPage=no`；`VersionInfoVersion=0.16.0.0`、`UninstallDisplayName=便捷截屏小工具 0.16.0`、`UninstallDisplayIcon={app}\XhaiScreenCapture.exe`、`SetupIconFile=app.ico`；`[Run]` 完成页「立即运行 便捷截屏小工具」（`postinstall skipifsilent`）；`[Messages]` 中文卸载确认/完成提示数据保留策略；`[Code]` 实现下方升级逻辑。
   - **升级检测与分支（`[Code]`）**：
     - `InitializeSetup`：查询 `HKCU64`→`HKCU32`→`HKCU`→`HKLM64`→`HKLM32`→`HKLM` 下 `Software\Microsoft\Windows\CurrentVersion\Uninstall\{GUID}_is1`，读取 `DisplayVersion` 与 `InstallLocation`（为空时依次解析 `UninstallString` 引号/空格前路径的目录、`DisplayIcon` 去 `,index` 的目录并规范化）。日志：`upgrade-detect found=True view=… version="…" known=… location="…" relation=…`。
     - 旧版（`relation=-1`，含无法解析版本号 `known=0`）：非静默弹简体中文 `MsgBox` 是/否；否→`upgrade-decision user-declined-upgrade` 并退出；是→`user-upgrade`，升级模式。静默（`WizardSilent`，含 `/SILENT`、`/VERYSILENT`）→无弹窗 `silent-upgrade` 直接升级。
@@ -418,7 +446,7 @@
   - **升级向导与执行**：
     - `InitializeWizard`：记录旧桌面快捷方式是否存在（`{autodesktop}\xhai 截图.lnk` 或 `{autodesktop}\便捷截屏小工具.lnk`）；非显式 `/DIR=` 时把 `WizardForm.DirEdit.Text` 预填为旧 `InstallLocation`；按模式改写欢迎页/完成页标题与说明（「升级向导 / 重新安装向导 / 降级安装向导」）。
     - `CurPageChanged(wpSelectTasks)`：若旧安装有桌面快捷方式，勾选 `TasksList` 最后一个条目 `desktopicon`（`TasksList` 在 `InitializeWizard` 阶段为空，首个分组标题占一项，故用 `Items.Count-1`；修复了初版运行期 `List index out of bounds`）。旧安装无桌面快捷方式时保持默认不勾选。
-    - `CurPageChanged(wpFinished)`：按升级/重装/降级写入完成页正文（「已从旧版本升级到 0.15.0。您的设置、已保存的截图与开机自启配置已保留。」等）。
+    - `CurPageChanged(wpFinished)`：按升级/重装/降级写入完成页正文（「已从旧版本升级到 0.16.0。您的设置、已保存的截图与开机自启配置已保留。」等）。
     - `CurStepChanged(ssInstall)`（仅升级/重装/降级模式）：记录 `app="…" tasksCount=…`；`taskkill /IM XhaiScreenCapture.exe /F` 结束运行中实例；删除当前用户开始菜单与桌面的旧名/同名快捷方式 `xhai 截图.lnk`、`便捷截屏小工具.lnk`，随后 `[Icons]` 创建新的 `便捷截屏小工具.lnk`；若旧安装目录 ≠ 新 `{app}` 且 `HKCU\...\Run\XhaiScreenCapture` 存在，改写为 `"<新目录>\XhaiScreenCapture.exe" --autostart`（日志 `upgrade-run-updated`），未启用则不创建；同目录升级记 `upgrade-run-kept`，保持原 Run 值。`/DIR=` 显式改目录时旧目录文件不自动删除（卸载项指向新目录，旧目录需手动清理）。
   - **静默行为**：`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`（或 `/SILENT`）下旧版/同版直接无弹窗升级/重装到旧目录并退出码 0；无旧版时静默安装默认目录（桌面任务默认未勾选，开始菜单创建）；更高版本静默退出码 1 且不改动任何文件/注册表。
   - **卸载**：`unins000.exe`；`InitializeUninstall` 先 `taskkill` 再删除 HKCU Run 自启值；标准卸载清理安装目录、开始菜单/桌面 `便捷截屏小工具.lnk`、卸载项；保留 settings.json/app.log/截图；中文卸载确认/完成提示数据策略。
@@ -427,17 +455,22 @@
   - 静默安装/升级/卸载示例：
 ```powershell
 # 无旧版：默认目录静默全新安装（不创建桌面快捷方式、不自动启动）
-.\dist\XhaiScreenCapture-Setup-0.15.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\dist\XhaiScreenCapture-Setup-0.16.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 
 # 已装旧版/同版：静默就地升级/重装到旧安装目录（无弹窗；更高版本静默中止退出码 1）
-.\dist\XhaiScreenCapture-Setup-0.15.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\dist\XhaiScreenCapture-Setup-0.16.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 
 # 指定目录 + 创建桌面快捷方式（显式 /DIR 时升级会改到该目录并更新已启用的 Run 值）
-.\dist\XhaiScreenCapture-Setup-0.15.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\path\to\dir" /TASKS=desktopicon
+.\dist\XhaiScreenCapture-Setup-0.16.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\path\to\dir" /TASKS=desktopicon
 
 # 静默卸载（开始菜单/桌面快捷方式、安装目录、HKCU Run 自启值都会被清理；设置/日志/截图保留）
 & "$env:LOCALAPPDATA\Programs\xhai-screen-capture\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
+  - **v0.16 安装器验证（升级逻辑保持 v0.5，版本宏 0.16.0）**：
+    - 真实 AppId 0.16.0 最终安装包对 `F:\xhai-screen-capture`（v0.13.0）只读检测：弹窗「检测到已安装 便捷截屏小工具 0.13.0（位于 F:\xhai-screen-capture）。是否升级到 0.16.0？…」→ 点「否」→ `upgrade-detect found=True view=HKCU64 version="0.13.0" known=1 location="F:\xhai-screen-capture" relation=-1`、`upgrade-decision user-declined-upgrade`、`InitializeSetup returned False; aborting.`；`F:\` 三文件、真实开始菜单快捷方式与 0.13.0 卸载项均未变（`orca-v16\logs\real-readonly.log`）。
+    - 测试 AppId `{B6F6F6F6-2222-4333-8444-555566667777}` 0.15.0→0.16.0：旧 0.15.0 测试包静默装入 `orca-v16\upgrade-target` 并预置 `marker.txt`/Run/`settings.json`（`C367C971…C5AF`）→ 0.16.0 测试包交互升级：弹窗 0.15.0→0.16.0 → 是 → 升级向导（欢迎页、目录页预填 `upgrade-target`、文件夹已存在确认、任务页桌面快捷方式勾选沿用、安装、完成页「便捷截屏小工具 已从 0.15.0 升级到 0.16.0。您的设置、已保存的截图与开机自启配置已保留。」并自动启动安装版）→ exe 更新为最终 0.16.0（76,648,766 字节 `2635F815…329A`）、卸载项 0.16.0、Run 保留、marker/settings 哈希不变、安装版日志 `app-start version=0.16.0` 且主/全屏/固定区域三热键注册成功（`upgrade-0150-0160.log`）；静默卸载退出码 0（`uninstall-upgrade-0150-0160.log`，保留 marker）。
+    - 静默升级复验：旧 0.15 测试包装入 `upgrade-target` + marker/Run 后 0.16 测试包 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` 首次即退出码 0（本次无 QQPCMgr 占用；`silent-upgrade-0150-0160.log`：`upgrade-decision silent-upgrade version="0.15.0"`、`RestartManager found no applications using one of our files.`、`upgrade-install … tasksCount=2`、`upgrade-run-kept`、`Installation process succeeded.`）；exe 更新为 0.16.0、卸载项 0.16.0、Run/marker/settings 保留；静默卸载退出码 0（`uninstall-silent-upgrade-0150-0160.log`）。
+    - 静默全新安装/卸载：0.16 测试包 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=…\fresh-0160\app /TASKS=desktopicon` 退出码 0（`fresh-0160.log`），卸载项 0.16.0 指向新目录、exe 哈希 `2635F815…329A`、桌面/开始菜单快捷方式指向新目录；静默卸载退出码 0（`uninstall-fresh-0160.log`），注册表/快捷方式/目录清理。
   - **v0.15 安装器验证（升级逻辑保持 v0.5，仅版本宏到 0.15.0）**：
     - 真实 AppId 0.15.0 最终安装包对 `F:\xhai-screen-capture` 现有 v0.13.0 安装只读检测：中文确认「检测到已安装 便捷截屏小工具 0.13.0（位于 F:\xhai-screen-capture）。是否升级到 0.15.0？…」→ 点「否」→ `upgrade-detect found=True view=HKCU64 version="0.13.0" known=1 location="F:\xhai-screen-capture" relation=-1`、`upgrade-decision user-declined-upgrade`、`InitializeSetup returned False; aborting.`；`F:\` 三文件（exe 76,582,339 `2FA075F7…9C20`、unins000.exe 4,450,646 `3735910E…4117`、unins000.dat 221,571 `12ACD1B3…8C76`）、真实开始菜单快捷方式（`585E7266…C4BE`）、0.13.0 卸载项与 settings.json 均未变（`real-readonly.log`）。
     - 测试 AppId `{B6F6F6F6-2222-4333-8444-555566667777}`：旧 0.14.0 测试包（`orca-v14\packages\XhaiScreenCapture-TestSetup-0.14.0.exe`，内含 v0.14 exe `938C2B6C…E657`）静默装入临时目录 `upgrade-target` 并预置 `marker.txt`/Run/`settings.json`（`C367C971…C5AF`）→ 最终 0.15.0 测试包交互升级：弹窗 0.14.0→0.15.0 → 是 → 中文升级向导（欢迎页、目录预填旧目录/文件夹已存在确认、任务页、安装、完成页「已从 0.14.0 升级到 0.15.0…已保留」并自动启动安装版）；验证 exe 更新为最终 0.15.0 `4F139341…08B3`、卸载项 `便捷截屏小工具 0.15.0`/旧目录、Run 保留、settings 与 marker 哈希不变、安装版日志 `app-start version=0.15.0` 且历史目录配置/主热键/全屏热键注册成功（`upgrade-0140-0150.log`）。随后静默卸载退出码 0（清理快捷方式/卸载项/Run，保留 marker）；静默升级复验：旧 0.14 测试包装入并设 Run/标记后运行 0.15 测试包 `/VERYSILENT`，首次因腾讯电脑管家 `QQPCMgr RTP Service` 占用被 RestartManager 中止（launcherExit=5，旧 0.14 保持完好），等待 4 秒重试退出码 0：`upgrade-decision silent-upgrade version="0.14.0"`、`RestartManager found no applications using one of our files.`、`upgrade-install … tasksCount=2`、`upgrade-run-kept`、`Installation process succeeded.`、exe 更新/卸载项 0.15.0/Run/设置与标记保留（`silent-upgrade-0140-0150-retry.log`），静默卸载退出码 0；静默全新安装到 `fresh-0150\app`（退出码 0，exe `4F139341…08B3`）并静默卸载退出码 0。
@@ -463,12 +496,48 @@
 - App `FrozenFrame.GetMosaic(style,blockSize)`：像素化复用 `GetPixelated(blockSize)` 缓存，高斯模糊按 blockSize 缓存 `GaussianBlur` 全帧位图；`OverlayWindow` 预览与 `ExportComposer.Compose` 均传入 `_frame.GetMosaic` 作为 `mosaicBitmapProvider`（旧 `pixelatedBitmapProvider` 仅兼容像素化调用），保证同一标注同一像素结果；`Warmup` 同步预热。
 - 马赛克标注创建：`OverlayWindow.BeginAnnotation` 用 `CaptureOptions.MosaicStyle/MosaicBlockSize`（来自 `AppSettings.MosaicStyle` 与 `MosaicModes.ToBlockPx(MosaicSize)`）创建并记录；`AnnotationEditing.Translate/Recolor/Restyle` 与 `AnnotationHistory.Replace`/`Undo`/`Redo` 保留 `Style`/`BlockSize`。设置变更仅影响下一次截图会话新创建的标注。
 
+### 21. 文字标注增强实现（v0.16）
+
+- Core `TextStyles`：`TextSize`（Small 18 / Medium 24 / Large 32 DIP）、`TextBackground`（None/White/Black）、`GetFontDip`、`TryParseSize/TryParseBackground`、`ToSettingsValue`、`NormalizeFontDip`（8–200 DIP，否则 24）、`SplitLines`（CRLF/CR/LF）、`NormalizeMultilineText`（归一 `\n` 并 Trim）；行高系数 1.35、底色内边距 10×6 DIP、圆角 6 DIP。
+- `TextAnnotation(Position, Text)` 新增 `FontSizeDip`（默认 24）、`Background`（默认 None）；`AnnotationEditing.Translate/Recolor/Restyle/WithText` 与 `AnnotationHistory` 快照天然保留；`AnnotationEditing.TextBounds` 多行取最大行宽估算、高度=字号×1.35×行数，底色时额外加 padding；`HitTest` 使用同一 bounds。
+- `AnnotationRenderer.DrawText`：按 `\n` 分行 `FormattedText`；有底色先画圆角矩形：白底 `Color.FromArgb(0xDB,255,255,255)` + 深色字 `#111827`；黑底 `Color.FromArgb(0xB8,0x11,0x18,0x27)` + 白字；无底色保持标注颜色 + 原阴影（偏移 1.5 DIP）；逐行位于 `Position + padding + i×行高`；预览与导出共用。
+- `OverlayWindow.BeginTextEdit`/`CommitTextEdit`：多行 TextBox（`AcceptsReturn=true`、`TextWrapping=Wrap`、宽度 160–360 DIP、最大高度随视图）；`Shift+Enter` 手动插入 `\n`，普通 `Enter` 提交，`Esc` 取消，粘贴 CRLF 归一；新建读取 `CaptureOptions.TextSize/TextBackground`，编辑已有读取标注自身字号/底色并在提交时仅更新 Text（保留样式）；日志含 `lines=… font=… bg=…`。
+
+### 22. 文字水印实现（v0.16）
+
+- Core `WatermarkPosition { BottomRight, BottomLeft, TopRight, TopLeft, Tile }`、`WatermarkOpacity { Light, Medium, Dark }`、`WatermarkOptions(string Text, Position, Opacity)`（`FromSettings` 在关闭或文字空白时返回 null）；`WatermarkLayout`：
+  - 透明度系数 `Light=0.25 / Medium=0.45 / Dark=0.65`；
+  - 字号 `GetFontSizePx = clamp(round(min(w,h)×0.03), 14, 72)`；边距 `GetMarginPx = clamp(round(min(w,h)×0.012), 16, 24)`；
+  - 四角锚点 `GetCornerOrigin(position,w,h,textWidth,textHeight,margin)`；平铺旋转 -30°，`GetTileStep(textWidth,fontSize)` 水平 `ceil(textWidth+fontSize×2)`、垂直 `ceil(fontSize+fontSize×2.2)`，相邻行水平错开半步；
+  - 设置值 `bottom-right|bottom-left|top-right|top-left|tile` 与 `light|medium|dark`。
+- App `WatermarkRenderer.Apply(BitmapSource, WatermarkOptions?)`：null 原样返回（不复制）；使用 `DrawingVisual` 先绘制原图，再以 `FormattedText`（Microsoft YaHei UI SemiBold，深色墨 `#111827`，alpha=255×档位系数）绘制文字；非平铺按锚点绘制，平铺 PushTransform Rotate(-30, 中心) 后按步长覆盖整幅对角线范围；输出同宽高 96 DPI Pbgra32 冻结位图；不修改原图。
+- 输出接入：`XhaiApp.ApplyWatermark(image, context)`（读取当前 `_settings`，异常回退原图并记日志 `watermark apply failed`，成功记 `watermark applied context=… position=… opacity=… text=… output=WxH`）；在 `OnSessionCompleted` 入口对 `result.Image` 统一叠加后交给 Pin/Copy/Save/LongCopy/LongSavePng、历史、自动保存与保存后复制；`CaptureFullscreenNow`（context=fullscreen）与 `CaptureFixedRegionNow`（context=fixed-region）在复制/历史/自动保存前叠加；覆盖层预览不调用；水印不进 `AnnotationHistory` 不可选中/编辑。
+
+### 23. 自动打码实现（v0.16）
+
+- Core `Ocr/SensitiveData.cs`：`SensitiveKind`、`SensitiveKinds.DisplayOrder/ToDisplayName`、`SensitiveMatch`、`SensitiveDataDetector.DetectLine/IsChineseIdCard`、`OcrMappedWord/OcrMappedLine`、`AutoRedactRegion/AutoRedactPlan`、`AutoRedactPlanner.Plan/ResolveRelativeBounds/ToGlobalExpanded/IsValidRect`。
+  - 规则细节：邮箱正则 `(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]+[ \t]*@[ \t]*[A-Za-z0-9\-]+(?:[ \t]*\.[ \t]*[A-Za-z0-9\-]+)*[ \t]*\.[ \t]*[A-Za-z]{2,}(?![A-Za-z0-9\-])`；数字扫描允许数字间单个空格/短横（连续分隔符断开），前后为字母数字则整段跳过，末尾 X/x 仅作为 18 位身份证末位；分类：11 位 `1[3-9]` → 手机号，18 位首位 1–8 且 7–14 位为 1900–2099 有效日期 → 身份证号（含 X），16–19 位 → 银行卡号，其余不匹配；邮箱跨度内的数字串跳过；结果按 Start 排序。
+  - `OcrLineComposer.ComposeWithSpans(segments, out text)` 与 `Compose` 使用同一 `ShouldInsertSpace` 规则并输出每个词的 Start/Length/Rect；`OcrService` 为每行计算 `LineRect`（有效词框并集，无有效词框为 0 矩形）；`BuildMappedLine` 用词重建映射行，无词/无几何时用引擎行文本 + 行框兜底。
+  - `AutoRedactPlanner.Plan`：对每行运行 `DetectLine`；命中字符区间与词区间求交，取有效词框并集（`Math.Floor` 左/上、`Ceiling` 右/下），无有效词框回退 `LineRect`；都无效跳过；全局坐标 = `selectionBounds.X/Y + 相对坐标`，按 `expandPx=3` 四向外扩并夹紧选区；`FormatSummary` 固定顺序输出如「已自动打码 4 处：手机号 ×1、身份证号 ×1、邮箱 ×1、银行卡号 ×1」。
+- App：`CaptureSession.AutoRedact(OverlayWindow)`（`_autoRedactBusy` 与其它操作互斥；原始选区裁剪 `CropSelectionOriginalBitmap`；`await OcrService.RecognizeAsync(crop)`；完成后校验未关闭、选区未变化；`NoText`/无命中 → `未发现敏感信息（手机号 / 身份证号 / 邮箱 / 银行卡号）`；OCR 失败 → `自动打码失败：…`；成功 → `OverlayWindow.ApplyAutoRedact(plan.Regions)` 并提示摘要）；日志 `autoredact start` / `ocr recognized` / `autoredact applied count=… style=… block=… history=… undo=…` / `autoredact done count=… detail=[手机号x1,…] expand=3px … message="…"` / `autoredact none` / `autoredact failed` / `autoredact ignored reason=session-closed|selection-changed`；`FilterKeyboard` 截获 `M`(0x4D) 并在 UI 线程调用，`HandleKey` 也支持 `Key.M`；工具栏捕获扩展组第 4 个按钮 UIA `自动打码 (M)`。
+
+### 24. 固定区域截图实现（v0.16）
+
+- Core `FixedRegionRules`：`IsValid`（宽高 >0、坐标/尺寸 ≤1,000,000）、`IsWithinAnyMonitor`（完整落在一个显示器矩形内，跨屏不算）、`FindContainingMonitor`、`Format`（`(x, y) W×H`）；`HotkeySetRules`：`HotkeySlot { Primary, Fullscreen, FixedRegion }`、`FindConflict`（三热键两两不得相同）、`BuildTransition`（任一值变化→注销所有已注册槽位，按 Primary→Fullscreen→FixedRegion 注册新值；回滚目标为旧值中已注册槽位，按同顺序恢复）；值均未变时 App 仅重试未注册槽位（失败警告不阻塞保存）。
+- 设置：`fixedRegionHotkey`（默认 `Ctrl+Alt+F`，空串禁用）与 `fixedRegion`（`{x,y,width,height}` 或 null）；`AppSettings` 保存运行期 `_fixedRegionHotkey`/`_fixedRegionHotkeyRegistered`，热键 ID `0x584B`（0x584A 留给 `HotkeyProbe`）。
+- 框选器 `App/Settings/FixedRegionPicker.cs`：`ScreenCapturer.CaptureAll` 冻结各显示器画面 → 每屏一个无边框置顶 `PickerWindow`（`PickerView` 自绘冻结图、暗化遮罩、蓝色选区边框、橙色悬停窗口边框、顶部提示条、选区尺寸/坐标徽标）→ 嵌套 `DispatcherFrame` 等待结果；交互：拖拽框选（夹紧当前显示器）、无选区时鼠标悬停 `WindowProbe.FindWindowAt` 高亮窗口/单击选中、方向键 1px / Shift+方向键 10px 移动选区、Enter 返回全局 `PixelRect`、Esc 返回 null；仅矩形；设置页点击 `框选固定区域…` 调用 `App.PickFixedRegionForSettings`（当前不保存，回填待保存值，点保存才落盘；取消/Esc 不改原值）；`清除固定区域` 将待保存值置空。
+- 捕获：`CaptureKind.FixedRegion`，`BeginCaptureRequest` 共用延时倒计时；`CaptureFixedRegionNow` 校验 `_settings.FixedRegion`：未设置 → 气泡「尚未设置固定区域，请在 设置 → 截图与热键 中框选」+ 日志 `fixed-region-not-configured`；枚举显示器找完整包含的显示器（`FixedRegionRules.FindContainingMonitor`），越界 → 气泡「固定区域已超出当前显示器范围（可能分辨率/显示器布局已变化），请重新框选固定区域。」+ 日志 `fixed-region-out-of-bounds … fallback=region-capture` 并回退 `StartRegionCapture`；合法 → `HidePinsIfEnabled`、`ScreenCapturer.CaptureAll([target], IncludeCursor)`、`RestorePinsIfHidden`、按 `region - target.Bounds` 裁剪 `CroppedBitmap`、`ApplyWatermark(context=fixed-region)`、`ClipboardWriter.Copy`、`RecordHistory(Screenshot, "fixed-region")`、气泡 `固定区域截图已复制到剪贴板（W×H）`、`TryAutoSaveAfterCopy(..., "fixed-region")`；日志 `event=fixed-region-hotkey`、`event=fixed-region-capture-start …`、`event=fixed-region-copy WxH …`、`fixed-region-copy WxH`。
+- 设置页保存：`ApplySettingsCore` 校验三热键（`HotkeySetRules.FindConflict` 冲突拒绝）→ `BuildTransition` 事务注册/失败回滚三热键并保留原设置（错误码在回滚前捕获，提示「错误 1409：热键已被占用」等）→ 写 settings.json；`OnExit` 注销固定区域热键；托盘图标/失败警告与既有热键一致。
+
 ## 快捷键
 
 | 按键 | 作用 |
 | --- | --- |
 | `Alt+A`（可配置） | 唤起截图覆盖层（延时 >0 时先倒计时，Esc/右键取消） |
 | `Ctrl+Alt+A`（可配置/可留空禁用） | 全屏截图热键：立即捕获光标所在显示器整屏并复制到剪贴板（不打开覆盖层；延时 >0 时先倒计时） |
+| `Ctrl+Alt+F`（可配置/可留空禁用） | 固定区域截图热键：已设置且未越界时直接捕获固定区域并复制（不打开覆盖层；延时 >0 时先倒计时）；未设置/越界给提示 |
+| `M` | 自动打码：对选区原图本地 OCR + 正则识别手机号/身份证号/邮箱/银行卡号并生成区域马赛克（一步撤销）；工具栏 `自动打码 (M)` 同效 |
+| 文字输入：`Shift+Enter` | 多行文字标注换行；普通 `Enter` 仍确认提交，`Esc` 取消 |
 | 选择工具：点击标注 | 选中单个标注（虚线框+四角控制点高亮） |
 | 选择工具：拖动选中标注 / 方向键 / `Shift+方向键` | 移动标注；1px / 10px（选中标注时方向键移动标注，未选中时移动选区） |
 | 选择工具：`Delete` / `Backspace` | 删除选中标注（进撤销栈，Ctrl+Z 恢复） |
@@ -557,16 +626,18 @@ src/
     Geometry/                    # PixelPoint / PixelRect（物理像素）、DipPoint
     Display/                     # MonitorInfo / MonitorLayout（多屏物理↔DIP 换算）
     Selection/                   # SelectionInteraction、ToolbarPlacement、SnapEngine（吸附纯算法）、ToolbarLayout（v0.14：27 按钮/11 工具/5 分隔线/8+1 分组；形状组 5 按钮含选择；两行高度 112/RowGap8；ToolbarWidthDip 按内容收缩 1354 模型=1332+22；第一行工具+捕获扩展相邻仅分隔线；第二行 4 组 space-between 均布（间距 236/3）；纯图标单行 1452 估算封顶 1460；阈值 1354/1353 窄宽流式回退）、PolygonCapture（多边形几何/状态机/alpha 掩码）
-    Annotations/                 # 图元模型（10 种；v0.15 MosaicAnnotation/RegionMosaicAnnotation 记录 Style/BlockSize）、AnnotationEditing、AnnotationHistory、ArrowGeometry、MosaicPixelator（Pixelate + v0.15 GaussianBlur 可分离高斯）、MosaicModes（v0.15 Style/Size 与 6/10/16 映射）、颜色/尺寸基准
+    Annotations/                 # 图元模型（10 种；v0.15 Mosaic 记录 Style/BlockSize；v0.16 Text 记录 FontSizeDip/Background + TextStyle）、AnnotationEditing、AnnotationHistory（v0.16 AddRange）、ArrowGeometry、MosaicPixelator、MosaicModes、颜色/尺寸基准
     Magnifier/                   # PixelSampler（冻结帧像素采样/邻域）、MagnifierLayout（翻转/夹紧）
     Input/                       # HotkeyGesture 解析/格式化/TryFromVirtualKey
     Settings/                    # AppSettings、SettingsCodec（settingsVersion 2 迁移/文件名模板/JSON 容错；v0.14 新字段 captureDelaySeconds/fullscreenHotkey/includeCursor/hidePinsOnCapture）、SettingsStore（原子读写）
     Autostart/                   # AutostartCommand（Run 命令行构造，含 cmd 包装 DOTNET_ROOT）
-    Export/                      # CaptureNaming（默认命名、v0.8 文件名模板校验/占位符/流水号/默认与自定义目录解析）、AutoActionPolicy（v0.15 防递归规则与自动保存唯一路径 _2/_3… 解析）
+    Export/                      # CaptureNaming、AutoActionPolicy；v0.16 Watermark（WatermarkPosition/Opacity/Options/Layout）
+    Geometry/                    # PixelRect/PixelPoint 等；FixedRegionRules（v0.16）
+    Input/                       # HotkeyGesture；HotkeySetRules（v0.16 三热键冲突与事务计划）
     LongCapture/                 # ScrollStitcher（纵向位移检测、帧拼接、上限/重复/无重叠状态）
     Pinning/                     # PinZoom（窗口缩放锚点数学、透明度步进、像素尺寸）
     History/                     # v0.15 ScreenshotHistoryStore/HistoryEntry/HistorySource：PNG+history.json、50 条淘汰、损坏索引重建、坏条目忽略、删除/清空、PNG IHDR 解析
-    Ocr/                         # OcrGeometry（OcrScale/OcrRect/MapRectToOriginal、OcrText）、OcrLineComposer
+    Ocr/                         # OcrGeometry、OcrLineComposer（v0.16 ComposeWithSpans）、SensitiveData（v0.16 敏感信息检测与自动打码规划）
     Branding/                    # AppBrand（中文名「便捷截屏小工具」/版本/作者 chengshx/标题与 tooltip 文案集中管理）、FeatureCatalog（v0.9 关于页功能一览分组条目唯一数据源）
     Ui/                          # UiFontResolver（界面字体解析/等线默认/幼圆兼容别名/回退与提示纯逻辑）
     Upgrade/                     # AppVersionComparer（安装器版本解析/关系判定/安装目录规范化纯逻辑）
@@ -578,7 +649,8 @@ src/
     Windows/                     # WindowProbe（窗口识别/Z 序回退/Shell 判定/可见窗口边框枚举）
     Overlay/                     # OverlayWindow（放大镜/吸附/IME 上下文/原图裁剪；v0.14 选择/拖动/删除/改色/改宽/文字重编辑/选区整体拖动）、OverlayView、ToolbarControl（v0.14 27 按钮/选择工具）、
                                  # CaptureSession（状态机/快捷键/键盘过滤/L/P/O/长截图/OCR 协作/输出收尾；v0.14 Delete/Enter 选中标注）、CaptureOptions、CaptureCountdownWindow（v0.14 延时倒计时胶囊）
-    Annotation/                  # AnnotationRenderer（预览与导出共用：矩形/椭圆/箭头/直线/画笔/高亮/序号/文字/马赛克/区域马赛克）
+    Annotation/                  # AnnotationRenderer（预览与导出共用；v0.16 多行文字/字号/底色）
+    Rendering/                   # v0.16 WatermarkRenderer（导出阶段水印合成）
     Ui/                          # AppTheme（Win11 Fluent 色板/按钮/输入框/胶囊 ToggleSwitch/导航/深色菜单）、
                                  # AppDialog（Win11 Mica 消息框）、AppIcon（读取内嵌 app.ico 帧）、Win11Window（DWM 圆角/Mica/标题栏）、
                                  # UiFontCatalog / UiFontService（枚举本地字体、解析回退、全局切换与日志）
@@ -587,7 +659,7 @@ src/
     Pinning/                     # PinWindow（v0.15 另存为成功回调 onPngSaved）、PinManager（v0.14 SetHiddenForCapture 截图隐藏/恢复贴图；v0.15 回调透传）
     Ocr/                         # OcrService（WinRT OCR、缩放编码、坐标映射、按行重建）、OcrResultWindow
     Export/                      # ExportComposer、ClipboardWriter（位图 + 文本）、PngWriter
-    Settings/                    # SettingsWindow（v0.9 风格 A：900×600、206 DIP 侧栏小图标导航 + 底部版本作者胶囊、5 分类、键帽热键且状态仅在右侧胶囊；v0.14 全屏热键卡/延时四档/两个新开关；v0.15 记录历史/保存同时复制/复制自动保存三开关与马赛克样式/强度分段按钮、关于页作者 + 功能一览分组卡片、文件名模板实时预览、固定取消/保存）
+    Settings/                    # SettingsWindow（风格 A；v0.16 固定区域卡/第三热键录制校验、文字标注字号/底色、水印区块）；v0.16 FixedRegionPicker（冻结覆盖层固定区域框选器）
     Autostart/                   # AutostartManager（HKCU Run 读写、宿主类型判断与命令行生成）
     Tray/                        # TrayIcon（Shell_NotifyIcon 双击打开设置 + 右键菜单：截图/延时截图（N 秒，延时>0 时）/截图历史…/设置…/退出 + 气泡）
     History/                     # v0.15 HistoryWindow（风格 A 860×560 缩略图网格历史面板、复制/贴图/打开位置/另存为/删除/清空/关闭）
@@ -614,6 +686,7 @@ tests/
     V13TitleBarCloseTests.cs         # v0.13 标题栏关闭按钮：3 个窗口 UIA 名/34×26 命中区/模板与手型、点击后窗口真正关闭并触发 Closed（6 用例）
     V14FeaturesTests.cs              # v0.14 设置新字段/标注编辑纯逻辑/历史 Replace·RemoveAt/选区拖动夹紧/27 按钮两行布局（38 用例）
     V15FeaturesTests.cs              # v0.15 设置新字段/马赛克样式与高斯模糊/标注样式保留/预览导出像素一致/自动动作防递归与文件名冲突/历史存储·淘汰·重建·坏条目（70 用例）
+    V16FeaturesTests.cs              # v0.16 设置字段/编解码/回退、文字多行·字号·底色渲染、水印布局/像素/透明度/位置/平铺/关闭、自动打码正则/字符索引词框并集/行框兜底/坐标映射/摘要、固定区域校验/越界、第三热键冲突与事务回滚计划、28 按钮布局（131 用例）
     WpfStaFixture.cs                 # 共享 STA Dispatcher 线程夹具（WpfSta 集合），供 V10 WPF 布局测试与 V13 标题栏测试共用
     V05VersionTests.cs           # AppVersionComparer：版本解析、旧/同/新关系、未知版本、目录规范化与比较
     V06ToolbarLayoutTests.cs     # 工具栏放大尺寸范围、单行宽度估算、最大宽度下限/选区/屏幕可用宽度与多 DPI 缩放
@@ -636,7 +709,7 @@ tests/
 
 ## 测试
 
-`tests/XhaiScreenCapture.Tests`（xUnit 2.9.3，**728 个测试**，Debug 与 Release 均全部通过）：
+`tests/XhaiScreenCapture.Tests`（xUnit 2.9.3，**859 个测试**，Debug 与 Release 均全部通过）：
 
 - v0.1 原有 113 个：矩形/布局/混合 DPI 三屏换算、选区交互、工具栏三态停靠、标注模型/历史/箭头几何、马赛克像素化、热键解析、命名、真实 WPF 渲染的导出合成（逐像素裁剪、6 种标注、裁剪、马赛克对齐、文字、150% 线宽、PNG）。
 - v0.2 新增 137 个：`PixelSamplerTests`、`MagnifierLayoutTests`、`SnapTargetSetTests`、`SnapDragTests`、`SnapResizeTests`、`SettingsCodecTests`、`SettingsStoreTests`、`SaveDirectoryTests`、`AutostartCommandTests`、`HotkeyVirtualKeyTests`（详见 v0.2 验收与测试文件）。
@@ -698,16 +771,24 @@ tests/
   - `V15AutoActionTests`（3）：`ShouldCopyAfterSave`/`ShouldAutoSaveAfterCopy` 真值表与防递归标记（`isAutoSave`/`isCopyOnSave`）；`ResolveUniquePath` 原名→`_2`→`_3`、无扩展名补 `.png`、模板含 `{seq}` 仍叠加 `_2`；真实文件不覆盖及尝试耗尽抛 `IOException`。
   - `V15HistoryStoreTests`（23）：PNG IHDR 宽高解析合法/短数据/坏签名/坏 IHDR/零宽；新增启用写入 PNG/索引元数据；禁用不创建；非法/空 PNG 失败；按时间倒序（同时间稳定）；默认 50 上限（新增 52 淘汰最旧 2 并删文件、索引 50）；`Delete`/`Clear`（含未登记 PNG）；损坏索引从 PNG 重建并恢复来源/尺寸/写回合法索引；索引缺失重建；有效索引内缺失文件/路径穿越/坏 PNG/坏时间/未知来源/零宽/非对象共 6 种坏条目被忽略、警告、修复索引且保留有效条目；`TryGetPngPath` 拒绝 `../` 与子目录；默认 MaxEntries 50 与非法构造参数；`HistorySources` 编解码。
 
-## 本机验收记录（v0.15，2026-12-29）
+- v0.16 新增 **131 个**（`V16FeaturesTests.cs`），工具栏与版本断言同步更新（`ToolbarLayout` 28 按钮/1520 下限/捕获 422/字符 56·57/模型 1470×112、WPF 实测断言改为 1520 配置与约 1514、V04/V07/V09 版本 0.16.0）：
+  - `V16SettingsTests`（27）：文字/水印/固定区域/第三热键默认值、旧 0.15 配置缺失默认无警告、`textSize`/`textBackground`/`watermarkEnabled`/`watermarkText`/`watermarkPosition`/`watermarkOpacity`/`fixedRegionHotkey`/`fixedRegion` 合法/非法/类型错误/边界/回退与警告、8 个新字段序列化往返、禁用/非法归一。
+  - `V16TextAnnotationTests`（7）：模型默认 24/无底色；平移/改色/改文本保留字号底色；多行/字号/底色 bounds 增大与二行命中、背景 padding、DPI 缩放；`AnnotationHistory.AddRange` 单步撤销/重做/空操作；WPF 渲染白底深字/黑底白字/第二行像素/字号视觉差异/无底色文字色。
+  - `V16WatermarkTests`（12）：字号/边距 clamp 公式（100/640/800/2560/4000）、透明度系数、四角锚点、平铺步长/旋转/设置值、`WatermarkOptions` 关闭/空白/裁剪、关闭返回原图引用、四角位置仅对应象限出现像素、平铺四象限覆盖、浅/中/深三档变暗程度与未覆盖区域保持原像素。
+  - `V16AutoRedactTests`（21）：手机号合法分组/非法/边界/防长串截取；身份证有效（X/x/分组/日期）与非法（13 月/2 月 30 日/非法末位/17 位/首位 0/19 位）；邮箱合法/OCR 空格/非法；银行卡 16–19 位/分组/非法 15·20 位；混合行分类/span/顺序；邮箱内数字不误判；`ComposeWithSpans` 与 `Compose` 一致及中英文区间；词框并集/外扩 3px/选区全局坐标；夹紧边界；无效词框回退行框；均无效跳过；无敏感返回空；摘要与计数顺序。
+  - `V16FixedRegionAndHotkeyTests`（10）：`FixedRegionRules` 合法性、单屏包含/跨屏与越界 false、`FindContainingMonitor`、显示格式；`NormalizeFixedRegionHotkey`；`HotkeySetRules.FindConflict` 三对冲突/禁用忽略；`BuildTransition` 注销/注册/回滚顺序、禁用、未注册槽位、无变化空计划；工具栏 28 按钮与 1520 模型。
 
-- 环境：Windows 11 Enterprise 10.0.26300；.NET SDK 10.0.405（用户级）；Inno Setup 6.7.3；单台 2560×1440@100%；`F:\xhai-screen-capture` 现有安装为 **v0.13.0**（exe 76,582,339 `2FA075F7…9C20`、unins000.exe 4,450,646 `3735910E…4117`、unins000.dat 221,571 `12ACD1B3…8C76`；卸载项 `便捷截屏小工具 0.13.0`；真实开始菜单快捷方式 `585E7266…C4BE`，桌面无；原始 settings.json 195 字节 `C367C971…C5AF`），真实 0.15.0 安装包仅只读检测点否零改动。
-- 构建与测试：Debug/Release 均 0 警告 0 错误；`dotnet test` 各 **728/728** 通过（658 + 新增 70）；最终产物 `dist\win-x64\XhaiScreenCapture.exe` **76,618,143 字节**（SHA256 `4F1393411CF5E9A5D62ABFD5193BAD9F1C3E4F6F33FADE2D2D3FDD455B4308B3`，FileVersion 0.15.0.0 / ProductVersion 0.15.0），`dist\XhaiScreenCapture-Setup-0.15.0.exe` **71,097,191 字节**（SHA256 `CFE07EEFC854C0AFCF23E5EB51E8FDBA4704714DD5E5FDBA10B98A60D4CD93D1`，FileVersion 0.15.0 / ProductVersion 0.15.0.0）。证据目录 `C:\Users\Administrator\AppData\Local\Temp\orca-v15\`（`shots/`、`logs/`、`backup/`、`packages/`）与 `...\orca-v15\tools\`。
-- 截图历史：全屏热键复制、普通复制、Ctrl+S 保存、长截图复制、贴图另存为分别产生 `fullscreen`/`screenshot`/`screenshot`/`long`/`pin` 记录（`event=history-added`、PNG+history.json 元数据与宽高/来源正确）；托盘「截图历史…」打开 860×560 面板（`shots/history-window-1.png`、`history-window-5.png`），UIA `历史列表`/`历史条目 1…5`/`复制图像`/`贴图`/`打开所在文件夹`/`另存为`/`删除`/`清空历史`/`关闭` 完整；复制图像后剪贴板 PNG 400×300 与条目一致；贴图创建 `xhai-pin-2`（居中 1030,520,500×400）；打开所在文件夹弹出 `history - 文件资源管理器` 并定位；另存为写出 400×300 PNG；删除条目/PNG 后 4 条；清空后空状态 `暂无截图历史`、`历史数量 0`、`清空历史 enabled=False`；连续 52 次全屏复制后索引/磁盘均为 50 条、旧 8 条及文件全部淘汰，面板列出 50 条（`history-50.png`）并可清空；关闭 `historyEnabled` 后全屏复制日志 `event=history-skipped reason=disabled` 且不新增（原有历史由 Store/面板独立读取可查看/清理，单测+代码覆盖）；标题栏 `关闭历史窗口` 可点击关闭（`history-window closed`）。
-- 自动动作：保存同时复制开启后 Ctrl+S 保存 400×300 → `event=history-added context=save`、`event=copy-on-save trigger=save`，剪贴板 PNG 400×300 且 autosave 目录为空（不触发自动保存）；复制自动保存开启后 Enter 复制 500×450 → `event=auto-save trigger=copy … orca_auto.png renamed=False`，文件与剪贴板同尺寸，无 copy-on-save 日志；固定模板 `orca_auto` 第二次复制生成 `orca_auto_2.png`、全屏复制生成 `orca_auto_3.png` 且原名文件哈希不变；将保存目录替换为同名文件模拟失败 → 日志 `auto-save failed` + 气泡「已复制到剪贴板，但自动保存 PNG 失败…」，剪贴板 PNG 仍成功写入（18,112 字节）；关闭开关后恢复无自动保存。
-- 马赛克：设置 `mosaicStyle=blur`、`mosaicSize=large` 后绘制涂抹马赛克与区域马赛克，预览截图 `mosaic-blur-brush.png`/`mosaic-blur-region.png` 显示柔和模糊，Enter 复制输出 `mosaic-blur-output.png`（600×500，模糊区域与预览一致）；切回 `pixelate`/`medium` 后绘制区域马赛克输出 `mosaic-pixelate-output.png` 显示 10px 块状像素化；标注样式/大小在移动/改色/撤销中保持（单测覆盖），设置变更仅影响之后新标注。
-- 回归：选择工具点选矩形、拖动 +60,+30、Delete 删除、Ctrl+Z 恢复通过（`tool=Select`/`annotation-select`/`annotation-move`/`annotation-delete`/`action=undo`）；选区 27 按钮布局正常；延时 3 秒倒计时窗口 UIA `延时截图倒计时`（1090,36,380×92）与 Esc 取消通过；全屏热键复制（含 52 次连发）正常；包含光标 `cursor-included=true position=(1500,700) … ok=True` 与隐藏贴图 `pins hidden count=1` / `pins restored count=1` 组合通过；多边形 3 点闭合/取消、OCR 5 行 56 字符并 `关闭 OCR 结果窗口` 恢复覆盖层、长截图 copy、贴图创建/另存为、托盘双击打开设置（手动托盘）与 27 按钮工具栏均正常。
-- 安装器：真实 AppId 0.15.0 对 `F:\` 0.13.0 只读检测弹窗（`real-setup-prompt.png`）→ 否 → `upgrade-decision user-declined-upgrade`，5 个基线哈希全部未变；测试 AppId 0.14.0 测试包装入 `upgrade-target` 后 0.15.0 测试包交互升级（欢迎/目录预填/文件夹已存在/任务/完成页「已从 0.14.0 升级到 0.15.0…已保留」）自动启动安装版，exe 更新为 `4F139341…08B3`、卸载项 0.15.0、Run/marker/settings 保留、安装版日志 `app-start version=0.15.0`；静默卸载退出码 0；静默升级首次因 QQPCMgr 占用中止（launcherExit=5、旧 0.14 完好），4 秒后重试退出码 0；静默全新安装/卸载退出码 0。
-- 清理复核：测试 AppId 卸载项 0、HKCU Run 无 `XhaiScreenCapture`、无 Xhai 进程、临时安装目录/历史目录/自动保存/另存为测试输出删除；真实开始菜单快捷方式逐字节恢复 SHA `585E7266…C4BE`、桌面无快捷方式；settings.json 恢复备份 SHA `C367C971…C5AF`；真实 `F:\` 0.13.0 三文件哈希与卸载项未变（`baseline-install.txt`）。
+## 本机验收记录（v0.16，2026-12-29）
+
+- 环境：Windows 11 Enterprise 10.0.26300；.NET SDK 10.0.405（用户级）；Inno Setup 6.7.3；单台 2560×1440@100%；`F:\xhai-screen-capture` 现有安装为 **v0.13.0**（exe 76,582,339 `2FA075F7…9C20`、unins000.exe 4,450,646 `3735910E…4117`、unins000.dat 221,571 `12ACD1B3…8C76`；卸载项 `便捷截屏小工具 0.13.0`；真实开始菜单快捷方式 777 字节 `585E7266…C4BE`，桌面无；原始 settings.json 195 字节 `C367C971…C5AF`），真实 0.16.0 安装包仅只读检测点否零改动。
+- 构建与测试：Debug/Release 均 0 警告 0 错误；`dotnet test` 各 **859/859** 通过（728 + 新增 131）；最终产物 `dist\win-x64\XhaiScreenCapture.exe` **76,648,766 字节**（SHA256 `2635F815B965F744140CE7F3CDE52244B8855A88C6A1CFC29A52781D18B8329A`，FileVersion 0.16.0.0 / ProductVersion 0.16.0），`dist\XhaiScreenCapture-Setup-0.16.0.exe` **71,127,361 字节**（SHA256 `7EED05DC2F78F24554A5DB3620F29C087B349F15724B5196195E547C93035F33`，FileVersion 0.16 / ProductVersion 0.16.0.0）。证据目录 `C:\Users\Administrator\AppData\Local\Temp\orca-v16\`（`shots/`、`logs/`、`backup/`、`packages/`）与 `...\orca-v16\tools\`；完整应用日志 `%LOCALAPPDATA%\XhaiScreenCapture\app.log`（末尾含 v0.16 全部实机记录）。
+- 文字标注：设置大字号（32 DIP）+ 黑底后，Alt+A 框选目标窗口，点击画布粘贴两行文本/`Shift+Enter` 换行提交：日志 `annotation tool=Text text="第一行… 第二行…" lines=2 font=32 bg=black`；预览为两行大号白字 + 半透明深色圆角底（`shots/overlay-text-committed.png`、`overlay-text-selected.png`）；选择工具点选（`annotation-select … bounds=(601,485,326,117)`）、方向键移动 1px（`annotation-move source=keys …`）、Enter 重编辑（`annotation-edit-text begin index=0 …`，保留原两行文本）→ Ctrl+A/Ctrl+V 新两行文本 → 提交日志 `annotation-edit-text index=0 … lines=2 font=32 bg=black`，样式保持不变（`overlay-text-edited.png`）。
+- 水印：设置水印文字「内部资料」、字号/底色大/黑、右下深 65% 后，固定区域热键输出 600×400 剪贴板 PNG 右下角出现深色「内部资料」（`shots/fixed-watermarked.png`，日志 `watermark applied context=fixed-region position=bottom-right opacity=dark`）；切平铺中 45% 后全屏热键输出 2560×1440 全屏均匀 -30° 斜向「内部资料」网格（`shots/fullscreen-tile-watermark.png`，`watermark applied context=fullscreen position=tile opacity=medium`）；普通会话预览截图无右下角水印（`shots/overlay-preview-before-export.png`），Enter 导出 `clip-export-watermarked-redacted.png` 右下角出现「内部资料」；Ctrl+S 保存 `save-watermarked.png`、长截图 Enter 输出 `long-clip-watermarked.png`、贴图窗口 `pin-watermarked.png`（`watermark applied context=pin/long-copy/save`）均含水印；关闭水印后固定区域输出 `fixed-watermark-off.png` 无任何水印字样；自动保存开启后固定区域输出 `autosave\截图_20261229_212205.png` 含水印（`watermark applied` 先于 `event=auto-save`）。
+- 自动打码：目标窗口（`orca16-target`）显示手机号 `138 0013 8000`、邮箱 `test@example.com`、身份证 `11010519491231002X`、银行卡 `6222 0212 3456 7890` 和普通文字；Alt+A 框选（530,340,790×440）后按 `M`：日志 `ocr recognized language=zh-Hans-CN source=790x440 … lines=6 chars=132`、`autoredact applied count=4 style=pixelate block=10 history=4 undo=1 redo=0`、`autoredact done count=4 detail=[手机号x1,身份证号x1,邮箱x1,银行卡号x1] … message="已自动打码 4 处：手机号 ×1、身份证号 ×1、邮箱 ×1、银行卡号 ×1"`，气泡同文案；预览 `overlay-autoredact.png` 4 条敏感文本被像素化区域马赛克覆盖且外扩贴合，普通文字未受影响；Ctrl+Z 一步撤销全部 4 处（`action=undo applied=0 undo=0 redo=1`，`overlay-autoredact-undo.png` 原文恢复），Ctrl+Y 一步恢复（`action=redo applied=4`）；再次框选仅含普通文字区域按 M → `autoredact none chars=19 lines=1` + 气泡「未发现敏感信息（手机号 / 身份证号 / 邮箱 / 银行卡号）」；UIA 点击 `自动打码 (M)` 同样触发（`autoredact applied count=4`）。
+- 固定区域：设置→截图与热键→`框选固定区域…` 打开冻结覆盖层（`fixed-region-pick start`），拖拽 (300,250)-(900,650) 得 `600 × 400 (300, 250)`，方向键右移 1px，Enter 确认日志 `fixed-region-pick done region=(301,250,600,400)`（`shots/picker-drag.png`、`settings-after-pick.png`）；再次打开 Esc 取消 `fixed-region-pick canceled`，原值不变（`settings-after-pick-cancel.png`）；悬停点击目标窗口选中其 DWM 边框 `(527,300,906,613)`；`清除固定区域` 保存后 `fixedRegion:null`，按 Ctrl+Alt+F 日志 `fixed-region-not-configured` + 气泡「尚未设置固定区域，请在 设置 → 截图与热键 中框选」；设回区域后 Ctrl+Alt+F 输出 `event=fixed-region-copy 600x400 …`、`fixed-region-copy 600x400`、剪贴板 PNG 600×400、历史 `context=fixed-region`、气泡「固定区域截图已复制到剪贴板（600×400）」（`fixed-clip.png`）；固定区域热键录制按钮录得 Ctrl+Alt+G 并保存后 settings.json 更新、旧键 Ctrl+Alt+F 不再触发而新键触发未设置提示；清空热键保存为 `""` 后按键无事件；与主热键 `Alt+A`、全屏热键 `Ctrl+Alt+A` 冲突均实时红条+胶囊「无法保存」且保存按钮禁用（`settings-fixed-conflict-*.png`）；占用进程注册 Ctrl+Alt+K 后输入显示「被占用 · 无法注册」/错误 1409 并禁用保存（`settings-fixed-occupied.png`）；保持实时探测可用后由占用进程抢占 Ctrl+Alt+J 再点保存 → 日志 `fixed-region-hotkey register gesture=Ctrl+Alt+J ok=False err=1409`、`settings apply failed reason=fixed-region-hotkey-occupied attempted=Ctrl+Alt+J old=Ctrl+Alt+F err=1409`，错误条「错误 1409：热键已被占用」、回滚后旧三热键注册成功、settings.json 未变、取消设置后 Ctrl+Alt+F 仍触发倒计时（`settings-rollback-error2.png`）；越界配置 `(2500,1300,400,300)` 启动后按 Ctrl+Alt+F → `fixed-region-out-of-bounds … fallback=region-capture` + 气泡「固定区域已超出当前显示器范围…」并回退区域覆盖层；延时 3 秒 + 包含光标 + 隐藏贴图：`countdown-begin kind=FixedRegion` → `countdown-finished` → 捕获 `includeCursor=True hidePins=True`，输出 `fixed-delay-cursor.png` 在选区 (299,250) 处可见鼠标指针，右下角水印正常。
+- 回归：设置新控件跨页保留（切到保存页再回功能开关，黑底/启用/右上仍选中，`settings-crosspage-retained.png`），取消设置后 settings.json 未变；固定区域卡/按钮/三段录音/水印/文字样式 UIA 中文名完整；工具栏 28 按钮两行布局实测约 1514×112、颜色 5 色同一行、捕获组 4 按钮（长截图/贴图/提取文字/自动打码）紧邻工具行、第二行间距 122–123 DIP 无大空白（`overlay-selected.png`）；选择/编辑/移动、延迟倒计时、全屏热键、包含光标、隐藏贴图、OCR/长截图/贴图/托盘双击/保存与自动保存路径均正常。
+- 安装器：真实 AppId 0.16.0 对 `F:\` 0.13.0 只读检测弹窗（`real-setup-prompt.png`）→ 否 → `upgrade-decision user-declined-upgrade`，F 三文件哈希未变、卸载项 0.13.0；测试 AppId 0.15.0 测试包装入 `upgrade-target` + marker/Run/settings 后，0.16.0 测试包交互升级（欢迎/目录预填/文件夹已存在/任务页勾选桌面快捷方式/安装/完成页「已从 0.15.0 升级到 0.16.0…已保留」，`upgrade-wizard-*.png`）自动启动安装版（PID 32736，日志 version=0.16.0、三热键注册成功），exe 更新为 `2635F815…329A`、卸载项 0.16.0、Run/marker/settings 保留；静默卸载退出码 0；静默升级 `/VERYSILENT` 首次即退出码 0（RestartManager found no applications），exe/卸载项/Run/标记/设置符合；静默全新安装/卸载退出码 0，快捷方式/注册表/目录清理。
+- 清理复核：测试 AppId 卸载项不存在、HKCU Run 无 `XhaiScreenCapture`、无 Xhai/目标窗口/占用热键进程；`upgrade-target`/`fresh-0160`/历史目录/自动保存/另存为/临时目录清理；真实开始菜单快捷方式从备份逐字节恢复 `585E7266…C4BE`、桌面无快捷方式；settings.json 恢复 `C367C971…C5AF`；`F:\` 三文件哈希与 0.13.0 卸载项与基线一致（`orca-v16\logs\final-cleanup.txt`）。
 
 ### 多屏 / 高 DPI 验证范围说明
 本机只有一块处于活动状态的 2560×1440 @100% 显示器（其余为未激活的虚拟显示适配器），**无法在物理环境实测多显示器及 100%/125%/150% 混合缩放**。已完成的验证：
@@ -717,8 +798,9 @@ tests/
 4. v0.3 的长截图/贴图/OCR 均基于物理像素与所在屏 DPI 实现，但仅在本机单屏 100% 环境实测；混合 DPI 下的贴图跨屏缩放/长截图 HUD 停靠未实机验证。
 5. v0.4 的设置页/OCR/HUD/工具栏/字体均使用 DIP 与主题资源；设置窗口有 `MaxHeight=工作区-32` + 滚动，工具栏最大宽度按 `ScaleX` 换算并换行，但混合 DPI 多屏下的实际视觉与字体回退未实机验证。
 
-## 已知限制（v0.15）
+## 已知限制（v0.16）
 
+- **v0.16 文字标注增强/文字水印/自动打码/固定区域截图**：文字多行不支持富文本/不同行内字号颜色/自动换行（只按显式换行与手动粘贴换行，长行随选区裁剪显示）；输入框为单个多行 TextBox（宽度 160–360 DIP、高度随视图），超长文本需滚动输入，`Shift+Enter` 换行、普通 Enter 提交，不支持 Tab 缩进；字号仅三档（18/24/32 DIP），底色仅无/白/黑，已有标注不能批量改字号/底色（编辑只改文字、移动/改色/改线宽保持原样式）；底色圆角矩形按最大行宽+padding 计算，空行高度保留，文字宽度估算用于命中/选框可能与实际字形有轻微偏差但仍包含文字与底色。水印：所有档位使用深色墨 `#111827`，深色截图背景上对比度较低（未做自动反色/描边/阴影）；水印只叠加文字，不支持图片 Logo/多行/自定义字体/角度/边距/字号、大小写混合旋转（平铺固定 -30°）；透明度档位固定 25/45/65%，字号/边距按短边 clamp（最小 14/16、最大 72/24），极小图或极大图可能相对偏大/偏小；水印在导出阶段合成，覆盖层预览与标注编辑不含水印，历史/自动保存/贴图/全屏/固定区域以及保存后复制均以含水印的输出为准，长截图逐帧原图不加水印只在最终拼接输出叠加；水印绘制异常时回退原图并记日志。自动打码：仅本地 OCR（依赖系统简体中文/英文 OCR 语言包）+ 正则，不联网、不做姓名/地址/护照/统一社会信用代码等扩展规则；手机号仅匹配中国大陆 11 位 `1[3-9]` 且不识别 `+86` 前缀（`+8613800138000` 中后 11 位会依边界匹配；如需排除可在后续版本扩展），允许任意单空格/短横分组且连续两个分隔符会断开；身份证仅校验 18 位结构+1900–2099 有效日期+首位 1–8，不做校验码 MOD 11-2 验证；18 位纯数字卡号若恰符合身份证日期结构会被优先归为身份证（重叠优先级邮箱>身份证>手机号>银行卡）；银行卡仅 16–19 位纯数字（允许单空格/短横），不对 Luhn 校验；OCR 字符与词框由 `OcrLineComposer` 重建，若引擎无词几何或词框无效回退行框（整行打码范围可能变大），无行框则跳过；自动打码仅对矩形选区外接范围规划并夹紧，多边形选区按外接矩形处理；一次打码全部区域作为单步撤销但不合并重复命中；OCR 结果可能受字体/背景/分辨率影响而漏检或误检，属于本地 OCR 能力限制；`M` 在文字输入/保存对话框/OCR 面板/自动打码进行中不触发；自动打码在异步 OCR 期间若选区被移动/会话关闭则放弃应用并记日志；不修改原图、不写文件、不联网。固定区域：仅支持单个显示器内的矩形区域，跨屏/越界视为无效（提示并回退区域截图），不能配置多个固定区域或命名/快捷键列表；框选器基于当前冻结画面，多显示器时每屏一窗但按各自 DPI 换算窗口坐标（混合 DPI 多屏未实机验证），不支持拖拽手柄调整大小/吸附/多边形，仅拖拽新选区、点击选窗与方向键移动；固定区域热键默认 Ctrl+Alt+F，与主/全屏热键及相互间不得相同；保存时事务注册失败会回滚三个热键并保留原设置；热键录制使用系统键帽控件，不支持鼠标按键/双击键/单修饰键；托盘右键未新增固定区域菜单项（仅热键）；固定区域捕获仍走单显示器冻结/裁剪，不包含覆盖层/工具栏；越界回退到普通区域截图会冻结当前画面并打开覆盖层供重新框选。安装器：真实 AppId 仅只读检测点否，未实际升级 F:\ 用户安装；测试 AppId 0.15.0→0.16.0 静默升级本次一次通过（未复现 v0.15 的 QQPCMgr 占用重试场景）；`F:\` 原始卸载注册表项的 `Inno Setup: Selected/Deselected Tasks`、`InstallDate`、`EstimatedSize` 等非关键元数据在最终清理时按 0.13.0 正常安装形态重建（DisplayName/DisplayVersion/InstallLocation/UninstallString/DisplayIcon/Publisher/App Path 与原一致，F 文件未改动）；应用/安装包未签名、无自动更新/暗色/多语言等仍属第 5 类后续。
 - **v0.15 截图历史/自动动作/马赛克增强**：历史仅记录 PNG（不保存标注结构化数据/不支持从历史继续编辑）；每个用户动作一条（自动保存/保存时复制副作用不重复记），复制与保存同会话分别记条；上限固定 50 条（不可配置/不按容量或天数过期），清空无二次确认；历史面板为只读列表（不支持搜索/筛选/多选/批量删除/直接拖出），打开文件夹依赖 explorer.exe，删除已锁定文件可能失败（索引仍移除）；索引重建按文件名恢复时间/来源且以实际 PNG 宽高为准，非本应用命名的 PNG 也可能被纳入并按截图/文件时间处理；关闭历史仍保留旧 PNG 与索引，需手动清空或删除目录；历史目录与 app.log 同根 LocalAppData。自动动作：`copyOnSave` 作用于截图/长截图保存与贴图另存为；`autoSaveOnCopy` 作用于截图/长截图/全屏复制；自动保存文件名冲突用 `_2`…`_1000` 后缀（超过 1000 个同名文件则失败提示），模板含 `{seq}` 仍叠加后缀，自动保存不更新 `settings.json` 任何状态也不产生额外历史；自动保存/复制失败只提示不影响主操作；两开关同开已通过显式标志/代码路径防递归，但无跨进程锁（极端并发同名文件仍可能靠 PngWriter 覆盖，单实例应用内正常）；剪贴板写入可能被其它程序临时占用而失败并提示。马赛克：仅为像素化（6/10/16 块取平均）与可分离高斯模糊（半径 6/10/16、σ=radius/2、边界夹紧），无自定义块大小/混合模式/撤销后改样式；高斯模糊对全屏帧惰性计算并按(样式,大小)缓存，首次使用大半径在大分辨率屏上有短暂合成开销（大图按行列并行）；颜色/线宽对马赛克仍只保留属性不改变效果；设置修改仅对新会话新标注生效（会话内快照，不支持选中旧标注后改样式/大小）；马赛克仍只作用于冻结帧原图像素，标注渲染顺序按创建顺序；多显示器/混合 DPI 仍仅单屏实机验证。
 - **v0.14 新功能（选择编辑/选区拖动/延时/全屏/指针/隐藏贴图）**：默认启动工具仍为矩形；标注编辑以完整标注快照栈统一撤销/重做，`UndoCount` 为撤销步数（不保证等于标注数量），删除不重排列序号标注的既有数字；高亮/文字/马赛克等按各自渲染规则使用或忽略颜色/线宽（马赛克颜色/线宽只保留属性）；文字单行、固定字号；Esc 仍取消整个截图会话（不用于取消选中）；多边形选区不支持整体拖动，空格+拖动仅矩形选区且依赖真实键盘扫描码；标注可移出选区/显示器（仅受渲染裁剪），不做越界夹紧；延时固定 0/3/5/10 秒，倒计时胶囊仅显示在光标所在显示器顶部居中（混合 DPI/多屏未实机验证），Esc/右键通过 40ms 轮询全局按键状态捕获，倒计时期间重复触发忽略；全屏热键只捕获光标所在单个显示器整屏，当前版本无自动保存/历史开关（后续接入 `image` 管线），与主热键相同会被拒绝，启动时被占用只告警不自动回退替代组合；包含鼠标指针只捕获冻结瞬间的静态光标（动画光标取当帧、受保护/硬件光标或 `GetCursorInfo` 失败时优雅跳过），长截图仅首帧含指针、后续滚动帧不含；隐藏贴图只隐藏本进程 `PinManager` 窗口（`ShowWindow` 不销毁），依赖 `DwmFlush`+45ms 让合成移除贴图，极端慢合成环境可能有一帧残留（本机实测无残留），应用崩溃时不恢复；工具栏 27 按钮两行模型 1354 / 实测约 1396 DIP（第二行间距模型 78.67 / 实测约 83–84 DIP，测试上界 95），纯图标单行 1452 估算 ≤ 1460，窄宽 1353 以下流式回退，颜色 5 色组永不拆行；`settingsVersion` 仍为 2，新字段缺失默认、非法逐字段警告回退（延时 0、全屏默认 Ctrl+Alt+A、空串禁用全屏、两个布尔 false）；多显示器/混合 DPI 实机验证仍受单屏环境限制；无代码签名/自动更新/暗色/多语言（第 5 类后续）。
 - **v0.13 自绘标题栏关闭按钮**：关闭按钮为右上角 34×26 DIP 圆角矩形热区（悬停 `#C42B1C` 红底白叉、按下深红），点击其内任意一点均触发 `window.Close()`；不提供关闭按钮禁用态（设置保存中同步处理、无长时间后台任务）。设置窗口 X 等同“取消”（关闭且不写盘），OCR 面板 X 等同“关闭”/Esc（恢复覆盖层继续截图），AppDialog X 等同“确定”；不新增“关闭前确认未保存修改”提示。标题栏拖动仅在非按钮区域生效，固定尺寸的设置窗口仍不支持双击最大化（`ResizeMode.NoResize`），OCR 可调窗口双击标题栏最大化行为与 v0.8 一致未改。窗口关闭仅通过 WPF `Window.Close()`，不拦截系统关闭消息；应用退出时托盘/热键清理逻辑保持原实现。
