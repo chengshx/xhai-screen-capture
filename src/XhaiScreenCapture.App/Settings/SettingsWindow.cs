@@ -29,10 +29,11 @@ internal sealed record SettingsApplyResult(bool Success, string Message, string?
 }
 
 /// <summary>
-/// 设置窗口（v0.8 风格 A · 精致浅色）：900×600 DIP 固定尺寸；左侧 206 DIP 导航（无重复品牌标题块、无左侧竖条，
-/// 彩色图标块 + 选中浅蓝渐变底；底部仅版本胶囊），右侧页头（淡蓝图标块 + 标题 + 说明）+ 白色圆角卡片 + 固定底部取消/保存。
-/// 5 个分类：截图与热键（立体键帽热键 + 快捷键速查）/ 保存 / 功能开关 / 界面与外观 / 关于；切换分类保留未保存输入。
-/// 全部校验/回滚/实时探测/字体预览/持久化语义与 v0.4–v0.7 保持一致，保留原有 UIA 名称并补齐新控件中文 UIA 名。
+/// 设置窗口（v0.9 风格 A · 精致浅色）：900×600 DIP 固定尺寸；左侧 206 DIP 导航（无重复品牌标题块、无左侧竖条，
+/// 小图标 + 选中浅蓝渐变底；底部版本胶囊含作者署名），右侧页头（淡蓝图标块 + 标题 + 说明）+ 白色圆角卡片 + 固定底部取消/保存。
+/// 5 个分类：截图与热键（立体键帽热键 + 快捷键速查；状态仅保留右侧胶囊）/ 保存 / 功能开关 / 界面与外观 /
+/// 关于（hero 含作者；功能一览由 Core FeatureCatalog 渲染，页面内滚动）；切换分类保留未保存输入。
+/// 全部校验/回滚/实时探测/字体预览/持久化语义与 v0.4–v0.8 保持一致，保留原有 UIA 名称并补齐新控件中文 UIA 名。
 /// </summary>
 internal sealed class SettingsWindow : Window
 {
@@ -86,7 +87,7 @@ internal sealed class SettingsWindow : Window
         (
             "设置分类 关于",
             "关于",
-            "版本与项目信息。",
+            "版本、作者与完整功能一览。",
             "M8 1.5 A6.5 6.5 0 1 1 7.99 1.5 Z M8 7.2 V11.6 M8 4.8 V5.1"
         ),
     };
@@ -111,7 +112,6 @@ internal sealed class SettingsWindow : Window
     private StackPanel _keycapPanel = null!;
     private Grid _hotkeyHost = null!;
     private Button _recordButton = null!;
-    private TextBlock _hotkeyStatus = null!;
     private Border _hotkeyWarningBorder = null!;
     private System.Windows.Shapes.Path _hotkeyWarningIcon = null!;
     private TextBlock _hotkeyWarningText = null!;
@@ -245,9 +245,6 @@ internal sealed class SettingsWindow : Window
         };
 
         _hotkeyStatusPill = CreateStatusPill(out _hotkeyStatusPillDot, out _hotkeyStatusPillText);
-        _hotkeyStatus = AppTheme.CreateText(string.Empty, 12, AppTheme.MutedBrush);
-        _hotkeyStatus.LineHeight = 18;
-        _hotkeyStatus.Margin = new Thickness(0, 8, 0, 0);
 
         _hotkeyWarningIcon = AppTheme.CreateIcon("M8 2.2 L14.5 13 H1.5 Z M8 6.4 V9.6 M8 11.4 V11.5", 15, AppTheme.DangerBrush, 1.8);
         _hotkeyWarningIcon.VerticalAlignment = VerticalAlignment.Top;
@@ -561,7 +558,7 @@ internal sealed class SettingsWindow : Window
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(NavWidthDip) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        // 左侧导航：仅「首选项」小标 + 5 个导航项 + 底部版本胶囊；无品牌标题块，无选中左侧竖条。
+        // 左侧导航：仅「首选项」小标 + 5 个导航项 + 底部版本/作者胶囊；无品牌标题块，无选中左侧竖条。
         var navGrid = new Grid { Margin = new Thickness(12, 14, 12, 12) };
         navGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         navGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -593,19 +590,20 @@ internal sealed class SettingsWindow : Window
         {
             Background = AppTheme.ChipBackgroundBrush,
             CornerRadius = new CornerRadius(999),
-            Padding = new Thickness(8, 2, 8, 3),
+            Padding = new Thickness(9, 2, 9, 3),
             HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(8, 8, 8, 2),
             Child = new TextBlock
             {
-                Text = $"v{version}",
+                Text = $"v{version} · 作者 {AppBrand.Author}",
                 FontFamily = AppTheme.FontFamily,
                 FontSize = 11,
                 FontWeight = FontWeights.Bold,
                 Foreground = AppTheme.ChipForegroundBrush,
+                TextWrapping = TextWrapping.NoWrap,
             },
         };
-        AutomationProperties.SetName(versionPill, $"版本 {version}");
+        AutomationProperties.SetName(versionPill, $"版本 {version} · 作者 {AppBrand.Author}");
         Grid.SetRow(versionPill, 2);
         navGrid.Children.Add(versionPill);
 
@@ -635,7 +633,7 @@ internal sealed class SettingsWindow : Window
         main.Children.Add(header);
 
         var pageHost = new Grid();
-        _pageViews[0] = CreatePageScroll(BuildHotkeyPage(current));
+        _pageViews[0] = CreatePageScroll(BuildHotkeyPage());
         _pageViews[1] = CreatePageScroll(BuildSavePage());
         _pageViews[2] = CreatePageScroll(BuildSwitchesPage());
         _pageViews[3] = CreatePageScroll(BuildAppearancePage());
@@ -721,9 +719,9 @@ internal sealed class SettingsWindow : Window
         };
     }
 
-    private UIElement BuildHotkeyPage(AppSettings current)
+    private UIElement BuildHotkeyPage()
     {
-        // 当前热键卡片
+        // 当前热键卡片：状态只在卡片右上角胶囊一处显示（正常绿色 / 占用红色 + 警示条 + 禁用保存）。
         var header = new Grid();
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -742,9 +740,8 @@ internal sealed class SettingsWindow : Window
         stack.Children.Add(header);
         stack.Children.Add(keyRow);
         stack.Children.Add(_hotkeyWarningBorder);
-        stack.Children.Add(_hotkeyStatus);
         stack.Children.Add(CreateHint(
-            $"当前生效热键：{current.Hotkey}（{(_initialHotkeyRegistered ? "已成功注册" : "当前未注册")}）。输入或录制新热键时会立即检测占用；被占用或格式无效时红色提醒并禁止保存，原热键保持不变。保存时若注册失败也会回滚并提示。支持 Ctrl / Alt / Shift / Win 与主键组合，录制时按 Esc 取消。",
+            "输入或录制新热键时立即检测占用；被占用或格式无效时红色提醒并禁止保存，原热键保持不变。保存时若注册失败也会回滚并提示。支持 Ctrl / Alt / Shift / Win 与主键组合，录制时按 Esc 取消。",
             marginTop: 8));
 
         var card1 = AppTheme.CreateCard(stack, padding: 16, marginBottom: 11);
@@ -1167,14 +1164,25 @@ internal sealed class SettingsWindow : Window
             Child = versionText,
         });
         text.Children.Add(nameRow);
-        text.Children.Add(new TextBlock
+
+        var metaRow = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
+        metaRow.Children.Add(new TextBlock
         {
             Text = "Windows 桌面截图工具 · C# WPF · .NET 10 · 仅 Windows",
             FontFamily = AppTheme.FontFamily,
             FontSize = 12.5,
             Foreground = AppTheme.MutedBrush,
-            Margin = new Thickness(0, 3, 0, 0),
+            Margin = new Thickness(0, 0, 10, 0),
         });
+        metaRow.Children.Add(new TextBlock
+        {
+            Text = $"作者：{AppBrand.Author}",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = AppTheme.TextSecondaryBrush,
+        });
+        text.Children.Add(metaRow);
 
         var tags = new WrapPanel { Margin = new Thickness(0, 9, 0, 0) };
         foreach (string tag in new[] { "截图标注", "多边形截图", "长截图", "贴图置顶", "OCR 提取", "取色放大镜", "窗口吸附" })
@@ -1206,10 +1214,147 @@ internal sealed class SettingsWindow : Window
         foot.Children.Add(CreateHint("项目代号 xhai-screen-capture。", marginTop: 0, marginBottom: 0, small: true));
         stack.Children.Add(foot);
 
-        var card = AppTheme.CreateCard(stack, padding: 18, marginBottom: 0);
+        var card = AppTheme.CreateCard(stack, padding: 18, marginBottom: 11);
         AutomationProperties.SetName(card, "关于信息");
+
+        // 页面在 ScrollViewer 内滚动；900×600 窗口与底部取消/保存固定，功能一览用 2×2 分组卡片完整展示。
+        var page = new StackPanel();
+        page.Children.Add(card);
+        page.Children.Add(BuildFeatureOverviewCard());
+        return page;
+    }
+
+    private UIElement BuildFeatureOverviewCard()
+    {
+        var stack = new StackPanel();
+        var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        header.Children.Add(new Border
+        {
+            Width = 34,
+            Height = 34,
+            CornerRadius = new CornerRadius(10),
+            Background = AppTheme.TileBackgroundBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = AppTheme.CreateIcon("M8 1.6 L9.6 6.2 L14.4 7.8 L9.6 9.4 L8 14 L6.4 9.4 L1.6 7.8 L6.4 6.2 Z", 17, AppTheme.AccentBrush, 1.6),
+            SnapsToDevicePixels = true,
+        });
+        var headerText = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        headerText.Children.Add(CreateCardTitle("功能一览"));
+        headerText.Children.Add(new TextBlock
+        {
+            Text = $"v{GetVersion()} 全部能力，按使用流程分组",
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 11.5,
+            Foreground = AppTheme.MutedBrush,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        header.Children.Add(headerText);
+        stack.Children.Add(header);
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        int rowCount = (FeatureCatalog.Groups.Count + 1) / 2;
+        for (int i = 0; i < rowCount; i++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        }
+
+        for (int i = 0; i < FeatureCatalog.Groups.Count; i++)
+        {
+            FeatureGroup group = FeatureCatalog.Groups[i];
+            Border groupCard = CreateFeatureGroupCard(group);
+            bool leftColumn = i % 2 == 0;
+            bool lastRow = i / 2 == rowCount - 1;
+            groupCard.Margin = new Thickness(leftColumn ? 0 : 5, 0, leftColumn ? 5 : 0, lastRow ? 0 : 10);
+            Grid.SetRow(groupCard, i / 2);
+            Grid.SetColumn(groupCard, i % 2);
+            grid.Children.Add(groupCard);
+        }
+
+        stack.Children.Add(grid);
+        var card = AppTheme.CreateCard(stack, padding: 16, marginBottom: 0);
+        AutomationProperties.SetName(card, "功能一览卡片");
         return card;
     }
+
+    private static Border CreateFeatureGroupCard(FeatureGroup group)
+    {
+        var content = new StackPanel();
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
+        titleRow.Children.Add(new Border
+        {
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(8),
+            Background = AppTheme.TileBackgroundBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = AppTheme.CreateIcon(GetFeatureGroupIconPath(group.Key), 14, AppTheme.AccentBrush, 1.7),
+            SnapsToDevicePixels = true,
+        });
+        titleRow.Children.Add(new TextBlock
+        {
+            Text = group.Title,
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.TextBrush,
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        content.Children.Add(titleRow);
+
+        foreach (string item in group.Items)
+        {
+            var itemGrid = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            itemGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var dot = new Border
+            {
+                Width = 4,
+                Height = 4,
+                CornerRadius = new CornerRadius(2),
+                Background = AppTheme.AccentBrush,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(2, 6, 7, 0),
+                SnapsToDevicePixels = true,
+            };
+            Grid.SetColumn(dot, 0);
+            itemGrid.Children.Add(dot);
+            var itemText = new TextBlock
+            {
+                Text = item,
+                FontFamily = AppTheme.FontFamily,
+                FontSize = 11.5,
+                Foreground = AppTheme.TextSecondaryBrush,
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = 17.5,
+            };
+            Grid.SetColumn(itemText, 1);
+            itemGrid.Children.Add(itemText);
+            content.Children.Add(itemGrid);
+        }
+
+        return new Border
+        {
+            Background = AppTheme.SurfaceMutedBrush,
+            BorderBrush = AppTheme.BorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(11),
+            Padding = new Thickness(11, 10, 11, 11),
+            Child = content,
+            SnapsToDevicePixels = true,
+            UseLayoutRounding = true,
+        };
+    }
+
+    private static string GetFeatureGroupIconPath(string key) => key switch
+    {
+        FeatureCatalog.CaptureKey => "M2.5 5.5 V3 A0.5 0.5 0 0 1 3 2.5 H5.5 M10.5 2.5 H13 A0.5 0.5 0 0 1 13.5 3 V5.5 M13.5 10.5 V13 A0.5 0.5 0 0 1 13 13.5 H10.5 M5.5 13.5 H3 A0.5 0.5 0 0 1 2.5 13 V10.5",
+        FeatureCatalog.AnnotateKey => "M2.5 13.5 L3.3 10 L10.6 2.7 A1.3 1.3 0 0 1 12.5 4.6 L5.2 11.9 Z M9.3 4 L11.2 5.9",
+        FeatureCatalog.OutputKey => "M8 10.5 V2.6 M5.1 5.5 L8 2.6 L10.9 5.5 M3 9.4 V12.6 A0.8 0.8 0 0 0 3.8 13.4 H12.2 A0.8 0.8 0 0 0 13 12.6 V9.4",
+        _ => "M1.8 5 H8.5 M11.6 5 H14.2 M1.8 11 H4.3 M7.4 11 H14.2 M10 1.8 A1.8 1.8 0 1 1 9.99 1.8 Z M5.8 7.8 A1.8 1.8 0 1 1 5.79 7.8 Z",
+    };
 
     // ------------------------------------------------------------------ 通用控件辅助
 
@@ -1516,7 +1661,6 @@ internal sealed class SettingsWindow : Window
         {
             _hotkeyAvailable = false;
             ShowHotkeyBanner($"热键无效：{parseError}", danger: true);
-            SetHotkeyStatus("保存已禁用：请修正热键格式；原热键保持不变。", StatusTone.Danger);
             SetHotkeyPill("热键无效 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             _saveButton.IsEnabled = false;
             return;
@@ -1527,7 +1671,6 @@ internal sealed class SettingsWindow : Window
         {
             _hotkeyAvailable = true;
             HideHotkeyBanner();
-            SetHotkeyStatus($"当前热键 {display} 已正常注册。", StatusTone.Muted);
             SetHotkeyPill("已注册 · 可正常使用", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
             _saveButton.IsEnabled = true;
             return;
@@ -1543,13 +1686,11 @@ internal sealed class SettingsWindow : Window
             if (sameAsInitial && !_initialHotkeyRegistered)
             {
                 ShowHotkeyBanner($"当前热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。", danger: false);
-                SetHotkeyStatus($"热键 {display} 当前可用，点击“保存”将重新注册。", StatusTone.Warning);
                 SetHotkeyPill("当前可用 · 待保存", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
             }
             else
             {
                 HideHotkeyBanner();
-                SetHotkeyStatus($"热键 {display} 可用，点击“保存”后生效。", StatusTone.Success);
                 SetHotkeyPill("可用 · 点击保存生效", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
             }
 
@@ -1562,21 +1703,8 @@ internal sealed class SettingsWindow : Window
             ? $"当前热键 {display} 被占用，无法注册，请更换"
             : $"热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换其他热键";
         ShowHotkeyBanner(message, danger: true);
-        SetHotkeyStatus("保存已禁用：请更换可用热键；原热键保持不变，未保存任何更改。", StatusTone.Danger);
         SetHotkeyPill("被占用 · 无法注册", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
         _saveButton.IsEnabled = false;
-    }
-
-    private void SetHotkeyStatus(string message, StatusTone tone)
-    {
-        _hotkeyStatus.Text = message;
-        _hotkeyStatus.Foreground = tone switch
-        {
-            StatusTone.Success => AppTheme.SuccessBrush,
-            StatusTone.Warning => AppTheme.WarningBrush,
-            StatusTone.Danger => AppTheme.DangerBrush,
-            _ => AppTheme.MutedBrush,
-        };
     }
 
     private void ShowHotkeyBanner(string message, bool danger)
@@ -1607,7 +1735,6 @@ internal sealed class SettingsWindow : Window
         _recording = true;
         _hotkeyBeforeRecording = _hotkeyBox.Text;
         _recordButton.Content = "停止录制";
-        SetHotkeyStatus("正在录制：请按下新的热键组合（例如 Ctrl+Shift+F9）；Esc 取消。", StatusTone.Muted);
         SetHotkeyPill("正在录制 · 按 Esc 取消", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
         ShowError(string.Empty);
         RefreshKeycaps();
@@ -1663,7 +1790,6 @@ internal sealed class SettingsWindow : Window
         {
             e.Handled = true;
             StopRecording(restoreOriginal: true);
-            SetHotkeyStatus("已取消录制，保留原输入。", StatusTone.Muted);
             return;
         }
 
@@ -1672,7 +1798,6 @@ internal sealed class SettingsWindow : Window
             if (key != Key.ImeProcessed)
             {
                 e.Handled = true;
-                SetHotkeyStatus("请继续按下主键（例如 A、F9、PrintScreen）…", StatusTone.Muted);
             }
 
             return;
@@ -1683,7 +1808,7 @@ internal sealed class SettingsWindow : Window
         HotkeyModifiers modifiers = ToHotkeyModifiers(modifierKeys);
         int virtualKey = KeyInterop.VirtualKeyFromKey(key);
 
-        if (HotkeyGesture.TryFromVirtualKey(modifiers, virtualKey, out HotkeyGesture gesture, out string error))
+        if (HotkeyGesture.TryFromVirtualKey(modifiers, virtualKey, out HotkeyGesture gesture, out _))
         {
             _recording = false;
             _recordButton.Content = "录制热键";
@@ -1691,10 +1816,6 @@ internal sealed class SettingsWindow : Window
             AppLog.Info($"hotkey recorded gesture={gesture.ToDisplayString()}");
             UpdateHotkeyInputVisibility();
             ValidateHotkey();
-        }
-        else
-        {
-            SetHotkeyStatus($"无法使用该按键：{error} 请重新按下组合键，或按 Esc 取消录制。", StatusTone.Danger);
         }
     }
 
@@ -2132,7 +2253,6 @@ internal sealed class SettingsWindow : Window
         {
             string message = $"热键无效：{hotkeyError} 未保存任何更改，原热键保持不变。";
             SelectPage(SettingsPage.Hotkey, focusPrimary: false);
-            SetHotkeyStatus(message, StatusTone.Danger);
             ShowHotkeyBanner($"热键无效：{hotkeyError}", danger: true);
             ShowError(message);
             _saveButton.IsEnabled = false;
@@ -2208,7 +2328,6 @@ internal sealed class SettingsWindow : Window
         if (!result.Success)
         {
             ValidateHotkey();
-            SetHotkeyStatus(result.Message, StatusTone.Danger);
             ShowError(result.Message);
             return;
         }
