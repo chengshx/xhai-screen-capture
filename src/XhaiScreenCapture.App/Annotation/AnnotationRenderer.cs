@@ -33,13 +33,14 @@ public static class AnnotationRenderer
         IEnumerable<Annotation> annotations,
         double renderScale,
         Func<int, BitmapSource>? pixelatedBitmapProvider,
-        PixelRect sourceBounds)
+        PixelRect sourceBounds,
+        Func<MosaicStyle, int, BitmapSource>? mosaicBitmapProvider = null)
     {
         ArgumentNullException.ThrowIfNull(dc);
         ArgumentNullException.ThrowIfNull(annotations);
         foreach (var annotation in annotations)
         {
-            DrawOne(dc, annotation, renderScale, pixelatedBitmapProvider, sourceBounds);
+            DrawOne(dc, annotation, renderScale, pixelatedBitmapProvider, sourceBounds, mosaicBitmapProvider);
         }
     }
 
@@ -48,7 +49,8 @@ public static class AnnotationRenderer
         Annotation annotation,
         double renderScale,
         Func<int, BitmapSource>? pixelatedBitmapProvider,
-        PixelRect sourceBounds)
+        PixelRect sourceBounds,
+        Func<MosaicStyle, int, BitmapSource>? mosaicBitmapProvider = null)
     {
         ArgumentNullException.ThrowIfNull(dc);
         ArgumentNullException.ThrowIfNull(annotation);
@@ -69,7 +71,7 @@ public static class AnnotationRenderer
                 DrawFreehand(dc, freehand, scale);
                 break;
             case MosaicAnnotation mosaic:
-                DrawMosaic(dc, mosaic, scale, pixelatedBitmapProvider, sourceBounds);
+                DrawMosaic(dc, mosaic, scale, pixelatedBitmapProvider, sourceBounds, mosaicBitmapProvider);
                 break;
             case TextAnnotation text:
                 DrawText(dc, text, scale);
@@ -84,7 +86,7 @@ public static class AnnotationRenderer
                 DrawCounter(dc, counter, scale);
                 break;
             case RegionMosaicAnnotation regionMosaic:
-                DrawRegionMosaic(dc, regionMosaic, scale, pixelatedBitmapProvider, sourceBounds);
+                DrawRegionMosaic(dc, regionMosaic, scale, pixelatedBitmapProvider, sourceBounds, mosaicBitmapProvider);
                 break;
         }
     }
@@ -248,16 +250,17 @@ public static class AnnotationRenderer
         RegionMosaicAnnotation annotation,
         double scale,
         Func<int, BitmapSource>? pixelatedBitmapProvider,
-        PixelRect sourceBounds)
+        PixelRect sourceBounds,
+        Func<MosaicStyle, int, BitmapSource>? mosaicBitmapProvider)
     {
         _ = scale;
         PixelRect r = PixelRect.FromPoints(annotation.Start, annotation.End);
-        if (r.Width <= 0 || r.Height <= 0 || pixelatedBitmapProvider is null)
+        if (r.Width <= 0 || r.Height <= 0)
         {
             return;
         }
 
-        BitmapSource? pixelated = pixelatedBitmapProvider(annotation.BlockSize);
+        BitmapSource? pixelated = ResolveMosaicBitmap(annotation.Style, annotation.BlockSize, pixelatedBitmapProvider, mosaicBitmapProvider);
         if (pixelated is null)
         {
             return;
@@ -287,15 +290,16 @@ public static class AnnotationRenderer
         MosaicAnnotation annotation,
         double scale,
         Func<int, BitmapSource>? pixelatedBitmapProvider,
-        PixelRect sourceBounds)
+        PixelRect sourceBounds,
+        Func<MosaicStyle, int, BitmapSource>? mosaicBitmapProvider)
     {
         var points = annotation.Points;
-        if (points.Count == 0 || pixelatedBitmapProvider is null)
+        if (points.Count == 0)
         {
             return;
         }
 
-        BitmapSource? pixelated = pixelatedBitmapProvider(annotation.BlockSize);
+        BitmapSource? pixelated = ResolveMosaicBitmap(annotation.Style, annotation.BlockSize, pixelatedBitmapProvider, mosaicBitmapProvider);
         if (pixelated is null)
         {
             return;
@@ -394,6 +398,23 @@ public static class AnnotationRenderer
 
         geometry.Freeze();
         return geometry;
+    }
+
+    /// <summary>
+    /// 解析马赛克位图：v0.15 起优先使用样式感知 provider；旧调用只提供 pixelatedBitmapProvider 时仅支持像素化（高斯模糊无法渲染则不绘制）。
+    /// </summary>
+    private static BitmapSource? ResolveMosaicBitmap(
+        MosaicStyle style,
+        int blockSize,
+        Func<int, BitmapSource>? pixelatedBitmapProvider,
+        Func<MosaicStyle, int, BitmapSource>? mosaicBitmapProvider)
+    {
+        if (mosaicBitmapProvider is not null)
+        {
+            return mosaicBitmapProvider(style, blockSize);
+        }
+
+        return style == MosaicStyle.Pixelate ? pixelatedBitmapProvider?.Invoke(blockSize) : null;
     }
 
     /// <summary>

@@ -10,10 +10,10 @@ public class V04BrandAndSettingsTests
     public void Brand_And_Defaults_MatchV04Specification()
     {
         Assert.Equal("便捷截屏小工具", AppBrand.Name);
-        Assert.Equal("0.14.0", AppBrand.Version);
+        Assert.Equal("0.15.0", AppBrand.Version);
         Assert.Equal("xhai-screen-capture", AppBrand.ProjectName);
         Assert.Equal("设置 - 便捷截屏小工具", AppBrand.WindowTitle("设置"));
-        Assert.Equal("便捷截屏小工具 v0.14.0", AppBrand.AboutTitle);
+        Assert.Equal("便捷截屏小工具 v0.15.0", AppBrand.AboutTitle);
         Assert.Equal("等线", AppBrand.DefaultUiFont);
 
         AppSettings defaults = AppSettings.Default;

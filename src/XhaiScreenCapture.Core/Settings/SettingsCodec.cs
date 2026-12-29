@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Input;
 
@@ -145,6 +146,40 @@ public static class SettingsCodec
             // includeCursor / hidePinsOnCapture（v0.14，默认关）
             settings = ParseBoolean(root, "includeCursor", defaultValue: false, warnings, settings, static (s, v) => s with { IncludeCursor = v });
             settings = ParseBoolean(root, "hidePinsOnCapture", defaultValue: false, warnings, settings, static (s, v) => s with { HidePinsOnCapture = v });
+
+            // v0.15：历史/自动动作开关（historyEnabled 默认 true；copyOnSave/autoSaveOnCopy 默认 false）
+            settings = ParseBoolean(root, "historyEnabled", defaultValue: true, warnings, settings, static (s, v) => s with { HistoryEnabled = v });
+            settings = ParseBoolean(root, "copyOnSave", defaultValue: false, warnings, settings, static (s, v) => s with { CopyOnSave = v });
+            settings = ParseBoolean(root, "autoSaveOnCopy", defaultValue: false, warnings, settings, static (s, v) => s with { AutoSaveOnCopy = v });
+
+            // v0.15：马赛克样式（pixelate 默认 / blur）与强度/块大小（small / medium 默认 / large）
+            if (TryGetProperty(root, "mosaicStyle", out JsonElement mosaicStyleElement))
+            {
+                if (mosaicStyleElement.ValueKind == JsonValueKind.String &&
+                    MosaicModes.TryParseStyle(mosaicStyleElement.GetString(), out MosaicStyle parsedMosaicStyle))
+                {
+                    settings = settings with { MosaicStyle = parsedMosaicStyle };
+                }
+                else
+                {
+                    warnings.Add("mosaicStyle 无效（仅支持 pixelate / blur），已回退默认值 pixelate");
+                    settings = settings with { MosaicStyle = MosaicStyle.Pixelate };
+                }
+            }
+
+            if (TryGetProperty(root, "mosaicSize", out JsonElement mosaicSizeElement))
+            {
+                if (mosaicSizeElement.ValueKind == JsonValueKind.String &&
+                    MosaicModes.TryParseSize(mosaicSizeElement.GetString(), out MosaicSize parsedMosaicSize))
+                {
+                    settings = settings with { MosaicSize = parsedMosaicSize };
+                }
+                else
+                {
+                    warnings.Add("mosaicSize 无效（仅支持 small / medium / large），已回退默认值 medium");
+                    settings = settings with { MosaicSize = MosaicSize.Medium };
+                }
+            }
 
             // saveDirectory
             if (TryGetProperty(root, "saveDirectory", out JsonElement directoryElement))
@@ -292,6 +327,11 @@ public static class SettingsCodec
             writer.WriteString("fullscreenHotkey", fullscreenHotkey);
             writer.WriteBoolean("includeCursor", settings.IncludeCursor);
             writer.WriteBoolean("hidePinsOnCapture", settings.HidePinsOnCapture);
+            writer.WriteBoolean("historyEnabled", settings.HistoryEnabled);
+            writer.WriteBoolean("copyOnSave", settings.CopyOnSave);
+            writer.WriteBoolean("autoSaveOnCopy", settings.AutoSaveOnCopy);
+            writer.WriteString("mosaicStyle", MosaicModes.ToSettingsValue(settings.MosaicStyle));
+            writer.WriteString("mosaicSize", MosaicModes.ToSettingsValue(settings.MosaicSize));
             writer.WriteEndObject();
         }
 

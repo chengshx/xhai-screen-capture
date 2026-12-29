@@ -15,11 +15,13 @@ internal sealed class TrayIcon : IDisposable
     private const uint MenuCommandExit = 2;
     private const uint MenuCommandSettings = 3;
     private const uint MenuCommandDelayedCapture = 4;
+    private const uint MenuCommandHistory = 5;
     private const int DefaultIconResourceId = 32512; // IDI_APPLICATION
 
     private readonly IntPtr _hwnd;
     private readonly Action _onCapture;
     private readonly Action _onDelayedCapture;
+    private readonly Action _onHistory;
     private readonly Action _onSettings;
     private readonly Action _onExit;
 
@@ -30,11 +32,12 @@ internal sealed class TrayIcon : IDisposable
     private string? _hotkeyLabel;
     private int _delaySeconds;
 
-    public TrayIcon(IntPtr hwnd, Action onCapture, Action onDelayedCapture, Action onSettings, Action onExit)
+    public TrayIcon(IntPtr hwnd, Action onCapture, Action onDelayedCapture, Action onHistory, Action onSettings, Action onExit)
     {
         _hwnd = hwnd;
         _onCapture = onCapture;
         _onDelayedCapture = onDelayedCapture;
+        _onHistory = onHistory;
         _onSettings = onSettings;
         _onExit = onExit;
     }
@@ -153,6 +156,7 @@ internal sealed class TrayIcon : IDisposable
             }
 
             NativeMethods.AppendMenu(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandHistory), "截图历史…");
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandSettings), "设置…");
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandExit), "退出");
 
@@ -179,6 +183,11 @@ internal sealed class TrayIcon : IDisposable
             {
                 AppLog.Info($"tray-menu delayed-capture delay={_delaySeconds}");
                 _onDelayedCapture();
+            }
+            else if (command == (int)MenuCommandHistory)
+            {
+                AppLog.Info("tray-menu history");
+                _onHistory();
             }
             else if (command == (int)MenuCommandSettings)
             {

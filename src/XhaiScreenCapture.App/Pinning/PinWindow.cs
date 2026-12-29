@@ -35,6 +35,7 @@ internal sealed class PinWindow : Window
     private readonly BitmapSource _image;
     private readonly Func<string?> _saveDirectoryProvider;
     private readonly Func<string?>? _fileNameTemplateProvider;
+    private readonly Action<BitmapSource>? _onPngSaved;
     private readonly Border _frameBorder;
     private readonly ContextMenu _contextMenu;
 
@@ -51,10 +52,11 @@ internal sealed class PinWindow : Window
     private bool _hiddenForCapture;
     private DispatcherTimer? _flashTimer;
 
-    public PinWindow(int id, BitmapSource image, PixelRect originRect, Func<string?> saveDirectoryProvider, Func<string?>? fileNameTemplateProvider = null)
+    public PinWindow(int id, BitmapSource image, PixelRect originRect, Func<string?> saveDirectoryProvider, Func<string?>? fileNameTemplateProvider = null, Action<BitmapSource>? onPngSaved = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(saveDirectoryProvider);
+        _onPngSaved = onPngSaved;
         _id = id;
         _image = image.IsFrozen ? image : image.Clone();
         _saveDirectoryProvider = saveDirectoryProvider;
@@ -486,6 +488,17 @@ internal sealed class PinWindow : Window
             PngWriter.Save(_image, path);
             AppLog.Info($"pin action=save id={_id} path=\"{path}\" width={_image.PixelWidth} height={_image.PixelHeight} zoom={_zoom:0.##}");
             FlashBorder(SuccessBorderBrush);
+            if (_onPngSaved is not null)
+            {
+                try
+                {
+                    _onPngSaved(_image);
+                }
+                catch (Exception callbackEx)
+                {
+                    AppLog.Error("pin png-saved callback failed", callbackEx);
+                }
+            }
         }
         catch (Exception ex)
         {

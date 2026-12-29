@@ -1,3 +1,4 @@
+using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Settings;
 
@@ -12,9 +13,11 @@ internal sealed record CaptureOptions(
     bool ToolbarLabels = true,
     string FileNameTemplate = CaptureNaming.DefaultFileNameTemplate,
     bool IncludeCursor = false,
-    bool HidePinsOnCapture = false)
+    bool HidePinsOnCapture = false,
+    MosaicStyle MosaicStyle = MosaicStyle.Pixelate,
+    int MosaicBlockSize = MosaicModes.MediumBlockPx)
 {
-    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate, false, false);
+    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate, false, false, MosaicStyle.Pixelate, MosaicModes.MediumBlockPx);
 
     public static CaptureOptions FromSettings(AppSettings settings) =>
         new(
@@ -25,5 +28,7 @@ internal sealed record CaptureOptions(
             settings.ToolbarLabels,
             settings.FileNameTemplate,
             settings.IncludeCursor,
-            settings.HidePinsOnCapture);
+            settings.HidePinsOnCapture,
+            settings.MosaicStyle,
+            MosaicModes.ToBlockPx(settings.MosaicSize));
 }

@@ -1046,7 +1046,8 @@ internal sealed class OverlayWindow : Window
             _history.Snapshot(),
             RenderScale,
             _frame.GetPixelated,
-            polygonVertices);
+            polygonVertices,
+            _frame.GetMosaic);
     }
 
     private bool IsPointInSelection(PixelPoint point)
@@ -2242,7 +2243,7 @@ internal sealed class OverlayWindow : Window
                 break;
             case ToolKind.Mosaic:
                 _draftPoints = new List<PixelPoint> { p };
-                _draft = new MosaicAnnotation(_draftPoints, AnnotationMetrics.MosaicBlockPx) { Color = _activeColor, Width = _activeWidth };
+                _draft = new MosaicAnnotation(_draftPoints, _options.MosaicBlockSize) { Color = _activeColor, Width = _activeWidth, Style = _options.MosaicStyle };
                 break;
             case ToolKind.Line:
                 _draft = new LineAnnotation(p, p) { Color = _activeColor, Width = _activeWidth };
@@ -2252,7 +2253,7 @@ internal sealed class OverlayWindow : Window
                 _draft = new HighlighterAnnotation(_draftPoints) { Color = _activeColor, Width = _activeWidth };
                 break;
             case ToolKind.RegionMosaic:
-                _draft = new RegionMosaicAnnotation(p, p, AnnotationMetrics.MosaicBlockPx) { Color = _activeColor, Width = _activeWidth };
+                _draft = new RegionMosaicAnnotation(p, p, _options.MosaicBlockSize) { Color = _activeColor, Width = _activeWidth, Style = _options.MosaicStyle };
                 break;
             default:
                 _isDrawing = false;
@@ -2705,7 +2706,7 @@ internal sealed class OverlayWindow : Window
 
                 if (_draft is not null)
                 {
-                    AnnotationRenderer.DrawOne(dc, _draft, renderScale, _frame.GetPixelated, mon);
+                    AnnotationRenderer.DrawOne(dc, _draft, renderScale, _frame.GetPixelated, mon, _frame.GetMosaic);
                 }
 
                 dc.Pop();
@@ -2774,7 +2775,7 @@ internal sealed class OverlayWindow : Window
             Annotation annotation = i == _moveAnnotationIndex && _annotationMovePreview is not null
                 ? _annotationMovePreview
                 : _history[i];
-            AnnotationRenderer.DrawOne(dc, annotation, renderScale, _frame.GetPixelated, mon);
+            AnnotationRenderer.DrawOne(dc, annotation, renderScale, _frame.GetPixelated, mon, _frame.GetMosaic);
         }
     }
 
@@ -2850,7 +2851,7 @@ internal sealed class OverlayWindow : Window
 
             if (_draft is not null)
             {
-                AnnotationRenderer.DrawOne(dc, _draft, renderScale, _frame.GetPixelated, mon);
+                AnnotationRenderer.DrawOne(dc, _draft, renderScale, _frame.GetPixelated, mon, _frame.GetMosaic);
             }
 
             dc.Pop();

@@ -1,3 +1,4 @@
+using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Input;
@@ -66,6 +67,21 @@ public sealed record AppSettings
 
     /// <summary>截图冻结前及覆盖层会话期间是否临时隐藏所有贴图窗口（v0.14，默认关）。</summary>
     public bool HidePinsOnCapture { get; init; }
+
+    /// <summary>v0.15：是否记录截图历史（默认开；关闭后不再新增，已有历史仍可查看/清理）。</summary>
+    public bool HistoryEnabled { get; init; } = true;
+
+    /// <summary>v0.15：Ctrl+S/保存 PNG 成功后同时复制同一合成图到剪贴板（默认关）。</summary>
+    public bool CopyOnSave { get; init; }
+
+    /// <summary>v0.15：复制（Enter/完成/双击/全屏热键）成功后自动保存 PNG 到保存目录（默认关）。</summary>
+    public bool AutoSaveOnCopy { get; init; }
+
+    /// <summary>v0.15：新绘制马赛克标注的样式（像素化默认 / 高斯模糊）；已有标注保持创建时样式。</summary>
+    public MosaicStyle MosaicStyle { get; init; } = XhaiScreenCapture.Core.Annotations.MosaicStyle.Pixelate;
+
+    /// <summary>v0.15：新绘制马赛克标注的强度/块大小（小 6 / 中 10 / 大 16 物理像素）。</summary>
+    public MosaicSize MosaicSize { get; init; } = XhaiScreenCapture.Core.Annotations.MosaicSize.Medium;
 
     public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
 

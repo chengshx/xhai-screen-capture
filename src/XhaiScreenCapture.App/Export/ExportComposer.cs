@@ -21,7 +21,8 @@ public static class ExportComposer
         IReadOnlyList<Annotation> annotations,
         double renderScale,
         Func<int, BitmapSource>? pixelatedBitmapProvider = null,
-        IReadOnlyList<PixelPoint>? polygonVertices = null)
+        IReadOnlyList<PixelPoint>? polygonVertices = null,
+        Func<MosaicStyle, int, BitmapSource>? mosaicBitmapProvider = null)
     {
         ArgumentNullException.ThrowIfNull(sourceBitmap);
         ArgumentNullException.ThrowIfNull(annotations);
@@ -82,7 +83,7 @@ public static class ExportComposer
             dc.DrawImage(sourceBitmap, new Rect(sourceBounds.X, sourceBounds.Y, sourceBounds.Width, sourceBounds.Height));
             foreach (Annotation annotation in annotations)
             {
-                AnnotationRenderer.DrawOne(dc, annotation, renderScale, pixelatedBitmapProvider, sourceBounds);
+                AnnotationRenderer.DrawOne(dc, annotation, renderScale, pixelatedBitmapProvider, sourceBounds, mosaicBitmapProvider);
             }
 
             if (polygonClip is not null)

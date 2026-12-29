@@ -14,6 +14,7 @@ public sealed class FrozenFrame
 {
     private readonly byte[] _bgra;
     private readonly Dictionary<int, BitmapSource> _pixelatedCache = new();
+    private readonly Dictionary<int, BitmapSource> _blurCache = new();
 
     public FrozenFrame(PixelRect bounds, byte[] bgra, BitmapSource original, bool captured = true)
     {
@@ -102,6 +103,31 @@ public sealed class FrozenFrame
         var bitmap = BitmapSource.Create(Width, Height, 96, 96, PixelFormats.Bgr32, null, pixels, Width * 4);
         bitmap.Freeze();
         _pixelatedCache[blockSize] = bitmap;
+        return bitmap;
+    }
+
+    /// <summary>v0.15：按标注的样式/大小惰性生成马赛克位图（像素化或高斯模糊），供预览与导出共用；仅 UI 线程调用。</summary>
+    public BitmapSource GetMosaic(MosaicStyle style, int blockSize)
+    {
+        if (blockSize <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(blockSize));
+        }
+
+        if (style == MosaicStyle.Pixelate)
+        {
+            return GetPixelated(blockSize);
+        }
+
+        if (_blurCache.TryGetValue(blockSize, out BitmapSource? cached))
+        {
+            return cached;
+        }
+
+        byte[] pixels = MosaicPixelator.GaussianBlur(_bgra, Width, Height, Width * 4, blockSize);
+        var bitmap = BitmapSource.Create(Width, Height, 96, 96, PixelFormats.Bgr32, null, pixels, Width * 4);
+        bitmap.Freeze();
+        _blurCache[blockSize] = bitmap;
         return bitmap;
     }
 }

@@ -9,6 +9,7 @@ using System.Windows.Media.Imaging;
 using XhaiScreenCapture.App.Autostart;
 using XhaiScreenCapture.App.Capture;
 using XhaiScreenCapture.App.Diagnostics;
+using XhaiScreenCapture.App.History;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.App.Output;
 using XhaiScreenCapture.App.Overlay;
@@ -16,11 +17,13 @@ using XhaiScreenCapture.App.Pinning;
 using XhaiScreenCapture.App.Settings;
 using XhaiScreenCapture.App.Tray;
 using XhaiScreenCapture.App.Ui;
+using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Autostart;
 using XhaiScreenCapture.Core.Display;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
+using XhaiScreenCapture.Core.History;
 using XhaiScreenCapture.Core.Input;
 using XhaiScreenCapture.Core.Settings;
 
@@ -50,6 +53,8 @@ public partial class XhaiApp : System.Windows.Application
     private CaptureSession? _session;
     private PinManager? _pinManager;
     private SettingsWindow? _settingsWindow;
+    private HistoryWindow? _historyWindow;
+    private ScreenshotHistoryStore? _historyStore;
     private SettingsStore? _settingsStore;
     private SettingsApplyResult? _lastSettingsApplyResult;
     private AppSettings _settings = AppSettings.Default;
@@ -148,7 +153,9 @@ public partial class XhaiApp : System.Windows.Application
 
         UiFontService.Apply(_settings.UiFont);
         AppLog.Info($"autostart registry-enabled={AutostartManager.IsEnabled()} settings-autostart={_settings.Autostart} host-framework-dependent={AutostartManager.IsFrameworkDependentHost()}");
-        _pinManager = new PinManager(() => _settings.SaveDirectory, () => _settings.FileNameTemplate);
+        _historyStore = new ScreenshotHistoryStore(GetHistoryDirectoryPath());
+        AppLog.Info($"history configured dir=\"{_historyStore.DirectoryPath}\" enabled={_settings.HistoryEnabled} maxEntries={_historyStore.MaxEntries}");
+        _pinManager = EnsurePinManager();
 
         (HotkeyGesture gesture, string? cliWarning, string hotkeySource) = ResolveHotkey(args, _settings.Hotkey);
         warning = CombineWarnings(warning, cliWarning);
@@ -166,6 +173,7 @@ public partial class XhaiApp : System.Windows.Application
             _messageSource.Handle,
             onCapture: () => Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.Region, "tray", startTimestamp: null)), DispatcherPriority.Input),
             onDelayedCapture: () => Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.Region, "tray-delay", startTimestamp: null)), DispatcherPriority.Input),
+            onHistory: () => Dispatcher.BeginInvoke(new Action(OpenHistoryWindow)),
             onSettings: () => Dispatcher.BeginInvoke(new Action(OpenSettingsWindow)),
             onExit: () => Dispatcher.BeginInvoke(new Action(ExitApplication)));
 
@@ -594,12 +602,13 @@ public partial class XhaiApp : System.Windows.Application
 
             FrozenFrame frame = frames[0];
             BitmapSource image = frame.Original;
-            // 后续若启用自动保存/历史，可在此对统一合成后的 image 继续处理。
             ClipboardWriter.Copy(image);
 
             AppLog.Info($"event=fullscreen-copy {image.PixelWidth}x{image.PixelHeight} monitor={target.DeviceName} trigger={trigger} captured={frame.Captured} elapsed_ms={ElapsedMs(startTimestamp):0.0}");
             AppLog.Info($"fullscreen-copy {image.PixelWidth}x{image.PixelHeight}");
+            RecordHistory(image, HistorySource.Fullscreen, "fullscreen");
             _tray?.ShowBalloon(AppBrand.Name, $"全屏截图已复制到剪贴板（{image.PixelWidth}×{image.PixelHeight}）", warning: false);
+            TryAutoSaveAfterCopy(image, CaptureFileType.Screenshot, "fullscreen");
         }
         catch (Exception ex)
         {
@@ -625,10 +634,10 @@ public partial class XhaiApp : System.Windows.Application
 
         try
         {
-            _pinManager ??= new PinManager(() => _settings.SaveDirectory, () => _settings.FileNameTemplate);
-            int hidden = _pinManager.HideAllForCapture();
+            PinManager pinManager = EnsurePinManager();
+            int hidden = pinManager.HideAllForCapture();
             _pinsHiddenForCapture = true;
-            AppLog.Info($"event=pins-hidden-for-capture reason={reason} hidden={hidden} total={_pinManager.Count}");
+            AppLog.Info($"event=pins-hidden-for-capture reason={reason} hidden={hidden} total={pinManager.Count}");
             if (hidden > 0)
             {
                 // 等待桌面合成刷新，确保隐藏后的贴图不残留在冻结画面中。
@@ -968,7 +977,7 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             UpdateTrayHotkeyUi();
-            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged}");
+            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged}");
             return SettingsApplyResult.Ok("设置已保存", warning);
         }
         catch (Exception ex)
@@ -1017,6 +1026,185 @@ public partial class XhaiApp : System.Windows.Application
         UpdateTrayHotkeyUi();
     }
 
+    // ------------------------------------------------------------------ v0.15 历史 / 自动动作 / 贴图
+
+    private static string GetHistoryDirectoryPath() =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "XhaiScreenCapture",
+            "history");
+
+    private PinManager EnsurePinManager()
+    {
+        _pinManager ??= new PinManager(
+            () => _settings.SaveDirectory,
+            () => _settings.FileNameTemplate,
+            OnPinPngSaved);
+        return _pinManager;
+    }
+
+    /// <summary>贴图另存为 PNG 成功后的回调：记录历史（来源=贴图），并按「保存时同时复制到剪贴板」复制同一图像。</summary>
+    private void OnPinPngSaved(BitmapSource image)
+    {
+        try
+        {
+            RecordHistory(image, HistorySource.Pin, "pin-save");
+            if (AutoActionPolicy.ShouldCopyAfterSave(_settings.CopyOnSave, saveSucceeded: true, isAutoSave: false))
+            {
+                ClipboardWriter.Copy(image);
+                AppLog.Info($"event=copy-on-save trigger=pin-save width={image.PixelWidth} height={image.PixelHeight} px");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("copy-on-save failed trigger=pin-save", ex);
+            _tray?.ShowBalloon("复制失败", "贴图已保存，但复制到剪贴板失败：" + ex.Message, warning: true);
+        }
+    }
+
+    private void OpenHistoryWindow()
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        if (_session is not null)
+        {
+            AppLog.Info("history-window ignored reason=session-active");
+            return;
+        }
+
+        if (_historyWindow is not null)
+        {
+            if (_historyWindow.WindowState == WindowState.Minimized)
+            {
+                _historyWindow.WindowState = WindowState.Normal;
+            }
+
+            _historyWindow.Activate();
+            return;
+        }
+
+        _historyStore ??= new ScreenshotHistoryStore(GetHistoryDirectoryPath());
+        try
+        {
+            var window = new HistoryWindow(
+                _historyStore,
+                OnHistoryPinRequested,
+                () => _settings.SaveDirectory,
+                () => _settings.FileNameTemplate);
+            _historyWindow = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_historyWindow, window))
+                {
+                    _historyWindow = null;
+                }
+
+                AppLog.Info("history-window closed");
+            };
+            AppLog.Info($"history-window open dir=\"{_historyStore.DirectoryPath}\" enabled={_settings.HistoryEnabled}");
+            window.Show();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("history window failed", ex);
+            _historyWindow = null;
+            _tray?.ShowBalloon("截图历史", "打开截图历史面板失败：" + ex.Message, warning: true);
+        }
+    }
+
+    private void OnHistoryPinRequested(BitmapSource image)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        PinManager pinManager = EnsurePinManager();
+        PixelPoint cursor = GetCursorGlobalPoint();
+        List<MonitorInfo> monitors = MonitorEnumerator.Enumerate();
+        var layout = new MonitorLayout(monitors);
+        int index = Math.Clamp(layout.FindMonitorIndex(cursor), 0, monitors.Count - 1);
+        MonitorInfo monitor = monitors[index];
+        int x = monitor.Bounds.X + Math.Max(0, (monitor.Bounds.Width - image.PixelWidth) / 2);
+        int y = monitor.Bounds.Y + Math.Max(0, (monitor.Bounds.Height - image.PixelHeight) / 2);
+        var origin = new PixelRect(x, y, image.PixelWidth, image.PixelHeight);
+        pinManager.ShowPin(image, origin);
+        AppLog.Info($"event=history-pinned width={image.PixelWidth} height={image.PixelHeight} bounds=({origin.X},{origin.Y},{origin.Width},{origin.Height}) px");
+    }
+
+    /// <summary>记录一条截图历史（开关关闭不新增；失败只记日志不影响主流程）。</summary>
+    private void RecordHistory(BitmapSource image, HistorySource source, string context)
+    {
+        if (!_settings.HistoryEnabled)
+        {
+            AppLog.Info($"event=history-skipped reason=disabled source={HistorySources.ToSettingsValue(source)} context={context}");
+            return;
+        }
+
+        try
+        {
+            _historyStore ??= new ScreenshotHistoryStore(GetHistoryDirectoryPath());
+            byte[] png = PngWriter.EncodeToBytes(image);
+            HistoryAddResult result = _historyStore.Add(png, source, DateTimeOffset.Now, enabled: true);
+            if (result.Added && result.Entry is not null)
+            {
+                AppLog.Info($"event=history-added id={result.Entry.Id} source={HistorySources.ToSettingsValue(source)} width={result.Entry.Width} height={result.Entry.Height} context={context}");
+                _historyWindow?.Reload();
+            }
+            else
+            {
+                AppLog.Info($"event=history-add-failed source={HistorySources.ToSettingsValue(source)} context={context} disabled={result.Disabled} error=\"{result.Error}\"");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"history add failed source={HistorySources.ToSettingsValue(source)} context={context}", ex);
+        }
+    }
+
+    /// <summary>保存成功后按「保存时同时复制到剪贴板」复制同一合成图（不由自动保存触发，防递归）。</summary>
+    private void TryCopyAfterSave(BitmapSource image, string trigger)
+    {
+        if (!AutoActionPolicy.ShouldCopyAfterSave(_settings.CopyOnSave, saveSucceeded: true, isAutoSave: false))
+        {
+            return;
+        }
+
+        try
+        {
+            ClipboardWriter.Copy(image);
+            AppLog.Info($"event=copy-on-save trigger={trigger} width={image.PixelWidth} height={image.PixelHeight} px");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"copy-on-save failed trigger={trigger}", ex);
+            _tray?.ShowBalloon("复制失败", "PNG 已保存，但复制到剪贴板失败：" + ex.Message, warning: true);
+        }
+    }
+
+    /// <summary>复制成功后按「复制时自动保存到保存目录」直接保存 PNG（使用当前模板/目录，冲突追加 _2/_3…，不覆盖；失败不影响复制）。</summary>
+    private void TryAutoSaveAfterCopy(BitmapSource image, CaptureFileType fileType, string trigger)
+    {
+        if (!AutoActionPolicy.ShouldAutoSaveAfterCopy(_settings.AutoSaveOnCopy, copySucceeded: true, isCopyOnSave: false))
+        {
+            return;
+        }
+
+        try
+        {
+            string directory = CaptureNaming.ResolveSaveDirectory(_settings.SaveDirectory);
+            Directory.CreateDirectory(directory);
+            string fileName = CaptureNaming.FormatFileName(DateTime.Now, fileType, _settings.FileNameTemplate, CaptureNaming.NextSequence());
+            string path = AutoActionPolicy.ResolveUniquePath(directory, fileName);
+            PngWriter.Save(image, path);
+            AppLog.Info($"event=auto-save trigger={trigger} type={fileType} output={image.PixelWidth}x{image.PixelHeight} path=\"{path}\" renamed={!string.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase)}");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"auto-save failed trigger={trigger}", ex);
+            _tray?.ShowBalloon("自动保存失败", "已复制到剪贴板，但自动保存 PNG 失败：" + ex.Message, warning: true);
+        }
+    }
+
     // ------------------------------------------------------------------ 会话回调 / 退出
 
     private void OnSessionCompleted(CaptureSession session, SessionResult result)
@@ -1033,20 +1221,26 @@ public partial class XhaiApp : System.Windows.Application
         {
             if (result.Kind == SessionOutputKind.Pin)
             {
-                _pinManager ??= new PinManager(() => _settings.SaveDirectory, () => _settings.FileNameTemplate);
+                PinManager pinManager = EnsurePinManager();
                 PixelRect origin = result.OriginRect;
-                _pinManager.ShowPin(result.Image, origin);
+                pinManager.ShowPin(result.Image, origin);
                 AppLog.Info($"event=pinned width={result.Image.PixelWidth} height={result.Image.PixelHeight} bounds=({origin.X},{origin.Y},{origin.Width},{origin.Height}) px");
             }
             else if (result.SavePath is null)
             {
                 ClipboardWriter.Copy(result.Image);
                 AppLog.Info($"event=copied kind={result.Kind} width={result.Image.PixelWidth} height={result.Image.PixelHeight} px");
+                bool isLong = result.Kind == SessionOutputKind.LongCopy;
+                RecordHistory(result.Image, isLong ? HistorySource.LongCapture : HistorySource.Screenshot, isLong ? "long-copy" : "copy");
+                TryAutoSaveAfterCopy(result.Image, isLong ? CaptureFileType.LongScreenshot : CaptureFileType.Screenshot, isLong ? "long-copy" : "copy");
             }
             else
             {
                 PngWriter.Save(result.Image, result.SavePath);
                 AppLog.Info($"event=saved kind={result.Kind} path=\"{result.SavePath}\" width={result.Image.PixelWidth} height={result.Image.PixelHeight} px");
+                bool isLong = result.Kind == SessionOutputKind.LongSavePng;
+                RecordHistory(result.Image, isLong ? HistorySource.LongCapture : HistorySource.Screenshot, isLong ? "long-save" : "save");
+                TryCopyAfterSave(result.Image, isLong ? "long-save" : "save");
             }
         }
         catch (Exception ex)
@@ -1122,6 +1316,17 @@ public partial class XhaiApp : System.Windows.Application
         }
 
         _settingsWindow = null;
+
+        try
+        {
+            _historyWindow?.Close();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("close history in OnExit failed", ex);
+        }
+
+        _historyWindow = null;
 
         if (_countdown is not null)
         {

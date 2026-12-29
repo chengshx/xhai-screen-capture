@@ -61,7 +61,7 @@ public sealed record FreehandAnnotation : Annotation
     public override ToolKind Tool => ToolKind.Pen;
 }
 
-/// <summary>马赛克笔刷路径；块大小约 8–12 物理像素，默认 10。</summary>
+/// <summary>马赛克笔刷路径；块大小默认 10 物理像素（v0.15 可按设置 6/10/16 或高斯模糊）。</summary>
 public sealed record MosaicAnnotation : Annotation
 {
     public MosaicAnnotation(IEnumerable<PixelPoint> points, int blockSize = AnnotationMetrics.MosaicBlockPx)
@@ -79,6 +79,9 @@ public sealed record MosaicAnnotation : Annotation
     public IReadOnlyList<PixelPoint> Points { get; init; }
 
     public int BlockSize { get; init; }
+
+    /// <summary>v0.15 创建时记录的样式；旧标注默认像素化，移动/撤销/改色改宽保持原样。</summary>
+    public MosaicStyle Style { get; init; } = MosaicStyle.Pixelate;
 
     public override ToolKind Tool => ToolKind.Mosaic;
 }
@@ -116,7 +119,7 @@ public sealed record CounterAnnotation(PixelPoint Center, int Number) : Annotati
     public override ToolKind Tool => ToolKind.Counter;
 }
 
-/// <summary>区域马赛克（v0.8）：矩形整块打码，块大小默认 10 物理像素；与笔刷马赛克共用像素化管线。</summary>
+/// <summary>区域马赛克（v0.8）：矩形整块打码，块大小默认 10 物理像素；v0.15 支持像素化/高斯模糊样式与 6/10/16 大小。</summary>
 public sealed record RegionMosaicAnnotation : Annotation
 {
     public RegionMosaicAnnotation(PixelPoint start, PixelPoint end, int blockSize = AnnotationMetrics.MosaicBlockPx)
@@ -136,6 +139,9 @@ public sealed record RegionMosaicAnnotation : Annotation
     public PixelPoint End { get; init; }
 
     public int BlockSize { get; init; }
+
+    /// <summary>v0.15 创建时记录的样式；旧标注默认像素化，移动/撤销/改色改宽保持原样。</summary>
+    public MosaicStyle Style { get; init; } = MosaicStyle.Pixelate;
 
     public override ToolKind Tool => ToolKind.RegionMosaic;
 }

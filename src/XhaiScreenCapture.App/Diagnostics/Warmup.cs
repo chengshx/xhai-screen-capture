@@ -136,7 +136,8 @@ internal static class Warmup
                         new PixelRect(16, 12, 300, 90),
                         annotations,
                         renderScale: 1.0,
-                        frame.GetPixelated);
+                        frame.GetPixelated,
+                        mosaicBitmapProvider: frame.GetMosaic);
                 }
                 catch (Exception ex)
                 {
@@ -208,7 +209,7 @@ internal static class Warmup
             dc.DrawImage(_frame.Original, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
             dc.DrawRectangle(DimBrush, null, new Rect(mon.X, mon.Y + 55, mon.Width, mon.Height - 55));
             dc.PushClip(new RectangleGeometry(new Rect(mon.X + 10, mon.Y + 10, mon.Width - 20, mon.Height - 20)));
-            AnnotationRenderer.Draw(dc, _annotations, 1.0, _frame.GetPixelated, mon);
+            AnnotationRenderer.Draw(dc, _annotations, 1.0, _frame.GetPixelated, mon, _frame.GetMosaic);
             dc.Pop();
             dc.Pop();
 

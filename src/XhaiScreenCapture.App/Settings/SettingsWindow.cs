@@ -12,6 +12,7 @@ using Microsoft.Win32;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Hotkey;
 using XhaiScreenCapture.App.Ui;
+using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Input;
@@ -159,6 +160,13 @@ internal sealed class SettingsWindow : Window
     private CheckBox _snapBox = null!;
     private CheckBox _includeCursorBox = null!;
     private CheckBox _hidePinsBox = null!;
+    private CheckBox _historyEnabledBox = null!;
+    private CheckBox _copyOnSaveBox = null!;
+    private CheckBox _autoSaveOnCopyBox = null!;
+    private readonly Dictionary<MosaicStyle, Button> _mosaicStyleButtons = new();
+    private readonly Dictionary<MosaicSize, Button> _mosaicSizeButtons = new();
+    private MosaicStyle _mosaicStyle = MosaicStyle.Pixelate;
+    private MosaicSize _mosaicSize = MosaicSize.Medium;
     private TextBox _thresholdBox = null!;
     private Button _thresholdMinusButton = null!;
     private Button _thresholdPlusButton = null!;
@@ -209,6 +217,8 @@ internal sealed class SettingsWindow : Window
         _delaySeconds = AppSettings.IsValidCaptureDelay(current.CaptureDelaySeconds)
             ? current.CaptureDelaySeconds
             : AppSettings.DefaultCaptureDelaySeconds;
+        _mosaicStyle = Enum.IsDefined(current.MosaicStyle) ? current.MosaicStyle : MosaicStyle.Pixelate;
+        _mosaicSize = Enum.IsDefined(current.MosaicSize) ? current.MosaicSize : MosaicSize.Medium;
         _installedFonts = UiFontCatalog.Installed;
 
         Title = AppBrand.WindowTitle("设置");
@@ -426,6 +436,34 @@ internal sealed class SettingsWindow : Window
 
         UpdateDelayButtonVisuals();
 
+        // v0.15 马赛克样式 / 强度分段按钮
+        foreach (MosaicStyle style in MosaicModes.AllStyles)
+        {
+            string label = style == MosaicStyle.GaussianBlur ? "高斯模糊" : "像素化";
+            Button styleButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, style == MosaicStyle.GaussianBlur ? 92 : 82, 34);
+            AutomationProperties.SetName(styleButton, $"马赛克样式 {label}");
+            MosaicStyle capturedStyle = style;
+            styleButton.Click += (_, _) => SelectMosaicStyle(capturedStyle);
+            _mosaicStyleButtons[style] = styleButton;
+        }
+
+        foreach (MosaicSize size in MosaicModes.AllSizes)
+        {
+            string label = size switch
+            {
+                MosaicSize.Small => "小",
+                MosaicSize.Medium => "中",
+                _ => "大",
+            };
+            Button sizeButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 64, 34);
+            AutomationProperties.SetName(sizeButton, $"马赛克强度 {label}");
+            MosaicSize capturedSize = size;
+            sizeButton.Click += (_, _) => SelectMosaicSize(capturedSize);
+            _mosaicSizeButtons[size] = sizeButton;
+        }
+
+        UpdateMosaicButtonVisuals();
+
         // ---- 保存页控件 ----
         _saveDirBox = CreateTextBox("保存目录输入框");
         _saveDirBox.Height = 36;
@@ -479,6 +517,9 @@ internal sealed class SettingsWindow : Window
         _snapBox = CreateCheckBox("启用边缘吸附", current.Snap);
         _includeCursorBox = CreateCheckBox("截图时包含鼠标指针", current.IncludeCursor);
         _hidePinsBox = CreateCheckBox("截图时隐藏贴图", current.HidePinsOnCapture);
+        _historyEnabledBox = CreateCheckBox("记录截图历史", current.HistoryEnabled);
+        _copyOnSaveBox = CreateCheckBox("保存时同时复制到剪贴板", current.CopyOnSave);
+        _autoSaveOnCopyBox = CreateCheckBox("复制时自动保存到保存目录", current.AutoSaveOnCopy);
         _thresholdBox = CreateTextBox("吸附阈值");
         _thresholdBox.Width = 42;
         _thresholdBox.Height = 30;
@@ -1186,6 +1227,39 @@ internal sealed class SettingsWindow : Window
         AddSeparator(stack);
         AddSwitchRow(stack, "M6 3.5 H12 M9 3.5 V7.8 M5.5 7.8 H12.5 L11 11 H7 Z M9 11 V15 M2.2 2.2 L14.2 14.2", "截图时隐藏贴图", null,
             "开启后在冻结画面之前临时隐藏所有贴图窗口，覆盖层会话结束（复制/保存/取消/长截图完成）或全屏截图后自动恢复；贴图不会出现在截图中。", _hidePinsBox);
+        AddSeparator(stack);
+        AddSwitchRow(stack, "M3 4.5 H15 V13.5 H3 Z M5.5 4.5 V2.8 H13.5 V4.5 M7 8.4 L9 10.4 L12.5 6.6", "记录截图历史", "默认开启",
+            "每次成功输出最终 PNG（复制/保存/长截图/贴图另存为/全屏）记入历史（%LOCALAPPDATA%\\XhaiScreenCapture\\history，最近 50 条自动淘汰最旧）；关闭后不再新增，已有历史仍可在托盘「截图历史…」中查看/清理。", _historyEnabledBox);
+        AddSeparator(stack);
+        AddSwitchRow(stack, "M4 5.5 H13 V12.5 H4 Z M7 3.5 H9.5 V5.5 H7 Z M6.5 8.5 L8.4 10.4 L11.5 7.3", "保存时同时复制到剪贴板", null,
+            "Ctrl+S/保存 PNG 成功后，把同一张合成图同时写入剪贴板（贴图另存为同样生效）；自动保存产生的保存不会再次触发，避免递归。", _copyOnSaveBox);
+        AddSeparator(stack);
+        AddSwitchRow(stack, "M4 5.5 H13 V12.5 H4 Z M7 3.5 H9.5 V5.5 H7 Z M9 11 V7.2 M7.5 8.7 L9 7.2 L10.5 8.7", "复制时自动保存到保存目录", null,
+            "Enter/完成/双击/全屏热键/长截图复制成功后，按当前保存目录与文件名模板直接保存 PNG；与已有文件重名时自动追加 _2、_3… 不覆盖，保存失败只提示不影响复制。", _autoSaveOnCopyBox);
+        AddSeparator(stack);
+
+        var mosaicStyleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button styleButton in _mosaicStyleButtons.Values)
+        {
+            styleButton.Margin = new Thickness(6, 0, 0, 0);
+            mosaicStyleRow.Children.Add(styleButton);
+        }
+
+        AddSegmentedRow(stack, "M3.5 3.5 H8.3 V8.3 H3.5 Z M9.7 3.5 H14.5 V8.3 H9.7 Z M3.5 9.7 H8.3 V14.5 H3.5 Z M9.7 9.7 H14.5 V14.5 H9.7 Z",
+            "马赛克样式", "设置项标题 马赛克样式",
+            "像素化（默认）或高斯模糊；仅影响之后新画的涂抹马赛克与区域马赛克标注，已有标注保持创建时样式。", mosaicStyleRow);
+        AddSeparator(stack);
+
+        var mosaicSizeRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button sizeButton in _mosaicSizeButtons.Values)
+        {
+            sizeButton.Margin = new Thickness(6, 0, 0, 0);
+            mosaicSizeRow.Children.Add(sizeButton);
+        }
+
+        AddSegmentedRow(stack, "M2 5 H14 M2 9 H14 M2 13 H14 M5 2 V16 M11 2 V16",
+            "马赛克强度 / 块大小", "设置项标题 马赛克强度",
+            "小 = 6 / 中 = 10（默认）/ 大 = 16 物理像素；像素化按块取平均，高斯模糊使用对应半径与高斯核。仅影响之后新画的马赛克标注。", mosaicSizeRow);
 
         return AppTheme.CreateCard(stack, padding: 16, marginBottom: 0);
     }
@@ -1251,6 +1325,46 @@ internal sealed class SettingsWindow : Window
         box.VerticalAlignment = VerticalAlignment.Top;
         Grid.SetColumn(box, 2);
         row.Children.Add(box);
+        parent.Children.Add(row);
+    }
+
+    private static void AddSegmentedRow(StackPanel parent, string iconPath, string title, string titleAutomationName, string desc, StackPanel buttons)
+    {
+        var row = new Grid { Margin = new Thickness(0, 10, 0, 10) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var icon = AppTheme.CreateIconTile(iconPath, 34, 17);
+        Grid.SetColumn(icon, 0);
+        row.Children.Add(icon);
+
+        var textStack = new StackPanel { Margin = new Thickness(12, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        var titleBlock = new TextBlock
+        {
+            Text = title,
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 13,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.TextBrush,
+        };
+        AutomationProperties.SetName(titleBlock, titleAutomationName);
+        textStack.Children.Add(titleBlock);
+        textStack.Children.Add(new TextBlock
+        {
+            Text = desc,
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
+            Foreground = AppTheme.MutedBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 18,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        Grid.SetColumn(textStack, 1);
+        row.Children.Add(textStack);
+
+        buttons.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(buttons, 2);
+        row.Children.Add(buttons);
         parent.Children.Add(row);
     }
 
@@ -2051,6 +2165,49 @@ internal sealed class SettingsWindow : Window
         }
     }
 
+    private void SelectMosaicStyle(MosaicStyle style)
+    {
+        if (!Enum.IsDefined(style))
+        {
+            return;
+        }
+
+        _mosaicStyle = style;
+        UpdateMosaicButtonVisuals();
+        AppLog.Info($"settings mosaic-style selected={MosaicModes.ToSettingsValue(style)}");
+    }
+
+    private void SelectMosaicSize(MosaicSize size)
+    {
+        if (!Enum.IsDefined(size))
+        {
+            return;
+        }
+
+        _mosaicSize = size;
+        UpdateMosaicButtonVisuals();
+        AppLog.Info($"settings mosaic-size selected={MosaicModes.ToSettingsValue(size)}");
+    }
+
+    private void UpdateMosaicButtonVisuals()
+    {
+        ApplySegmentState(_mosaicStyleButtons, _mosaicStyle);
+        ApplySegmentState(_mosaicSizeButtons, _mosaicSize);
+    }
+
+    private static void ApplySegmentState<T>(Dictionary<T, Button> buttons, T selected) where T : struct
+    {
+        foreach ((T value, Button button) in buttons)
+        {
+            bool active = EqualityComparer<T>.Default.Equals(value, selected);
+            button.Background = active ? AppTheme.AccentGradientBrush : AppTheme.SurfaceBrush;
+            button.Foreground = active ? Brushes.White : AppTheme.TextSecondaryBrush;
+            button.BorderBrush = active ? Brushes.Transparent : AppTheme.BorderStrongBrush;
+            button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
+            AutomationProperties.SetHelpText(button, active ? "已选中" : string.Empty);
+        }
+    }
+
     private void ValidateHotkey()
     {
         if (_recording)
@@ -2806,6 +2963,11 @@ internal sealed class SettingsWindow : Window
             FullscreenHotkey = fullscreenGesture?.ToDisplayString() ?? string.Empty,
             IncludeCursor = _includeCursorBox.IsChecked == true,
             HidePinsOnCapture = _hidePinsBox.IsChecked == true,
+            HistoryEnabled = _historyEnabledBox.IsChecked == true,
+            CopyOnSave = _copyOnSaveBox.IsChecked == true,
+            AutoSaveOnCopy = _autoSaveOnCopyBox.IsChecked == true,
+            MosaicStyle = _mosaicStyle,
+            MosaicSize = _mosaicSize,
         };
 
         SettingsApplyResult result;
