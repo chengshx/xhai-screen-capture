@@ -13,18 +13,20 @@ using ShapePath = System.Windows.Shapes.Path;
 namespace XhaiScreenCapture.App.Overlay;
 
 /// <summary>
-/// 选区工具栏（v0.6 放大版，v0.10 逻辑分组，v0.11 两行锚定布局）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字）。
+/// 选区工具栏（v0.6 放大版，v0.10 逻辑分组，v0.11 两行锚定，v0.12 宽度收缩 + 第二行均布）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字）。
 /// - v0.6 按 ToolbarLayout 统一放大：按钮 46×44 DIP、图标 26 DIP、颜色块 20 DIP、标签字号 14 DIP、
 ///   分隔线 2×26 DIP、圆角 16/10 DIP、面板内边距 10/7 DIP（相对 v0.5 约 1.4 倍，便于触控/点击）；
 /// - 默认显示中文标签（图标 + 中文名），设置开关 toolbarLabels 可切回仅图标 + ToolTip；
-/// - v0.10：每个逻辑组是独立水平 StackPanel（组内绝不换行），换行只发生在组与组之间：工具拆为 形状（矩形/椭圆/箭头/直线）、
+/// - v0.10：每个逻辑组是独立水平 StackPanel（组内绝不换行）：工具拆为 形状（矩形/椭圆/箭头/直线）、
 ///   画笔高亮（画笔/高亮）、序号文字（序号/文字）、马赛克（马赛克/区域马赛克）四个子组；颜色（5 色）、线宽（3 档）、
 ///   撤销重做、捕获扩展（长截图/贴图/提取文字）各自整组；分隔线归属前一组（工具末尾、颜色、线宽、撤销重做尾随），
 ///   操作组（保存/完成/取消）含自身左侧分隔线；
-/// - v0.11：默认标签模式（宽 1460）为两行锚定布局——第 1 行左侧 10 个工具 + 右侧捕获扩展组（长截图/贴图/提取文字）；
-///   第 2 行左侧颜色 5 色 + 线宽 + 撤销重做 + 右侧操作组（保存/完成/取消）；上下两行间距 ToolbarLayout.RowGapDip=8 DIP
-///   （总高 112 DIP）；纯图标模式保持单行顺序不变；窄可用宽度回退为按组流式换行（捕获扩展优先在工具后、放不下整组换行，
-///   操作组固定最后一行右侧）。由内部 ToolbarPanel 测量实际分组宽度并按 Core 同构算法排布；
+/// - v0.11：默认标签模式两行锚定布局——第 1 行工具 + 捕获扩展组；第 2 行颜色/线宽/撤销重做 + 操作组；
+///   行间距 ToolbarLayout.RowGapDip=8 DIP（总高 112 DIP），纯图标单行不变，窄宽度按组流式回退；
+/// - v0.12：默认标签两行时工具栏宽度按内容收缩（不再固定 1460 铺满；取两行自然宽较大者 + 边框内边距，实测约 1306 DIP），
+///   第 1 行工具组与捕获扩展组仅隔正常分隔线（无大空洞）；第 2 行颜色/线宽/撤销重做/操作组在同一内容宽内 space-between
+///   均布（剩余宽度平均分摊为 3 个相等组间距），操作组仍位于右端；纯图标单行宽度/布局保持 v0.11 不变；
+///   窄可用宽度回退流式换行（不强求均布）。由内部 ToolbarPanel 测量实际分组宽度并按 Core 同构算法排布；
 /// - 保留所有原有 AutomationProperties.Name 与点击/快捷键行为。
 /// </summary>
 internal sealed class ToolbarControl : Border
@@ -53,11 +55,14 @@ internal sealed class ToolbarControl : Border
     }
 
     /// <summary>
-    /// v0.11 工具栏分组排布面板（子项固定 9 组：0..3 工具子组、4 颜色、5 线宽、6 撤销重做、7 捕获扩展、8 操作组）。
-    /// 默认标签模式在两行可容纳时：第 1 行工具子组从左排列、捕获扩展组右对齐；第 2 行颜色/线宽/撤销重做从左排列、
-    /// 操作组右对齐；两行间距 RowGapDip=8。纯图标或窄宽度时按组流式换行（标签：捕获扩展紧跟工具子组；
-    /// 纯图标：保持工具→颜色→线宽→撤销重做→捕获扩展顺序），操作组固定最后一行右侧；组内绝不换行。
-    /// 使用子项实际 DesiredSize 宽度计算（与 Core ToolbarLayout.ComputeLayout 同构），确保字体/文字宽度变化下不重叠。
+    /// v0.12 工具栏分组排布面板（子项固定 9 组：0..3 工具子组、4 颜色、5 线宽、6 撤销重做、7 捕获扩展、8 操作组）。
+    /// 默认标签模式在两行可容纳时：工具栏宽度按内容收缩到 max(第 1 行自然宽, 第 2 行自然宽)（约 1306 DIP 实测），
+    /// 第 1 行工具子组从左排列、捕获扩展组紧接右端（仅正常分隔线间距）；第 2 行 4 组（颜色/线宽/撤销重做/操作组）
+    /// 在收缩后的内容宽内 space-between 均布（剩余宽度平均分摊到 3 个组间距，操作组仍贴右端）；
+    /// 两行间距 RowGapDip=8。纯图标或窄宽度时保持最大可用宽并按组流式换行（标签：捕获扩展紧跟工具子组；
+    /// 纯图标：保持工具→颜色→线宽→撤销重做→捕获扩展顺序，工具栏宽度/布局与 v0.11 一致），操作组固定最后一行右侧；
+    /// 组内绝不换行。使用子项实际 DesiredSize 宽度计算（与 Core ToolbarLayout.ComputeLayout 同构），
+    /// 确保字体/文字宽度变化下不重叠。
     /// </summary>
     private sealed class ToolbarPanel : Panel
     {
@@ -89,9 +94,28 @@ internal sealed class ToolbarControl : Border
 
             double[] widths = MeasureGroupWidths();
             bool infinite = double.IsInfinity(availableSize.Width);
-            double width = infinite ? NaturalWidth(widths) : Math.Max(0, availableSize.Width);
-            double height = ComputeRects(width, widths);
-            return new Size(infinite ? MaxRight() : width, height);
+            if (ShowLabels)
+            {
+                double row1Natural = widths[0] + widths[1] + widths[2] + widths[3] + widths[7];
+                double row2Natural = widths[4] + widths[5] + widths[6] + widths[8];
+                double naturalContentWidth = Math.Max(row1Natural, row2Natural);
+                bool canTwoRow = infinite || availableSize.Width + 0.01 >= naturalContentWidth;
+                if (canTwoRow)
+                {
+                    // v0.12：按内容收缩宽度（不再铺满 MaxWidth），两行内分别按自然/均布排布。
+                    double height = ComputeRects(naturalContentWidth, widths);
+                    return new Size(naturalContentWidth, height);
+                }
+
+                double fallbackWidth = Math.Max(0, availableSize.Width);
+                double fallbackHeight = ComputeRects(fallbackWidth, widths);
+                return new Size(fallbackWidth, fallbackHeight);
+            }
+
+            // 纯图标/窄宽度：保持 v0.11 行为（有限宽度时使用可用宽；流式按组换行，操作组最后一行最右）。
+            double iconsWidth = infinite ? NaturalWidth(widths) : Math.Max(0, availableSize.Width);
+            double iconsHeight = ComputeRects(iconsWidth, widths);
+            return new Size(infinite ? MaxRight() : iconsWidth, iconsHeight);
         }
 
         protected override Size ArrangeOverride(Size finalSize)
@@ -173,6 +197,7 @@ internal sealed class ToolbarControl : Border
                 bool twoRow = width + 0.01 >= tools + capture && width + 0.01 >= secondLeft + actions;
                 if (twoRow)
                 {
+                    // 第 1 行：工具子组左起依次排列；捕获扩展组位于右端（内容宽取两行自然宽较大者时紧邻工具组，仅隔分隔线）。
                     double x = 0;
                     for (int i = 0; i <= 3; i++)
                     {
@@ -181,14 +206,19 @@ internal sealed class ToolbarControl : Border
                     }
 
                     _rects[7] = new Rect(Math.Max(0, width - capture), 0, capture, rowHeight);
+
+                    // 第 2 行：4 组 space-between 均布（剩余宽度平均分摊到 3 个组间距），操作组仍贴右端。
+                    double row2Natural = secondLeft + actions;
+                    double justifyContentGap = Math.Max(0, width - row2Natural) / 3.0;
+                    double row1Top = rowHeight + rowGap;
                     x = 0;
                     for (int i = 4; i <= 6; i++)
                     {
-                        _rects[i] = new Rect(x, rowHeight + rowGap, w[i], rowHeight);
-                        x += w[i];
+                        _rects[i] = new Rect(x, row1Top, w[i], rowHeight);
+                        x += w[i] + justifyContentGap;
                     }
 
-                    _rects[8] = new Rect(Math.Max(0, width - actions), rowHeight + rowGap, actions, rowHeight);
+                    _rects[8] = new Rect(Math.Max(0, width - actions), row1Top, actions, rowHeight);
                     return rowHeight * 2 + rowGap;
                 }
             }

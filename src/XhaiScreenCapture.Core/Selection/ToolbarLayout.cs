@@ -35,14 +35,17 @@ public sealed record ToolbarGroupPlacement(
 
 /// <summary>
 /// 工具栏分组布局结果：用于纯逻辑单测与 WPF 实际布局核对。
-/// RowWidthsDip 为每行全部分组（含操作组/右侧锚定组）宽度之和；WrapWidthDip 在流式回退时为左侧流换行宽度、
-/// 在两行锚定布局时为 InnerWidthDip。
+/// ToolbarMaxWidthDip 为传入的最大可用宽（如 1460）；ToolbarWidthDip 为实际工具栏宽（默认标签两行时按内容收缩为
+/// max(两行自然内容宽)+边框内边距，约 1266 DIP 模型/约 1306 DIP 实测；纯图标与窄屏回退保持最大可用宽）。
+/// InnerWidthDip 为实际内容区宽（ToolbarWidthDip - 22）。RowWidthsDip 为每行全部分组（含操作组）宽度之和；
+/// WrapWidthDip 在流式回退时为左侧流换行宽度、在两行布局时为 InnerWidthDip。
 /// </summary>
 public sealed record ToolbarWrapResult(
     IReadOnlyList<ToolbarGroupPlacement> Groups,
     IReadOnlyList<double> RowWidthsDip,
     int RowCount,
     double ToolbarMaxWidthDip,
+    double ToolbarWidthDip,
     double InnerWidthDip,
     double WrapWidthDip,
     double ActionsWidthDip,
@@ -130,6 +133,9 @@ public static class ToolbarLayout
     public const double ScreenEdgeMarginDip = 16;
     public const double MinAvailableWidthDip = 200;
 
+    /// <summary>工具栏左右边框与内边距合计：边框 1×2 + 内边距 10×2 = 22 DIP。</summary>
+    public const double ChromeHorizontalWidthDip = 2 + PanelPaddingHorizontalDip * 2;
+
     /// <summary>v0.11 多行之间的垂直间距（DIP）：两行标签工具栏总高 44×2 + 8 + 14 + 2 = 112 DIP。</summary>
     public const double RowGapDip = 8;
 
@@ -202,18 +208,20 @@ public static class ToolbarLayout
     }
 
     /// <summary>
-    /// 计算分组布局（v0.11）：
-    /// - 标签模式且内容宽度足以同时容纳「工具组 + 捕获扩展组」以及「颜色/线宽/撤销重做 + 操作组」时，使用两行锚定布局：
-    ///   第 1 行工具子组从左依次排列、捕获扩展组右对齐（XDip = InnerWidth - Width）；第 2 行颜色/线宽/撤销重做从左排列、
-    ///   操作组右对齐（XDip = InnerWidth - Width）。两行之间间距 RowGapDip=8；分组永不拆开。
-    /// - 否则（纯图标模式或窄宽度回退）：以「内宽 - 操作组宽」为左侧流换行宽度按组流式装箱（标签顺序为工具子组→捕获扩展→
-    ///   颜色→线宽→撤销重做；纯图标顺序保持 v0.10：工具→颜色→线宽→撤销重做→捕获扩展），操作组固定最后一行右侧。
+    /// 计算分组布局（v0.12）：
+    /// - 标签模式且最大可用内容宽度足以同时容纳「工具组 + 捕获扩展组」以及「颜色/线宽/撤销重做 + 操作组」时，
+    ///   使用两行布局且工具栏宽度按内容收缩到 max(第 1 行自然宽, 第 2 行自然宽) + 边框内边距：
+    ///   第 1 行工具子组从左依次排列、捕获扩展组紧接在右端（仅隔工具组尾随分隔线，正常组间距）；
+    ///   第 2 行 4 个分组（颜色/线宽/撤销重做/操作组）在一行内 space-between 均匀分布——剩余宽度平均分摊到 3 个组间距，
+    ///   操作组仍位于右端。两行之间间距 RowGapDip=8；分组永不拆开。
+    /// - 否则（纯图标模式或窄宽度回退）：工具栏保持最大可用宽，按组流式装箱（标签顺序为工具子组→捕获扩展→颜色→
+    ///   线宽→撤销重做；纯图标顺序保持 v0.10：工具→颜色→线宽→撤销重做→捕获扩展），操作组固定最后一行右侧。
     /// - 高度 = 行数×44 + (行数-1)×8 + 上下内边距 14 + 边框 2（单行 60、两行 112）。
     /// </summary>
     public static ToolbarWrapResult ComputeLayout(double toolbarMaxWidthDip, bool showLabels)
     {
         double maxWidth = Math.Max(0, toolbarMaxWidthDip);
-        double innerWidth = Math.Max(0, maxWidth - 2 - PanelPaddingHorizontalDip * 2);
+        double maxInnerWidth = Math.Max(0, maxWidth - ChromeHorizontalWidthDip);
         double actionsWidth = GroupWidthDip(ActionGroup, showLabels);
         var specs = MainGroups.ToDictionary(group => group.Id);
 
@@ -223,17 +231,28 @@ public static class ToolbarLayout
         double toolsWidth = WidthOf(ToolbarGroupId.ToolShapes) + WidthOf(ToolbarGroupId.ToolBrush)
             + WidthOf(ToolbarGroupId.ToolText) + WidthOf(ToolbarGroupId.ToolMosaic);
         double captureWidth = WidthOf(ToolbarGroupId.Capture);
+        double row1NaturalWidth = toolsWidth + captureWidth;
         double secondLeftWidth = WidthOf(ToolbarGroupId.Colors) + WidthOf(ToolbarGroupId.Widths) + WidthOf(ToolbarGroupId.History);
-        bool twoRow = showLabels
-            && innerWidth + 0.0001 >= toolsWidth + captureWidth
-            && innerWidth + 0.0001 >= secondLeftWidth + actionsWidth;
+        double row2NaturalWidth = secondLeftWidth + actionsWidth;
+        double naturalContentWidth = Math.Max(row1NaturalWidth, row2NaturalWidth);
 
+        bool twoRow = showLabels
+            && maxInnerWidth + 0.0001 >= row1NaturalWidth
+            && maxInnerWidth + 0.0001 >= row2NaturalWidth;
+
+        double toolbarWidth;
+        double innerWidth;
         var placements = new List<ToolbarGroupPlacement>(MainGroups.Count + 1);
         var rowWidths = new List<double>();
         double wrapWidth;
         if (twoRow)
         {
+            // v0.12：工具栏按内容收缩（不再铺满 maxWidth）；保持边框/内边距不变。
+            innerWidth = naturalContentWidth;
+            toolbarWidth = Math.Min(maxWidth, innerWidth + ChromeHorizontalWidthDip);
+            innerWidth = Math.Max(0, toolbarWidth - ChromeHorizontalWidthDip);
             wrapWidth = innerWidth;
+
             double x = 0;
             foreach (ToolbarGroupId id in new[]
             {
@@ -245,6 +264,7 @@ public static class ToolbarLayout
                 x += width;
             }
 
+            // 第一行右侧：捕获扩展组紧接在工具组之后（内容宽 = 第 1 行自然宽时无额外空白），仍位于行右端。
             placements.Add(new ToolbarGroupPlacement(
                 ToolbarGroupId.Capture,
                 KeyOf(ToolbarGroupId.Capture),
@@ -252,12 +272,14 @@ public static class ToolbarLayout
                 0,
                 Math.Max(0, innerWidth - captureWidth)));
 
+            // 第二行：4 个分组 space-between 均布（剩余宽度平均分摊到 3 个组间距），操作组仍贴右端。
+            double justifyContentGap = Math.Max(0, innerWidth - row2NaturalWidth) / 3.0;
             x = 0;
             foreach (ToolbarGroupId id in new[] { ToolbarGroupId.Colors, ToolbarGroupId.Widths, ToolbarGroupId.History })
             {
                 double width = WidthOf(id);
                 placements.Add(new ToolbarGroupPlacement(id, KeyOf(id), width, 1, x));
-                x += width;
+                x += width + justifyContentGap;
             }
 
             placements.Add(new ToolbarGroupPlacement(
@@ -267,11 +289,13 @@ public static class ToolbarLayout
                 1,
                 Math.Max(0, innerWidth - actionsWidth)));
 
-            rowWidths.Add(toolsWidth + captureWidth);
-            rowWidths.Add(secondLeftWidth + actionsWidth);
+            rowWidths.Add(row1NaturalWidth);
+            rowWidths.Add(row2NaturalWidth);
         }
         else
         {
+            toolbarWidth = maxWidth;
+            innerWidth = maxInnerWidth;
             double leftWrap = Math.Max(0, innerWidth - actionsWidth);
             wrapWidth = leftWrap;
             ToolbarGroupId[] order = showLabels
@@ -324,6 +348,7 @@ public static class ToolbarLayout
             rowWidths.AsReadOnly(),
             rowCount,
             maxWidth,
+            toolbarWidth,
             innerWidth,
             wrapWidth,
             actionsWidth,

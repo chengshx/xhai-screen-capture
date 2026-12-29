@@ -8,8 +8,9 @@ using XhaiScreenCapture.Core.Selection;
 namespace XhaiScreenCapture.Tests;
 
 /// <summary>
-/// v0.10 真实 ToolbarControl（WPF 布局）回归：不依赖可见桌面，验证外层 WrapPanel 以组为单位换行后
-/// 5 色同处一行、工具/颜色/线宽/撤销重做/捕获扩展的行分布、操作组固定右下、纯图标单行与 26 按钮 UIA 名。
+/// v0.10–v0.12 真实 ToolbarControl（WPF 布局）回归：不依赖可见桌面，验证默认标签两行按内容收缩宽度、
+/// 第 1 行工具与捕获扩展仅正常分隔线间距、第 2 行四组 space-between 均布、5 色同处一行、操作组右下、
+/// 纯图标单行不变、窄 1184 回退与 26 按钮 UIA 名。
 /// </summary>
 public class V10ToolbarControlLayoutTests
 {
@@ -19,6 +20,7 @@ public class V10ToolbarControlLayoutTests
         double Width,
         double Height,
         IReadOnlyList<ButtonBox> Buttons,
+        IReadOnlyList<Rect> GroupRects,
         int ColorGroupRowCount,
         int ButtonCount);
 
@@ -53,21 +55,68 @@ public class V10ToolbarControlLayoutTests
         var toolbar = new ToolbarControl();
         toolbar.SetShowLabels(showLabels);
         toolbar.MaxWidth = maxWidth;
-        toolbar.Width = maxWidth;
+        toolbar.Width = double.NaN;
         toolbar.Height = double.NaN;
         toolbar.Measure(new Size(maxWidth, double.PositiveInfinity));
-        double desiredHeight = toolbar.DesiredSize.Height;
-        toolbar.Arrange(new Rect(0, 0, maxWidth, desiredHeight));
+        Size desired = toolbar.DesiredSize;
+        // 复现 OverlayWindow.RepositionToolbar：按 DesiredSize 收缩到实际宽度（标签两行约 1306，图标/窄屏回退=maxWidth）。
+        double width = Math.Min(maxWidth, desired.Width);
+        double height = desired.Height;
+        toolbar.Width = width;
+        toolbar.Height = height;
+        toolbar.Measure(new Size(width, double.PositiveInfinity));
+        toolbar.Arrange(new Rect(0, 0, width, height));
         toolbar.UpdateLayout();
 
         var buttons = new List<ButtonBox>();
         CollectButtons(toolbar, toolbar, buttons);
+        IReadOnlyList<Rect> groups = CollectGroupRects(toolbar, toolbar);
         double[] colorTops = buttons
             .Where(button => button.Name.StartsWith("颜色 ", StringComparison.Ordinal))
             .Select(button => Math.Round(button.Bounds.Top, 1))
             .Distinct()
             .ToArray();
-        return new LayoutSnapshot(maxWidth, desiredHeight, buttons, colorTops.Length, buttons.Count);
+        return new LayoutSnapshot(width, height, buttons, groups, colorTops.Length, buttons.Count);
+    }
+
+    private static IReadOnlyList<Rect> CollectGroupRects(DependencyObject root, Visual visualRoot)
+    {
+        DependencyObject? panel = FindVisualByTypeName(root, "ToolbarPanel");
+        if (panel is null)
+        {
+            return Array.Empty<Rect>();
+        }
+
+        int count = VisualTreeHelper.GetChildrenCount(panel);
+        var rects = new Rect[count];
+        for (int i = 0; i < count; i++)
+        {
+            var child = (FrameworkElement)VisualTreeHelper.GetChild(panel, i);
+            Point origin = child.TransformToAncestor(visualRoot).Transform(new Point(0, 0));
+            rects[i] = new Rect(origin, new Size(child.ActualWidth, child.ActualHeight));
+        }
+
+        return rects;
+    }
+
+    private static DependencyObject? FindVisualByTypeName(DependencyObject node, string typeName)
+    {
+        if (node.GetType().Name == typeName)
+        {
+            return node;
+        }
+
+        int count = VisualTreeHelper.GetChildrenCount(node);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject? found = FindVisualByTypeName(VisualTreeHelper.GetChild(node, i), typeName);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     private static void CollectButtons(DependencyObject node, Visual root, List<ButtonBox> output)
@@ -100,6 +149,10 @@ public class V10ToolbarControlLayoutTests
         Assert.Equal(ToolbarLayout.ButtonCount, snapshot.ButtonCount);
         Assert.Equal(model.HeightDip, snapshot.Height, 0.1);
         Assert.Equal(112, snapshot.Height, 0.1);
+        // v0.12 工具栏宽度按内容收缩（不再固定 1460）：实测约 1306 DIP（模型 1266，差异来自实际文本宽度）。
+        Assert.True(snapshot.Width < 1460);
+        Assert.InRange(snapshot.Width, 1250, 1360);
+        Assert.Equal(9, snapshot.GroupRects.Count);
 
         // 5 种颜色严格同一行（Y 坐标一致），且为第 2 行（模型 Row=1）。
         string[] colorNames = { "颜色 红", "颜色 黄", "颜色 绿", "颜色 蓝", "颜色 白" };
@@ -132,7 +185,7 @@ public class V10ToolbarControlLayoutTests
             Assert.True(tools[i].Left > tools[i - 1].Left);
         }
 
-        // v0.11：捕获扩展组（长截图/贴图/提取文字）位于第 1 行右侧，与工具同行且整组在工具右侧。
+        // v0.12：捕获扩展组紧接工具组（仅隔尾随分隔线，约 20 DIP 内），位于第 1 行右端并右对齐工具栏内容右边界。
         Rect longCapture = BoundsOf(snapshot, "长截图 (L)");
         Rect pin = BoundsOf(snapshot, "贴图 (P)");
         Rect ocr = BoundsOf(snapshot, "提取文字 (O)");
@@ -141,7 +194,29 @@ public class V10ToolbarControlLayoutTests
         Assert.Equal(toolRow, ocr.Top, 1);
         Assert.True(longCapture.Left < pin.Left && pin.Left < ocr.Left);
         Assert.True(longCapture.Left > tools[^1].Right);
-        Assert.InRange(ocr.Right, 1420, 1450);
+        double toolToCaptureGap = longCapture.Left - tools[^1].Right;
+        Assert.InRange(toolToCaptureGap, 12, 24);
+        Assert.InRange(snapshot.Width - ocr.Right, 10, 16);
+
+        // 分组容器（9 个 StackPanel）布局：第 1 行工具组与捕获扩展组相邻（group[3].Right == group[7].Left），
+        // 第 2 行 4 组 space-between 等间距（group[4] 颜色 / [5] 线宽 / [6] 撤销重做 / [8] 操作组），两端贴内容边界。
+        Rect[] groupRects = snapshot.GroupRects.ToArray();
+        Assert.Equal(groupRects[3].Right, groupRects[7].Left, 1);
+        Assert.Equal(snapshot.Width - 11, groupRects[7].Right, 1);
+        Assert.Equal(11, groupRects[0].Left, 1);
+        Assert.Equal(11, groupRects[4].Left, 1);
+        Assert.Equal(snapshot.Width - 11, groupRects[8].Right, 1);
+        double groupGap1 = groupRects[5].Left - groupRects[4].Right;
+        double groupGap2 = groupRects[6].Left - groupRects[5].Right;
+        double groupGap3 = groupRects[8].Left - groupRects[6].Right;
+        // UseLayoutRounding 会按整像素取整，组间距允许 ≤1 px 舍入差。
+        Assert.True(Math.Abs(groupGap1 - groupGap2) <= 1.01);
+        Assert.True(Math.Abs(groupGap1 - groupGap3) <= 1.01);
+        Assert.InRange(groupGap1, 20, 65);
+        Assert.InRange(groupGap2, 20, 65);
+        Assert.InRange(groupGap3, 20, 65);
+        Assert.True(groupGap1 <= 65);
+        Assert.True(groupGap1 < 100); // 不再有 v0.11 的 350 DIP 大空洞
 
         // 线宽 / 撤销重做位于第 2 行（模型 Row=1），颜色组整组不拆。
         foreach (string name in new[] { "线宽 细", "线宽 中", "线宽 粗", "撤销 (Ctrl+Z)", "重做 (Ctrl+Y)" })
@@ -159,10 +234,37 @@ public class V10ToolbarControlLayoutTests
         Assert.True(save.Left < done.Left && done.Left < cancel.Left);
         Rect redo = BoundsOf(snapshot, "重做 (Ctrl+Y)");
         Assert.True(save.Left > redo.Right);
-        Assert.True(cancel.Right <= 1460 - 8 + 0.5);
+        Assert.True(cancel.Right <= snapshot.Width - 8 + 0.5);
         Assert.Equal(ocr.Right, cancel.Right, 1);
         Assert.True(BoundsOf(snapshot, "工具 矩形").Left >= 8 - 0.5);
         Assert.True(secondRow + 44 <= snapshot.Height - 8 + 0.5);
+    }
+
+    [Fact]
+    public void DefaultLabels_ShrinksToContent_AndRow2Justified_NoLargeGaps()
+    {
+        LayoutSnapshot snapshot = RunSta(() => MeasureToolbar(showLabels: true, maxWidth: 1460));
+        Assert.Equal(112, snapshot.Height, 0.1);
+        Assert.True(snapshot.Width < 1460);
+
+        // 第一行工具与捕获扩展之间只有正常分隔线（按钮间距 ≤24 DIP），不再有 ~170 DIP 空洞。
+        double toolToCapture = BoundsOf(snapshot, "长截图 (L)").Left - BoundsOf(snapshot, "工具 区域马赛克").Right;
+        Assert.InRange(toolToCapture, 12, 24);
+
+        // 第二行组间距一致且较小（v0.11 约 350 DIP 空洞消失）。
+        Rect[] groups = snapshot.GroupRects.ToArray();
+        Assert.Equal(9, groups.Length);
+        double[] gaps =
+        {
+            groups[5].Left - groups[4].Right,
+            groups[6].Left - groups[5].Right,
+            groups[8].Left - groups[6].Right,
+        };
+        Assert.All(gaps, gap => Assert.InRange(gap, 20, 65));
+        Assert.True(Math.Abs(gaps[0] - gaps[1]) <= 1.01);
+        Assert.True(Math.Abs(gaps[0] - gaps[2]) <= 1.01);
+        Assert.True(gaps.Max() <= 65);
+        Assert.Equal(snapshot.Width - 11, groups[8].Right, 1);
     }
 
     [Fact]
@@ -174,6 +276,7 @@ public class V10ToolbarControlLayoutTests
         Assert.Equal(26, snapshot.ButtonCount);
         Assert.Equal(model.HeightDip, snapshot.Height, 0.1);
         Assert.Equal(60, snapshot.Height, 0.1);
+        Assert.Equal(1460, snapshot.Width, 0.5); // v0.12 纯图标单行宽度/布局保持 v0.11 不变
         Assert.Equal(1, snapshot.ColorGroupRowCount);
 
         // 纯图标模式全部按钮在同一行，5 色仍同行。
@@ -199,6 +302,7 @@ public class V10ToolbarControlLayoutTests
 
         Assert.Equal(26, snapshot.ButtonCount);
         Assert.Equal(1, snapshot.ColorGroupRowCount);
+        Assert.Equal(1184, snapshot.Width, 0.5); // 窄宽回退保持最大可用宽，不强求均布
         Assert.True(snapshot.Height > 112);
 
         // 颜色 5 色仍整组同一行。

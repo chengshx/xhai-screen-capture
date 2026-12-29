@@ -1129,12 +1129,21 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
-        // v0.8：工具栏按可用最大宽度铺开，保存/完成/取消操作组固定在右下侧。
-        // v0.10：左侧主工具栏外层 WrapPanel 以逻辑组（StackPanel 子容器，组内不换行）为单位换行，颜色 5 色始终同行。
-        _toolbar.Width = maxWidth;
+        // v0.8：保存/完成/取消操作组固定在右下侧。
+        // v0.10：逻辑组（StackPanel 子容器，组内不换行）换行，颜色 5 色始终同行。
+        // v0.11：默认标签两行锚定（工具+捕获扩展 / 颜色/线宽/撤销重做+操作组），行间距 8。
+        // v0.12：默认标签两行时工具栏宽度按内容收缩（DesiredSize 由 ToolbarPanel 按实际内容计算，约 1306 DIP），
+        //        不再固定铺满 maxWidth；第二行组间 space-between 均布。纯图标/窄屏回退保持 maxWidth（与 v0.11 一致）。
+        double toolbarWidth = Math.Min(maxWidth, desired.Width);
+        if (toolbarWidth <= 0 || double.IsNaN(toolbarWidth) || double.IsInfinity(toolbarWidth))
+        {
+            return;
+        }
+
+        _toolbar.Width = toolbarWidth;
         _toolbar.Height = desired.Height;
 
-        ToolbarPlacementResult placement = ToolbarPlacement.Compute(_selection, Monitor, _toolbar.Width, desired.Height);
+        ToolbarPlacementResult placement = ToolbarPlacement.Compute(_selection, Monitor, toolbarWidth, desired.Height);
         Canvas.SetLeft(_toolbar, placement.Left);
         Canvas.SetTop(_toolbar, placement.Top);
     }

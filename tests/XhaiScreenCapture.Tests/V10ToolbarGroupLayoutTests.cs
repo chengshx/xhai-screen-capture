@@ -90,9 +90,10 @@ public class V10ToolbarGroupLayoutTests
 
         ToolbarWrapResult layout = ToolbarLayout.ComputeLayout(maxWidth, showLabels: true);
         Assert.Equal(1460, layout.ToolbarMaxWidthDip, 6);
-        Assert.Equal(1438, layout.InnerWidthDip, 6);       // 1460 - 边框 2 - 内边距 20
+        Assert.Equal(1266, layout.ToolbarWidthDip, 6);     // v0.12 按内容收缩：1244 内容 + 22 边框内边距
+        Assert.Equal(1244, layout.InnerWidthDip, 6);       // 1460 - 边框 2 - 内边距 20(0) -> 实际内容宽 1244
         Assert.Equal(280, layout.ActionsWidthDip, 6);
-        Assert.Equal(1438, layout.WrapWidthDip, 6);        // v0.11 两行锚定布局以内容宽为界
+        Assert.Equal(1244, layout.WrapWidthDip, 6);        // v0.12 两行布局内容宽
         Assert.Equal(2060, layout.MainContentWidthDip, 6);
         Assert.Equal(2340, layout.FullContentWidthDip, 6);
         Assert.True(layout.IsTwoRowLayout);
@@ -119,6 +120,7 @@ public class V10ToolbarGroupLayoutTests
         Assert.Equal(0, layout.RowOf(ToolbarGroupId.ToolMosaic));
         Assert.Equal(layout.InnerWidthDip - 306, layout.GetGroup(ToolbarGroupId.Capture).XDip, 6);
         Assert.Equal(layout.InnerWidthDip - 280, layout.GetGroup(ToolbarGroupId.Actions).XDip, 6);
+        Assert.Equal(938, layout.GetGroup(ToolbarGroupId.Capture).XDip, 6);
 
         // 每个分组（8 主分组 + 操作组）恰好出现一次；行宽等于该行分组宽度之和。
         Assert.Equal(ToolbarLayout.MainGroups.Count + 1, layout.Groups.Count);
