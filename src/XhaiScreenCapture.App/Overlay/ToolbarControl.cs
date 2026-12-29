@@ -13,12 +13,16 @@ using ShapePath = System.Windows.Shapes.Path;
 namespace XhaiScreenCapture.App.Overlay;
 
 /// <summary>
-/// 选区工具栏（v0.6 放大版）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字）。
+/// 选区工具栏（v0.6 放大版，v0.10 按逻辑组换行）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字）。
 /// - v0.6 按 ToolbarLayout 统一放大：按钮 46×44 DIP、图标 26 DIP、颜色块 20 DIP、标签字号 14 DIP、
 ///   分隔线 2×26 DIP、圆角 16/10 DIP、面板内边距 10/7 DIP（相对 v0.5 约 1.4 倍，便于触控/点击）；
-/// - 默认仅图标 + ToolTip（名称 + 快捷键）；设置开关 toolbarLabels 打开后在图标旁显示文字标签；
-/// - 保留所有原有 AutomationProperties.Name，UIA 行为与快捷键不变；
-/// - 使用 WrapPanel + 外部约束 MaxWidth（OverlayWindow 通过 ToolbarLayout.ComputeMaxWidth 计算），可在窄可用宽度下自动换行，不溢出屏幕。
+/// - 默认显示中文标签（图标 + 中文名），设置开关 toolbarLabels 可切回仅图标 + ToolTip；
+/// - v0.10：外层 WrapPanel 中每个逻辑组都是独立水平 StackPanel（组内绝不换行），换行只发生在组与组之间：
+///   工具拆为 形状（矩形/椭圆/箭头/直线）、画笔高亮（画笔/高亮）、序号文字（序号/文字）、马赛克（马赛克/区域马赛克）
+///   四个子组；颜色（红/黄/绿/蓝/白 5 色）、线宽（细/中/粗）、撤销重做、捕获扩展（长截图/贴图/提取文字）各自整组；
+///   分隔线归属前一组（工具末尾、颜色、线宽、撤销重做各带尾随分隔线），操作组（保存/完成/取消）含自身左侧分隔线，
+///   固定在工具栏右下侧；
+/// - 保留所有原有 AutomationProperties.Name 与点击/快捷键行为。
 /// </summary>
 internal sealed class ToolbarControl : Border
 {
@@ -77,64 +81,16 @@ internal sealed class ToolbarControl : Border
             ItemHeight = double.NaN,
         };
 
-        AddToolButtons(_panel);
-        _panel.Children.Add(CreateSeparator());
+        // v0.10：每个逻辑组是独立水平 StackPanel（组内不换行），外层 WrapPanel 只在组与组之间换行；
+        // 颜色组 5 色始终整组同一行，工具拆为 4 个不可拆子组，分隔线归属前一组（工具/颜色/线宽/撤销重做尾随）。
+        AddToolGroups(_panel);
+        _panel.Children.Add(CreateColorGroup());
+        _panel.Children.Add(CreateWidthGroup());
+        (_undoButton, _redoButton) = CreateHistoryGroup(out StackPanel historyGroup);
+        _panel.Children.Add(historyGroup);
+        _panel.Children.Add(CreateCaptureGroup());
 
-        foreach (RgbColor color in RgbColor.Palette)
-        {
-            Button button = CreateColorButton(color);
-            _colorButtons[color] = button;
-            _panel.Children.Add(button);
-        }
-
-        _panel.Children.Add(CreateSeparator());
-
-        foreach (StrokeWidthTier tier in new[] { StrokeWidthTier.Thin, StrokeWidthTier.Medium, StrokeWidthTier.Thick })
-        {
-            string label = tier switch
-            {
-                StrokeWidthTier.Thin => "细",
-                StrokeWidthTier.Medium => "中",
-                _ => "粗",
-            };
-            double thickness = tier switch
-            {
-                StrokeWidthTier.Thin => 1.2,
-                StrokeWidthTier.Medium => 2.2,
-                _ => 3.8,
-            };
-            ShapePath icon = CreateLineIcon(thickness);
-            Button button = CreateIconButton(icon, label, $"线宽 {label}", $"线宽 {label}");
-            button.Click += (_, _) => WidthSelected?.Invoke(tier);
-            _widthButtons[tier] = button;
-            _panel.Children.Add(button);
-        }
-
-        _panel.Children.Add(CreateSeparator());
-
-        _undoButton = CreateIconButton(CreateIconData("M6.2 6 H11.3 C13.6 6 15.3 7.6 15.3 9.9 C15.3 12.3 13.6 13.9 11.3 13.9 H5.2 M6.2 6 L3.3 8.9 M6.2 6 L3.3 3.1"), "撤销", "撤销 (Ctrl+Z)", "撤销 (Ctrl+Z)");
-        _undoButton.Click += (_, _) => UndoClicked?.Invoke();
-        _panel.Children.Add(_undoButton);
-
-        _redoButton = CreateIconButton(CreateIconData("M11.8 6 H6.7 C4.4 6 2.7 7.6 2.7 9.9 C2.7 12.3 4.4 13.9 6.7 13.9 H12.8 M11.8 6 L14.7 8.9 M11.8 6 L14.7 3.1"), "重做", "重做 (Ctrl+Y)", "重做 (Ctrl+Y)");
-        _redoButton.Click += (_, _) => RedoClicked?.Invoke();
-        _panel.Children.Add(_redoButton);
-
-        _panel.Children.Add(CreateSeparator());
-
-        Button longCaptureButton = CreateIconButton(CreateIconData("M6.5 2.8 H11.5 L14 5.3 V15.2 H6.5 Z M11.5 2.8 V5.3 H14 M9.3 7.2 V12.2 M7.4 10.3 L9.3 12.3 L11.2 10.3"), "长截图", "长截图 (L)", "长截图 (L)");
-        longCaptureButton.Click += (_, _) => LongCaptureClicked?.Invoke();
-        _panel.Children.Add(longCaptureButton);
-
-        Button pinButton = CreateIconButton(CreateIconData("M6 3.5 H12 M9 3.5 V7.8 M5.5 7.8 H12.5 L11 11 H7 Z M9 11 V15"), "贴图", "贴图 (P)", "贴图 (P)");
-        pinButton.Click += (_, _) => PinClicked?.Invoke();
-        _panel.Children.Add(pinButton);
-
-        Button ocrButton = CreateIconButton(CreateIconData("M3.2 6 V3.2 H6 M12 3.2 H14.8 V6 M14.8 12 V14.8 H12 M6 14.8 H3.2 V12 M5.2 7 H12.8 M5.2 9.2 H11 M5.2 11.4 H9"), "提取文字", "提取文字 (O)", "提取文字 (O)");
-        ocrButton.Click += (_, _) => OcrClicked?.Invoke();
-        _panel.Children.Add(ocrButton);
-
-        // v0.8 补充：保存 / 完成 / 取消作为一组统一停在工具栏右下侧；主工具栏在左侧自动换行。
+        // v0.8 补充：保存 / 完成 / 取消作为一组统一停在工具栏右下侧（v0.10 保留）；主工具栏在左侧以组为单位换行。
         _actionsPanel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -254,29 +210,125 @@ internal sealed class ToolbarControl : Border
         _redoButton.IsEnabled = canRedo;
     }
 
-    private void AddToolButtons(Panel panel)
+    private static StackPanel CreateGroupPanel() => new()
     {
-        (ToolKind Tool, string Label, string PathData, string Tooltip)[] tools =
+        Orientation = Orientation.Horizontal,
+        VerticalAlignment = VerticalAlignment.Center,
+        Focusable = false,
+    };
+
+    private void AddToolGroups(Panel panel)
+    {
+        StackPanel shapes = CreateGroupPanel();
+        StackPanel brush = CreateGroupPanel();
+        StackPanel text = CreateGroupPanel();
+        StackPanel mosaic = CreateGroupPanel();
+
+        (ToolKind Tool, string Label, string PathData, string Tooltip, StackPanel Group)[] tools =
         {
-            (ToolKind.Rectangle, "矩形", "M3.5 4.5 H14.5 V13.5 H3.5 Z", "矩形"),
-            (ToolKind.Ellipse, "椭圆", "M9 4 C11.8 4 14 6.2 14 9 C14 11.8 11.8 14 9 14 C6.2 14 4 11.8 4 9 C4 6.2 6.2 4 9 4 Z", "椭圆"),
-            (ToolKind.Arrow, "箭头", "M4 4 L14 14 M14 8.5 V14 H8.5", "箭头"),
-            (ToolKind.Line, "直线", "M3.5 14.5 L14.5 3.5", "直线"),
-            (ToolKind.Pen, "画笔", "M3.5 14.5 L4.4 11.1 L11.5 4 C12.2 3.3 13.4 3.3 14.1 4 C14.8 4.7 14.8 5.9 14.1 6.6 L7 13.7 Z M4.4 11.1 L7 13.7", "画笔"),
-            (ToolKind.Highlighter, "高亮", "M3.2 14.6 L4.8 11.2 L11.2 4.8 L14.2 7.8 L7.8 14.2 Z M11.2 4.8 L12.7 3.3 L15 5.6 L14.2 7.8 M3 15.5 H8", "高亮笔（半透明宽笔迹）"),
-            (ToolKind.Counter, "序号", "M9 3.2 A5.8 5.8 0 1 1 8.99 3.2 Z M7.5 7.4 L9.1 6 V12.2 M7.5 12.2 H10.7", "序号标注（1, 2, 3…）"),
-            (ToolKind.Text, "文字", "M4 5.2 H14 M9 5.2 V14 M6.5 14 H11.5", "文字"),
-            (ToolKind.Mosaic, "马赛克", "M3.5 3.5 H8.3 V8.3 H3.5 Z M9.7 3.5 H14.5 V8.3 H9.7 Z M3.5 9.7 H8.3 V14.5 H3.5 Z M9.7 9.7 H14.5 V14.5 H9.7 Z", "马赛克（涂抹）"),
-            (ToolKind.RegionMosaic, "区域马赛克", "M3 4 H15 V14 H3 Z M9 4 V14 M3 9 H14", "区域马赛克（矩形整块打码）"),
+            (ToolKind.Rectangle, "矩形", "M3.5 4.5 H14.5 V13.5 H3.5 Z", "矩形", shapes),
+            (ToolKind.Ellipse, "椭圆", "M9 4 C11.8 4 14 6.2 14 9 C14 11.8 11.8 14 9 14 C6.2 14 4 11.8 4 9 C4 6.2 6.2 4 9 4 Z", "椭圆", shapes),
+            (ToolKind.Arrow, "箭头", "M4 4 L14 14 M14 8.5 V14 H8.5", "箭头", shapes),
+            (ToolKind.Line, "直线", "M3.5 14.5 L14.5 3.5", "直线", shapes),
+            (ToolKind.Pen, "画笔", "M3.5 14.5 L4.4 11.1 L11.5 4 C12.2 3.3 13.4 3.3 14.1 4 C14.8 4.7 14.8 5.9 14.1 6.6 L7 13.7 Z M4.4 11.1 L7 13.7", "画笔", brush),
+            (ToolKind.Highlighter, "高亮", "M3.2 14.6 L4.8 11.2 L11.2 4.8 L14.2 7.8 L7.8 14.2 Z M11.2 4.8 L12.7 3.3 L15 5.6 L14.2 7.8 M3 15.5 H8", "高亮笔（半透明宽笔迹）", brush),
+            (ToolKind.Counter, "序号", "M9 3.2 A5.8 5.8 0 1 1 8.99 3.2 Z M7.5 7.4 L9.1 6 V12.2 M7.5 12.2 H10.7", "序号标注（1, 2, 3…）", text),
+            (ToolKind.Text, "文字", "M4 5.2 H14 M9 5.2 V14 M6.5 14 H11.5", "文字", text),
+            (ToolKind.Mosaic, "马赛克", "M3.5 3.5 H8.3 V8.3 H3.5 Z M9.7 3.5 H14.5 V8.3 H9.7 Z M3.5 9.7 H8.3 V14.5 H3.5 Z M9.7 9.7 H14.5 V14.5 H9.7 Z", "马赛克（涂抹）", mosaic),
+            (ToolKind.RegionMosaic, "区域马赛克", "M3 4 H15 V14 H3 Z M9 4 V14 M3 9 H14", "区域马赛克（矩形整块打码）", mosaic),
         };
 
-        foreach ((ToolKind tool, string label, string pathData, string tooltip) in tools)
+        foreach ((ToolKind tool, string label, string pathData, string tooltip, StackPanel group) in tools)
         {
             Button button = CreateIconButton(CreateIconData(pathData), label, $"工具 {label}", tooltip);
             button.Click += (_, _) => ToolSelected?.Invoke(tool);
             _toolButtons[tool] = button;
-            panel.Children.Add(button);
+            group.Children.Add(button);
         }
+
+        // 分隔线跟随工具组（尾随在马赛克子组之后）。
+        mosaic.Children.Add(CreateSeparator());
+        panel.Children.Add(shapes);
+        panel.Children.Add(brush);
+        panel.Children.Add(text);
+        panel.Children.Add(mosaic);
+    }
+
+    private StackPanel CreateColorGroup()
+    {
+        StackPanel group = CreateGroupPanel();
+        foreach (RgbColor color in RgbColor.Palette)
+        {
+            Button button = CreateColorButton(color);
+            _colorButtons[color] = button;
+            group.Children.Add(button);
+        }
+
+        // 5 色始终在同一行；分隔线归属颜色组尾部。
+        group.Children.Add(CreateSeparator());
+        return group;
+    }
+
+    private StackPanel CreateWidthGroup()
+    {
+        StackPanel group = CreateGroupPanel();
+        foreach (StrokeWidthTier tier in new[] { StrokeWidthTier.Thin, StrokeWidthTier.Medium, StrokeWidthTier.Thick })
+        {
+            string label = tier switch
+            {
+                StrokeWidthTier.Thin => "细",
+                StrokeWidthTier.Medium => "中",
+                _ => "粗",
+            };
+            double thickness = tier switch
+            {
+                StrokeWidthTier.Thin => 1.2,
+                StrokeWidthTier.Medium => 2.2,
+                _ => 3.8,
+            };
+            ShapePath icon = CreateLineIcon(thickness);
+            Button button = CreateIconButton(icon, label, $"线宽 {label}", $"线宽 {label}");
+            button.Click += (_, _) => WidthSelected?.Invoke(tier);
+            _widthButtons[tier] = button;
+            group.Children.Add(button);
+        }
+
+        group.Children.Add(CreateSeparator());
+        return group;
+    }
+
+    private (Button Undo, Button Redo) CreateHistoryGroup(out StackPanel group)
+    {
+        group = CreateGroupPanel();
+        Button undo = CreateIconButton(CreateIconData("M6.2 6 H11.3 C13.6 6 15.3 7.6 15.3 9.9 C15.3 12.3 13.6 13.9 11.3 13.9 H5.2 M6.2 6 L3.3 8.9 M6.2 6 L3.3 3.1"), "撤销", "撤销 (Ctrl+Z)", "撤销 (Ctrl+Z)");
+        undo.Click += (_, _) => UndoClicked?.Invoke();
+        group.Children.Add(undo);
+
+        Button redo = CreateIconButton(CreateIconData("M11.8 6 H6.7 C4.4 6 2.7 7.6 2.7 9.9 C2.7 12.3 4.4 13.9 6.7 13.9 H12.8 M11.8 6 L14.7 8.9 M11.8 6 L14.7 3.1"), "重做", "重做 (Ctrl+Y)", "重做 (Ctrl+Y)");
+        redo.Click += (_, _) => RedoClicked?.Invoke();
+        group.Children.Add(redo);
+
+        group.Children.Add(CreateSeparator());
+        return (undo, redo);
+    }
+
+    private StackPanel CreateCaptureGroup()
+    {
+        StackPanel group = CreateGroupPanel();
+
+        Button longCaptureButton = CreateIconButton(CreateIconData("M6.5 2.8 H11.5 L14 5.3 V15.2 H6.5 Z M11.5 2.8 V5.3 H14 M9.3 7.2 V12.2 M7.4 10.3 L9.3 12.3 L11.2 10.3"), "长截图", "长截图 (L)", "长截图 (L)");
+        longCaptureButton.Click += (_, _) => LongCaptureClicked?.Invoke();
+        group.Children.Add(longCaptureButton);
+
+        Button pinButton = CreateIconButton(CreateIconData("M6 3.5 H12 M9 3.5 V7.8 M5.5 7.8 H12.5 L11 11 H7 Z M9 11 V15"), "贴图", "贴图 (P)", "贴图 (P)");
+        pinButton.Click += (_, _) => PinClicked?.Invoke();
+        group.Children.Add(pinButton);
+
+        Button ocrButton = CreateIconButton(CreateIconData("M3.2 6 V3.2 H6 M12 3.2 H14.8 V6 M14.8 12 V14.8 H12 M6 14.8 H3.2 V12 M5.2 7 H12.8 M5.2 9.2 H11 M5.2 11.4 H9"), "提取文字", "提取文字 (O)", "提取文字 (O)");
+        ocrButton.Click += (_, _) => OcrClicked?.Invoke();
+        group.Children.Add(ocrButton);
+
+        return group;
     }
 
     private Button CreateColorButton(RgbColor color)

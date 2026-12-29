@@ -1129,7 +1129,8 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
-        // v0.8：工具栏按可用最大宽度铺开，左侧主按钮自然换行、保存/完成/取消操作组固定在右下侧。
+        // v0.8：工具栏按可用最大宽度铺开，保存/完成/取消操作组固定在右下侧。
+        // v0.10：左侧主工具栏外层 WrapPanel 以逻辑组（StackPanel 子容器，组内不换行）为单位换行，颜色 5 色始终同行。
         _toolbar.Width = maxWidth;
         _toolbar.Height = desired.Height;
 
