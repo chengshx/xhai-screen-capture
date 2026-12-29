@@ -1,11 +1,11 @@
-# 便捷截屏小工具（xhai-screen-capture）v0.10 验收报告
+# 便捷截屏小工具（xhai-screen-capture）v0.11 验收报告
 
 - 日期：2026-12-29
 - 工程：`E:\ProjectDisk\xhai-screen-capture`（git 仓库）
-- 历史提交：v0.1 `e994f44`/`9d544b4`；v0.2 `447c31f`/`ca8d898`；v0.3 `021187d`/`79bcbf8`；v0.4 `d7df1fb`/`16004c0`；v0.5 `145a015`/`8e76b9c`；v0.6 `f9f433b`/`0efb4f2`；v0.7 `9cc2f96`/`e804c70`；v0.8 `4d66631`/`4e646c8`；v0.9 `e6f1aa5`/`1bb7e39`
-- **v0.10 功能提交：`1f7d1cd`**（`feat: 便捷截屏小工具 v0.10（工具栏按逻辑组换行，颜色 5 色保持同一行）`）
-- v0.10 文档提交：本文件与 `README.md` 所在提交，最终 HEAD 见 `git log -1` / 完成消息。
-- 结论：v0.10 修复用户反馈「工具栏的右上侧的颜色选择不应该换行应该放到一行上」并全部验收——①工具栏改为「组容器（水平 StackPanel，组内不换行）+ 外层 WrapPanel 以组为单位换行」，换行只发生在组与组之间；②颜色组（红/黄/绿/蓝/白 5 色）始终整组同一行；工具拆为形状（矩形/椭圆/箭头/直线）、画笔高亮（画笔/高亮）、序号文字（序号/文字）、马赛克（马赛克/区域马赛克）4 个不可拆子组，线宽、撤销/重做、捕获扩展各自整组，分隔线跟随前一组，操作组（保存/完成/取消）继续相邻成组固定在最后一行右侧；③658×216 与 860×216 选区在 2560×1440 @100% 默认标签模式下均为 2 行（1460×104 DIP），5 色同一行、工具栏完整在屏不遮挡选区；纯图标模式单行（1460×60 DIP，操作组最右）；④26 按钮、UIA 名称、点击行为、快捷键、标签开关不变，设置保存/截图/标注/复制/保存/多边形/OCR/长截图/贴图/托盘双击回归通过；⑤版本 `0.10.0`、Debug/Release 0 警告 0 错误、**567/567** 测试通过（原 539 + 新增 V10 28）、自包含单文件 exe 与简体中文安装包、真实 AppId 对 `F:\` 0.9.0 只读检测点否零改动、测试 AppId 0.9.0→0.10.0 交互向导与静默升级/卸载/静默全新安装、安装版工具栏/复制/设置回归；全部测试项清理，`F:\` 用户安装未变。
+- 历史提交：v0.1 `e994f44`/`9d544b4`；v0.2 `447c31f`/`ca8d898`；v0.3 `021187d`/`79bcbf8`；v0.4 `d7df1fb`/`16004c0`；v0.5 `145a015`/`8e76b9c`；v0.6 `f9f433b`/`0efb4f2`；v0.7 `9cc2f96`/`e804c70`；v0.8 `4d66631`/`4e646c8`；v0.9 `e6f1aa5`/`1bb7e39`；v0.10 `1f7d1cd`/`c040a4c`
+- **v0.11 功能提交：`1214ff4`**（`feat: 便捷截屏小工具 v0.11（长截图/贴图/提取文字移至第一行右侧，两行间距 8 DIP）`）
+- v0.11 文档提交：本文件与 `README.md` 所在提交，最终 HEAD 见 `git log -1` / 完成消息。
+- 结论：v0.11 按用户反馈「长截图，贴图，提取文字能放到工具栏的第一行的右侧么？并且上下两行之间留一点间距」完成并实机验收——①默认标签模式（1460 DIP）改为两行锚定布局：第 1 行左侧 10 个工具 + 右侧「长截图/贴图/提取文字」捕获扩展组右对齐；第 2 行左侧颜色 5 色（同一行）/线宽 3 档/撤销重做 + 右侧「保存/完成/取消」操作组右对齐；②两行之间垂直间距 8 DIP，工具栏 1460×112 DIP，位于选区下方 8 DIP，完整在屏不遮挡；③纯图标模式单行 1460×60 DIP 顺序与布局不变；④窄宽度回退为按组流式换行（捕获扩展紧跟工具、放不下整组换行，操作组右下，颜色 5 色不拆，行间距 8）；⑤26 按钮、UIA 名称、点击行为、快捷键、标签开关与设置/截图/标注/复制/保存/多边形/OCR/长截图/贴图/托盘双击全部回归通过；⑥版本 `0.11.0`、Debug/Release 0 警告 0 错误、**592/592** 测试通过（原 567 + 新增 V11 25）、自包含 exe 与简体中文安装包、真实 AppId 对 `F:\` 0.10.0 只读检测点否零改动、测试 AppId 0.10.0→0.11.0 交互向导升级/静默升级/卸载/静默全新安装及安装版回归通过；全部测试项清理，`F:\` 用户安装未变。
 
 ## 1. 环境与基线
 
@@ -14,34 +14,35 @@
 | 操作系统 | Windows 11 Enterprise 10.0.26300（x64，交互控制台会话） |
 | .NET SDK | **10.0.405**（`C:\Users\Administrator\.dotnet`，运行时 10.0.16），App/Tests TFM `net10.0-windows10.0.19041.0` |
 | Inno Setup | 6.7.3（`C:\Program Files (x86)\Inno Setup 6\ISCC.exe`），`installer\ChineseSimplified.isl` |
-| 应用版本 | **0.10.0**（csproj `Version=0.10.0`、`FileVersion/AssemblyVersion=0.10.0.0`、`InformationalVersion=0.10.0`；`AppBrand.Version="0.10.0"`；关于 `便捷截屏小工具 v0.10.0`） |
-| 最终发布 exe | `dist\win-x64\XhaiScreenCapture.exe`：**76,579,790 字节**（73.03 MB），SHA256 `0E0E0C99DDB4B3A30CB832147F07A06326CC937F7108204C551D435A81951FAE`，`FileVersion=0.10.0.0`、`ProductVersion=0.10.0`、`ProductName/FileDescription=便捷截屏小工具`；仅 1 文件，最小环境冒烟通过 |
-| 最终安装包 | `dist\XhaiScreenCapture-Setup-0.10.0.exe`：**71,061,584 字节**（≈67.77 MiB），SHA256 `B66AD138F72195906614AB47099C7079814244A6BD83A7D934A59FB93C9E0641`，`FileVersion=0.10.0`、`ProductVersion=0.10.0.0` |
-| 用户既有安装 | `F:\xhai-screen-capture` 当前为 **v0.9.0**（`XhaiScreenCapture.exe` 76,575,472 字节 SHA256 `3B20800EE5A00742C891664FD0050BC90AC8DE5D38D47D3706AF8A4C832AC35D`、`unins000.exe` 4,450,646 字节 SHA256 `BBDCCC0790CEF0E821EC1431F0C1CE551F444574F946F9446F213199CCFC564C`、`unins000.dat` 123,263 字节 SHA256 `BC9D1F91884F601BBAE4811388E3740CCB0A4AC58E24C7B6E10F1CD84BEC9936`）；卸载项 `HKCU\...\Uninstall\{7C3E4B0F-5B0A-4A5E-9C2E-3D6F8A1B9C40}_is1`：`便捷截屏小工具 0.9.0` / `0.9.0` / `F:\xhai-screen-capture\`；真实桌面/开始菜单 `便捷截屏小工具.lnk` SHA256 `4db080900b99599008cb95cf8497fc49de80f9f6829c459643e9a97892f642d0` / `39531cfefdc1d892223dd57126b6bdae7fc7b7a964d83cb9d596aaf473d081bd` |
+| 应用版本 | **0.11.0**（csproj `Version=0.11.0`、`FileVersion/AssemblyVersion=0.11.0.0`、`InformationalVersion=0.11.0`；`AppBrand.Version="0.11.0"`；关于 `便捷截屏小工具 v0.11.0`） |
+| 最终发布 exe | `dist\win-x64\XhaiScreenCapture.exe`：**76,582,012 字节**（73.03 MB），SHA256 `A8B7A255AADBDC9069E5551B7F0AA70E9B0FA84D7B0E52246A231B484378C615`，`FileVersion=0.11.0.0`、`ProductVersion=0.11.0`、`ProductName/FileDescription=便捷截屏小工具`；仅 1 文件，最小环境冒烟通过 |
+| 最终安装包 | `dist\XhaiScreenCapture-Setup-0.11.0.exe`：**71,063,911 字节**（≈67.77 MiB），SHA256 `4E39F91790842FC93E0F5BB65BAA535874D02DE91314A7DF1752C6A09718F491`，`FileVersion=0.11.0`、`ProductVersion=0.11.0.0` |
+| 用户既有安装 | `F:\xhai-screen-capture` 当前为 **v0.10.0**（`XhaiScreenCapture.exe` 76,579,790 字节 SHA256 `0E0E0C99DDB4B3A30CB832147F07A06326CC937F7108204C551D435A81951FAE`、`unins000.exe` 4,450,646 字节 SHA256 `DB014D63A758ADA84BFA1B673383AC557D582EB4DB7318A1A31E095FD2D83C10`、`unins000.dat` 147,840 字节 SHA256 `B89674A02517705D18EDB34C4B228C8BA0B592805DDE7D5B598D1C3E236881C9`）；卸载项 `HKCU\...\Uninstall\{7C3E4B0F-5B0A-4A5E-9C2E-3D6F8A1B9C40}_is1`：`便捷截屏小工具 0.10.0` / `0.10.0` / `F:\xhai-screen-capture\`；真实桌面/开始菜单 `便捷截屏小工具.lnk` SHA256 `0c96cb9921c84c47f4ddadf746a36f63c3c0c07b699f38df0bfc843778364055` / `39c9e44aa8eb6b4e5decbaf08012dc159669a319db3c10db938ad9b4e4c55c11` |
 | 用户设置基线 | `%APPDATA%\XhaiScreenCapture\settings.json` SHA256 `c367c9711c51a20f6d5ce7ab78fe6981690a482f50dbfd277d88b5c65d63c5af`（旧 schema：`uiFont:"微软雅黑"`、`toolbarLabels:false`、无 `settingsVersion`/`fileNameTemplate`） |
 | 显示器 | 1 台活动显示器 2560×1440 @ 100%（96 DPI） |
 
-**基线说明**：测试前备份真实桌面/开始菜单快捷方式与 `settings.json`（`orca-v10\backup\`；哈希记录在 `orca-v10\baseline.txt`）。任务开始时观察到 1 个外部启动的 `F:\xhai-screen-capture\XhaiScreenCapture.exe`（v0.9.0）进程，为独占单实例与 Alt+A 热键测试而结束，测试结束保持无 Xhai 进程；`F:\` 文件/卸载项/快捷方式/设置全程未修改（真实 AppId 仅只读检测点否）。测试 AppId 安装包临时占用的同名快捷方式在测试结束后逐字节恢复并校验哈希一致。证据目录：`C:\Users\Administrator\AppData\Local\Temp\orca-v10\` 与 `...\orca-v10-tools\`。说明：测试期间桌面会话曾于 12:05–12:53 处于系统锁屏状态（`LogonUI` 运行、`BitBlt`/输入不可用），已由协调者/用户解锁后完成真实桌面验收；期间先完成了代码、单元测试、Release 发布与安装包编译。
+**基线说明**：测试前备份真实桌面/开始菜单快捷方式与 `settings.json`（`orca-v11\backup\`；哈希记录在 `orca-v11\baseline.txt`）。任务开始时观察到 1 个外部启动的 `F:\xhai-screen-capture\XhaiScreenCapture.exe`（v0.10.0）进程，为独占单实例与 Alt+A 热键测试而结束，测试结束保持无 Xhai 进程；`F:\` 文件/卸载项/快捷方式/设置全程未修改（真实 AppId 仅只读检测点否）。测试 AppId 安装包临时占用的同名快捷方式在测试结束后逐字节恢复并校验哈希一致。证据目录：`C:\Users\Administrator\AppData\Local\Temp\orca-v11\`（含 `render` 离屏渲染辅助）与 `...\orca-v11-tools\`。
 
 ## 2. 构建、测试与产物
 
-### 2.1 构建与测试（最终代码，功能提交 `1f7d1cd`）
+### 2.1 构建与测试（最终代码，功能提交 `1214ff4`）
 
 ```text
 > dotnet build -c Debug
 已成功生成。 0 个警告 0 个错误
 > dotnet test -c Debug --no-build
-已通过! - 失败: 0，通过: 567，已跳过: 0，总计: 567
+已通过! - 失败: 0，通过: 592，已跳过: 0，总计: 592
 > dotnet build -c Release
 已成功生成。 0 个警告 0 个错误
 > dotnet test -c Release --no-build
-已通过! - 失败: 0，通过: 567，已跳过: 0，总计: 567
+已通过! - 失败: 0，通过: 592，已跳过: 0，总计: 592
 ```
 
-- 原 539 个测试全部保留；版本断言更新：`V04UiSettingsTests`/`V07DefaultsTests`/`V09AboutAndCatalogTests` 改为 `0.10.0` / `便捷截屏小工具 v0.10.0`（V09 测试更名 `Brand_V010_ExposesAuthorAndVersion0100`）。
-- 新增测试共 **28 个用例**（539 → 567）：
-  - `V10ToolbarGroupLayoutTests.cs`（26 个）：分组规格（`MainGroups` 8 组 + `ActionGroup`、按钮 26、分隔线 5、颜色组 5 按钮/5 字、工具 4 子组 4/2/2/2）；组宽度（标签：形状 352、画笔高亮 176、序号文字 176、马赛克+尾分隔 234、颜色+尾分隔 386、线宽+尾分隔 238、撤销重做+尾分隔 192、捕获扩展 306、操作组 280；纯图标：200/100/100/116/266/166/116/150、操作组 166）与 `EstimatedGroupedWidthDip`（2362/1402，纯图标与 v0.8 单行估算 1402 一致）；658/860 选区默认标签 `ComputeLayout(1460, true)` = 2 行、高 104、内宽 1438、操作宽 280、换行宽 1158、行宽 938/1122、颜色组 Row=1 且整组宽 386、工具 4 子组 Row=0、线宽/撤销重做/捕获 Row=1；纯图标 `ComputeLayout(1460, false)` = 1 行、高 60、换行宽 1272、操作宽 166、主内容 1214、全部 Row=0、颜色组同一行；12 组工具栏宽度（1460→620）Theory 验证每组仅一个 placement、颜色组永不拆行、行宽=组宽之和、高度公式；5 组 DPI 缩放（1.0/1.25/1.5 × 2560→2 行 104，1.5×1800→1184 宽 3 行 148，1.25×1400→1104 宽 3 行 148）颜色组同一行；4 组 `ToolbarPlacement`（100%/125%/150% 658×216 与 100% 860×216）工具栏 Below、left≥0、完整在屏、距选区底 8 DIP、底部不越界。
-  - `V10ToolbarControlLayoutTests.cs`（2 个，真实 WPF `ToolbarControl` 在 STA 线程 Measure/Arrange，不依赖可见桌面；通过 `InternalsVisibleTo` 访问内部控件）：默认标签 1460 宽——26 个按钮 UIA 名全部存在、实测高度 104 与 Core 模型一致、5 个颜色按钮 Y 完全相同（第二行）、10 个工具 Y 相同（第一行）且 X 递增、线宽/撤销重做/捕获扩展均在第二行、保存/完成/取消相邻在第二行最右（x 递增，位于提取文字右侧，右边界 ≤1450）；纯图标 1460 宽——高度 60、全部 26 按钮同一 Y、5 色同行、保存/完成/取消仍最右且取消右边界等于全部按钮最大右边界。
+- 原 567 个测试全部保留；版本断言更新：`V04UiSettingsTests`/`V07DefaultsTests`/`V09AboutAndCatalogTests` 改为 `0.11.0` / `便捷截屏小工具 v0.11.0`（V09 测试更名 `Brand_CurrentVersion_ExposesAuthorAndVersion`）。
+- 更新 `V10ToolbarGroupLayoutTests`（两行锚定新期望：1460 标签 2 行、高 112、行宽 1244/1096、捕获扩展 Row=0 x=1132、操作组 Row=1 x=1158；纯图标单行高 60 行宽 1380、操作组 x=1272；DPI 1184→3 行 164、1104→4 行 216、颜色 Row 更新；ToolbarPlacement 高度 112）与 `V10ToolbarControlLayoutTests`（真实 WPF 控件两行锚定断言 + 新增窄 1184 回退测试）。
+- 新增测试共 **25 个用例**（567 → 592）：
+  - `V11ToolbarLayoutTests.cs`（24 个）：`RowGap_AndHeights_AreEightDipAndExpected`（RowGapDip=8、高度 60/112/164/216、两行高度 112 落在 110–112 且 = 44×2+8+14+2）；`TwoRowLayout_At1460_Labels_...`（第 1 行工具子组 x=0/352/528/704 至 938，捕获扩展 306 右对齐 x=1132..1438；第 2 行颜色 386 x=0、线宽 x=386、撤销重做 x=624..816，操作组 280 右对齐 x=1158..1438；行宽 1244/1096；所有组合法在内容区、行宽=组宽之和）；`TwoRowLayout_At658And860Selections_On100To150Percent_...`（1.0/1.25/1.5 × 2560、658/860 → 1460、2 行 112、捕获/操作右对齐、颜色 386、捕获/工具 Row=0、颜色/线宽/历史/操作 Row=1）；`TwoRowPlacement_StaysBelowSelection8Dip_AndFitsOnScreen`（1.0/1.25/1.5 × 658/860 → Below、top=选区底+8、left≥0、右/下完整在屏）；`IconsOnly_SingleRowOrderAndLayout_UnchangedFromV010`（60 高、工具→颜色→线宽→撤销重做→捕获扩展 x=0/200/300/400/516/782/948/1064、操作组 x=1272..1438、行宽 1380、整行估算 1402）；`NarrowLabels_FallBackToGroupedFlow_...`（1244/1184/1104/1050/1000/900/800/700/620：非两行、捕获单 placement row≥1、颜色单 placement 宽 386、操作组最后一行右对齐、行宽与高度公式、行内按 X 排序不重叠、每行 ≤ 内宽）；`NarrowLabels_1184_And1104_ExpectedRowFallback`（1184→3 行 164，行宽 704/540/1096，捕获 row1、颜色 row2、操作 x=882；1104→4 行 216，捕获 row1、颜色 row2、操作 row3 x=802）；`TwoRow_Threshold_IsToolPlusCaptureWidth`（1266 内宽 1244 恰好两行捕获 x=938；1265 回退流式）。
+  - `V10ToolbarControlLayoutTests` 新增 `NarrowLabels_At1184_Fallback_WrapsCaptureByGroup_KeepsColorsOnOneRow_AndActionsRight`（真实 WPF 控件 1184 宽：26 按钮、颜色同 Y、捕获 3 按钮同 Y 且整组换到后续行、操作组最后一行右下、全部按钮在宽度内、高度 >112）。
 
 ### 2.2 发布与安装包编译
 
@@ -49,97 +50,95 @@
 > powershell -NoProfile -ExecutionPolicy Bypass -File publish.ps1
 [publish] 输出文件数: 1
 [publish]   XhaiScreenCapture.exe  73.0 MB
-[publish] XhaiScreenCapture.exe 大小: 73.03 MB (76579790 bytes)
-[publish] SHA256: 0E0E0C99DDB4B3A30CB832147F07A06326CC937F7108204C551D435A81951FAE
+[publish] XhaiScreenCapture.exe 大小: 73.03 MB (76582012 bytes)
+[publish] SHA256: A8B7A255AADBDC9069E5551B7F0AA70E9B0FA84D7B0E52246A231B484378C615
 [publish] 冒烟验证：进程在最小环境下已启动并被主动结束（通过）
 [publish] 完成
 
 > "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\xhai-screen-capture.iss
-Successful compile (5.656 sec). Resulting Setup program filename is:
-E:\ProjectDisk\xhai-screen-capture\dist\XhaiScreenCapture-Setup-0.10.0.exe
+Successful compile (5.594 sec). Resulting Setup program filename is:
+E:\ProjectDisk\xhai-screen-capture\dist\XhaiScreenCapture-Setup-0.11.0.exe
 ```
 
-- exe 版本信息：`FileDescription/ProductName=便捷截屏小工具`、`FileVersion=0.10.0.0`、`ProductVersion=0.10.0`；Setup：`FileVersion=0.10.0`、`ProductVersion=0.10.0.0`。
-- 修改范围仅 `ToolbarLayout`（v0.10 分组模型/宽度/换行计算）、`ToolbarControl`（组容器，保持 26 按钮/UIA/事件不变）、`OverlayWindow` 注释、`App` csproj（版本 + `InternalsVisibleTo`）、`AppBrand` 版本、publish/iss 版本号与测试；设置窗口/OCR/长截图/贴图/多边形/安装器逻辑未改。
+- exe 版本信息：`FileDescription/ProductName=便捷截屏小工具`、`FileVersion=0.11.0.0`、`ProductVersion=0.11.0`；Setup：`FileVersion=0.11.0`、`ProductVersion=0.11.0.0`。
+- 修改范围仅 `ToolbarLayout`（v0.11 两行锚定/行间距/高度/XDip 模型与流式回退）、`ToolbarControl`（内部 `ToolbarPanel` 按 9 组实际宽度排布）、`AppBrand` 版本、csproj/publish/iss 版本号与测试；设置窗口/OCR/长截图/贴图/多边形/安装器逻辑未改（安装器仅版本宏）。
 
 ## 3. 实际运行验证
 
-> 说明：完整工具栏/设置/回归验收在最终源码的 Debug 构建上进行；最终 Release 产物（`dist\win-x64\XhaiScreenCapture.exe` 与测试 AppId 0.10.0 安装包内 exe，哈希同为 `0E0E0C99…1FAE`）另行复验真实安装版的 Alt+A 658 选区工具栏、复制与托盘双击设置关于页。
+> 说明：完整工具栏/设置/回归验收在最终源码的 Debug 构建上进行；最终 Release 产物（`dist\win-x64\XhaiScreenCapture.exe` 与测试 AppId 0.11.0 安装包内 exe，哈希同为 `A8B7A255…C615`）另行复验真实安装版的 Alt+A 658 选区工具栏、复制与托盘双击设置关于页。
 
 ### 3.1 默认标签模式：658×216 与 860×216 选区（2560×1440 @100%）
 
-- **658×216（选区 900,300）**：`overlay_658_labels_rects.txt` 共 26 个按钮；第一行 10 个工具全部 `y=532`（矩形 x=512 → 区域马赛克 x=1336..1464）；第二行全部 `y=576`：
-  - 颜色红/黄/绿/蓝/白：`x=512/590/666/742/818`，宽 74/72/72/72/72，**Y 完全相同、5 色同一行**；
-  - 颜色组后分隔线、线宽细/中/粗 `x=910/986/1062`、撤销/重做 `x=1154/1244`（初始禁用）、长截图/贴图/提取文字 `x=1350/1454/1544`；
-  - 操作组保存/完成/取消 `x=1680/1770/1860`（`y=576`）相邻成组、位于最右侧（取消右边界 1946；工具栏 left=499、宽 1460、right=1959）。
-  - 工具栏 `top=524`（选区底 516 + 8）、高 104（两行按钮 44×2 + 上下内边距 14 + 边框 2），完整在 2560×1440 屏内且不遮挡选区（截图 `shots/01_658_labels_full.png`、`shots/01_658_labels_toolbar_clean2.png`、`shots/01b_658_labels_context.png`，选区尺寸标签可见 `658 × 216 (900, 300)`）。
-- **860×216（选区 900,300）**：`overlay_860_labels_rects.txt` 26 按钮；工具行 `y=532`（x=613..1565）；第二行颜色红/黄/绿/蓝/白 `x=613/691/767/843/919`、`y=576` 同一行；线宽 `1011/1087/1163`、撤销重做 `1255/1345`（禁用）、长截图/贴图/提取文字 `1451/1555/1645`；保存/完成/取消 `1781/1871/1961`（`y=576`）相邻位于最右（取消右边界 2047；工具栏 left=600、right=2060、top=524、高 104），完整在屏且选区下方 8 DIP（`shots/02_860_labels_full.png`、`shots/02_860_labels_toolbar_clean2.png`、`shots/02_860_labels_context.png`，尺寸标签 `860 × 216 (900, 300)`）。
-- 离屏渲染辅助证据（同最终 Debug 控件，`orca-v10\render`）：`shots/render_toolbar_labels_1460.png`（1460×104，两行，5 色同行）与 `shots/render_toolbar_icons_1460.png`（1460×60 单行）。
+- **658×216（选区 900,300）**：`overlay_658_labels_rects.txt` 共 26 个按钮：
+  - **第 1 行 y=532**：工具 10 个 x=512..1464（矩形 512、椭圆 602、箭头 692、直线 782、画笔 872、高亮 962、序号 1052、文字 1142、马赛克 1232、区域马赛克 1336..1464）；**右侧捕获扩展组** 长截图 x=1638..1738、贴图 x=1742..1828、提取文字 x=1832..1946（整组在工具右侧，右边界与工具栏内右边界对齐，含工具末尾分隔线后的空白）。
+  - **第 2 行 y=584**（与第 1 行 y 相差 52 = 按钮高 44 + 行间距 8）：颜色 红/黄/绿/蓝/白 x=512/590/666/742/818（5 色同一行）；线宽 细/中/粗 x=910/986/1062；撤销/重做 x=1154/1244（初始禁用）；操作组 保存/完成/取消 x=1680/1770/1860（右边界 1946 与第 1 行提取文字右边界一致）。
+  - 工具栏 left=499、top=524、宽 1460、高 112 → bottom=636；选区底 516，间距 8；完整在 2560×1440 内且不遮挡选区（`shots/01_658_labels_full.png`、`shots/01_658_labels_toolbar.png`、`shots/01b_658_labels_context.png`，选区标签 `658 × 216 (900, 300)`）。
+- **860×216（选区 900,300）**：`overlay_860_labels_rects.txt` 26 按钮；工具栏 left=600、top=524、高 112（bottom=636）：
+  - 第 1 行 y=532：工具 x=613..1565；捕获扩展 长截图 x=1739..1839、贴图 1843..1929、提取文字 1933..2047；
+  - 第 2 行 y=584：颜色 5 色 x=613/691/767/843/919 同行；线宽 1011/1087/1163；撤销重做 1255/1345（禁用）；保存/完成/取消 x=1781/1871/1961（右边界 2047 与提取文字一致）；
+  - 完整在屏、位于选区下方 8 DIP（`shots/02_860_labels_full.png`、`shots/02_860_labels_toolbar.png`、`shots/02b_860_labels_context.png`，选区标签 `860 × 216 (900, 300)`）。
+- 离屏渲染辅助（与最终 Debug 控件一致，临时渲染工具输出到证据目录）：`shots/render_v11_toolbar_labels_1460.png`（1460×112，第 1 行工具 + 右侧捕获扩展、第 2 行颜色/线宽/撤销重做 + 右侧操作组、行间 8 DIP 清晰可见）与 `shots/render_v11_toolbar_icons_1460.png`（1460×60 单行）。
 
 ### 3.2 纯图标模式与标签开关
 
-- 托盘双击打开设置（日志 `tray-double-click action=settings`、窗口 900×600；关于页显示 `v0.10.0` 与 `功能一览 v0.10.0`，`shots/03_settings_about_0100.png`）；界面与外观页 `工具栏显示文字标签` 初始 On，切换为 Off 并保存：`settings.json` 写出 `"settingsVersion": 2, "toolbarLabels": false`，日志 `settings applied … toolbarLabels=False`、`settings-window closed saved=True`。
-- Alt+A 658×216：`overlay_658_icons_rects.txt` 26 按钮全部 `y=532`、高 44、宽 46（工具栏 top=524、高 60）：工具 10 个 x=512..962、颜色 红/黄/绿/蓝/白 x=1028/1078/1128/1178/1228 同行、线宽 1294/1344/1394、撤销重做 1460/1510、捕获扩展 1576/1626/1676、操作组保存/完成/取消 x=1800/1850/1900 位于最右；工具栏 left=499、right=1959，完整在屏（`shots/04_658_icons_toolbar_clean.png`、`shots/04b_658_icons_context.png`）。
-- 再次打开设置将标签切回 On 并保存：`"toolbarLabels": true`，后续标签模式复测恢复正常。
+- 托盘双击打开设置（日志 `tray-double-click action=settings`，窗口 900×600；关于页显示 `v0.11.0` 与 `功能一览 v0.11.0`，`shots/03_settings_about_0110.png`）；界面与外观页 `工具栏显示文字标签` 切换为 Off 并保存：`"toolbarLabels": false`，日志 `settings applied … toolbarLabels=False`。
+- Alt+A 658×216：`overlay_658_icons_rects.txt` 26 按钮全部 `y=532`、高 44（工具栏 top=524、高 60），顺序/坐标与 v0.10 完全一致：工具 x=512..962、颜色 红/黄/绿/蓝/白 x=1028/1078/1128/1178/1228、线宽 1294/1344/1394、撤销重做 1460/1510、长截图/贴图/提取文字 1576/1626/1676、操作组 保存/完成/取消 1800/1850/1900 最右（`shots/04_658_icons_toolbar.png`、`04_658_icons_context.png`）。
 
-### 3.3 点击/快捷键/标注/复制/保存/设置回归
+### 3.3 按钮点击/标注/复制/保存/设置回归
 
-- **按钮点击与绘制**：UIA 调用 `颜色 蓝`、`工具 椭圆` 后在 860 选区拖拽，日志 `annotation tool=Ellipse width=Medium color=#0A84FF history=1 undo=1 redo=0`（撤销/重做变为可用）；调用 `完成并复制到剪贴板 (Enter)` 后日志 `session action=copy selection=(900,300,860,216) output=860x216 polygon=0 alpha=opaque`、`event=copied kind=Copy width=860 height=216 px`，剪贴板 PNG 860×216（`shot_860_ellipse.png`）。
-- **Ctrl+S 保存**：框选后 Ctrl+S 打开标题「保存截图」的另存为对话框，默认文件名 `截图_20261229_125719.png`（模板 `{type}_{yyyyMMdd}_{HHmmss}`，`shots/05_save_dialog_defaultname.png`）；输入临时路径并回车保存成功：日志 `session action=save path="…\orca-v10\save_test.png" selection=(900,300,458,216) output=458x216`、`event=saved kind=SavePng`，文件 5,208 字节（测试后删除）。
-- **设置保存/取消**：托盘双击打开设置、切换标签 Off/On 保存均生效写盘；测试结束恢复 `settings.json` 基线备份（SHA `c367c971…c5af`）。
+- **点击与标注**：UIA 调用 `颜色 蓝`、`工具 椭圆` 后在 860 选区拖拽，日志 `annotation tool=Ellipse width=Medium color=#0A84FF history=1 undo=1 redo=0`；调用 `完成并复制到剪贴板 (Enter)`：`session action=copy selection=(900,300,860,216) output=860x216 polygon=0 alpha=opaque`、`event=copied kind=Copy width=860 height=216 px`，剪贴板 PNG 860×216（`shot_860_ellipse.png`）。
+- **Ctrl+S 保存**：打开标题「保存截图」对话框（`shots/05_save_dialog.png`），输入临时路径保存成功：`session action=save path="…\orca-v11\save_test.png" selection=(900,300,458,216) output=458x216`、`event=saved kind=SavePng`（文件已删除）。
+- **设置**：托盘双击打开、标签开关 Off 保存写盘；测试结束恢复 `settings.json` 基线备份（SHA `c367c971…c5af`）。
 
 ### 3.4 多边形/OCR/长截图/贴图回归
 
-- **多边形**：Alt+A → G → 4 点（`(1000,450)/(1400,450)/(1500,750)/(1100,700)`）→ Enter 闭合 `polygon closed vertices=4 bounds=(1000,450,500,300) area=107500 source=key` → Enter 复制 `output=500x300 polygon=4 alpha=transparent`（剪贴板 PNG 500×300，`shot_polygon.png`）。
-- **OCR**：`ocr-target-wpf.ps1` 文字窗口，Alt+A 框选 950×350 按 O：`ocr available-languages=[en-US, zh-Hans-CN]`、`ocr recognized language=zh-Hans-CN lines=5 chars=106`、`ocr panel result=ok`；点击 `复制全部` 剪贴板 106 字符（选区含目标窗口外一行背景文字，故 5 行；`ocr_clip.txt`），关闭面板 `ocr panel closed overlay-resumed` 后 Esc 取消。
-- **长截图**：`scroll-target.ps1` 滚动目标（1000,280,640×420），选区 610×340 按 L：`longcapture start … viewport=610x340 wheelHook=True`；点击 HUD `自动滚动` 后 `longcapture auto=on`，自动滚动 12 tick 逐步拼接至 total=2920（`frame outcome=Appended offset=240/180`），末帧 `Duplicate` 自动停止 `auto=off reason=duplicate`；点击 `完成长截图`：`longcapture complete mode=copy width=610 height=2920 … frames=11 autoTicks=12`、`session action=long-copy output=610x2920`，剪贴板 PNG 610×2920（`shot_long.png`）。
-- **贴图**：Alt+A 框选 500×350 按 P：`session action=pin … output=500x350`、`pin created id=1 bounds=(900,300,500,350) image=500x350 count=1`、窗口 `xhai-pin-1` 出现；鼠标移入贴图后 Esc：`pin action=esc-close id=1`、`pin closed id=1 remaining=0`。
-- 测试目标窗口进程（OCR/滚动）随后关闭并确认无残留。
+- **多边形**：Alt+A → G → 4 点 → Enter 闭合 `polygon closed vertices=4 bounds=(1000,450,500,300) area=107500 source=key` → Enter 复制 `output=500x300 polygon=4 alpha=transparent`（`shot_polygon.png`）。
+- **OCR**：`ocr-target-wpf.ps1` 文字窗口框选 950×350 按 O：`ocr available-languages=[en-US, zh-Hans-CN]`、`ocr recognized language=zh-Hans-CN lines=4 chars=99`、`ocr panel result=ok`；复制全部剪贴板 99 字符（`ocr_clip.txt`），关闭面板恢复覆盖层后 Esc 取消。
+- **长截图**：`scroll-target.ps1` 610×340 选区按 L，自动滚动 12 tick 拼接至 total=2920 遇重复帧停止，点击完成：`longcapture complete mode=copy width=610 height=2920 … frames=11 autoTicks=12`、`session action=long-copy output=610x2920`（`shot_long.png`）。
+- **贴图**：500×350 选区按 P：`session action=pin … output=500x350`、`pin created id=1 bounds=(900,300,500,350) count=1`；悬停 Esc：`pin action=esc-close id=1`、`pin closed id=1 remaining=0`。
+- 目标窗口进程（OCR/滚动）随后关闭并确认无残留。
 
-### 3.5 安装版 0.10.0 回归（测试 AppId 升级后自动启动）
+### 3.5 安装版 0.11.0 回归
 
-- 安装版（exe SHA `0E0E0C99…1FAE`）日志：`app-start name="便捷截屏小工具" version=0.10.0`、`settings loaded existed=True usedDefaults=False warnings=0`、`autostart registry-enabled=True`、`host-framework-dependent=False`、`hotkey register gesture=Alt+A ok=True`。
-- Alt+A 658×216：`overlay_installed_658_labels_rects.txt` 26 按钮矩形与 Debug 完全一致（工具 y=532；颜色 5 色 y=576 x=512/590/666/742/818；保存/完成/取消 y=576 x=1680/1770/1860）；截图 `shots/16_installed_658_labels_toolbar.png`、`shots/16b_installed_658_context.png`；Enter 复制 `session action=copy … output=658x216`。
-- 托盘双击打开设置（`tray-double-click action=settings`），关于页显示 `便捷截屏小工具 v0.10.0`、`作者：chengshx`、功能一览 `v0.10.0 全部能力…`（`shots/17_installed_settings_about.png`）；取消关闭不写盘。
+- 升级后自动启动的安装版（exe SHA `A8B7A255…C615`）：日志 `app-start name="便捷截屏小工具" version=0.11.0`、`settings loaded existed=True usedDefaults=False warnings=0`、`autostart registry-enabled=True`、`host-framework-dependent=False`、`hotkey register gesture=Alt+A ok=True`。
+- Alt+A 658×216：`overlay_installed_658_labels_rects.txt` 26 按钮矩形与 Debug 完全一致（工具+捕获扩展第一行 y=532，捕获 x=1638/1742/1832 右边界 1946；颜色/线宽/撤销重做/操作组第二行 y=584，操作 x=1680/1770/1860 右边界 1946）；`shots/16_installed_658_labels_toolbar.png`；Enter 复制 `output=658x216`、`event=copied width=658 height=216`。
+- 托盘双击打开设置（`tray-double-click action=settings`），关于页显示 `v0.11.0`（`shots/17_installed_settings_about.png`）；取消关闭不写盘。
 
 ### 3.6 安装器与升级链路
 
-- **真实 AppId 0.10.0 最终安装包对 `F:\xhai-screen-capture`（v0.9.0）只读检测**：启动 `dist\XhaiScreenCapture-Setup-0.10.0.exe /LOG=…\real-0100-readonly.log`，弹窗「检测到已安装 便捷截屏小工具 0.9.0（位于 F:\xhai-screen-capture）。是否升级到 0.10.0？升级将保留您的设置、已保存的截图与开机自启配置。」（`shots/10_real_setup_prompt.png`）→ 点击「否」→ 日志 `upgrade-detect found=True view=HKCU64 version="0.9.0" known=1 location="F:\xhai-screen-capture" relation=-1`、`User chose No.`、`upgrade-decision user-declined-upgrade`、`InitializeSetup returned False; aborting.`；复核 `F:\` 三文件哈希、真实桌面/开始菜单快捷方式哈希、0.9.0 卸载项、`settings.json` 哈希全部与基线一致（`baseline.txt`）。
-- **测试 AppId `{B6F6F6F6-2222-4333-8444-555566667777}` 0.9.0→0.10.0**：
-  - 用既有最终 0.9.0 测试包（`orca-v09\packages\XhaiScreenCapture-TestSetup-0.9.0.exe`）静默装入临时目录（`/DIR=…\orca-v10\upgrade-test\app /TASKS=desktopicon`，退出码 0；安装后 exe SHA `3b20800e…1fae`、卸载项 `便捷截屏小工具 0.9.0`），预置 `settings.json`（SHA `c367c971…c5af`）、日志标记 `%LOCALAPPDATA%\XhaiScreenCapture\v10-test-marker.txt`（SHA `69a17968e5616ba92bb777b88226dbfc7853929c019947835accc1e0d1c339a2`）与 Run 值 `"…\upgrade-test\app\XhaiScreenCapture.exe" --autostart`。
-  - 最终测试 AppId 0.10.0 包（由主 `.iss` 仅替换测试 GUID/输出路径/版本 0.10.0 编译，Source 指向最终 0.10.0 exe）交互升级：弹窗 0.9.0→0.10.0（`upgrade-detect … version="0.9.0" relation=-1`）→「是」→ `upgrade-decision user-upgrade` → 欢迎页「欢迎使用 便捷截屏小工具 升级向导」（`shots/12_wizard_welcome.png`）→ 目录页 `TNewPathEdit` 预填旧目录 → 文件夹已存在确认「是」→ 任务页自动勾选「创建桌面快捷方式(D)」（`desktopOld=1`，`shots/13_wizard_tasks.png`）→ 准备页（`shots/14_wizard_ready.png`）→ 安装 → 完成页「完成 便捷截屏小工具 升级向导」「便捷截屏小工具 已从 0.9.0 升级到 0.10.0。您的设置、已保存的截图与开机自启配置已保留。」+「立即运行 便捷截屏小工具」已勾选（`shots/15_wizard_finished.png`）→ 完成自动启动安装版。
-  - 升级结果：旧目录 `XhaiScreenCapture.exe` 更新为最终 0.10.0 `0E0E0C99…1FAE`；卸载项 `便捷截屏小工具 0.10.0` / `0.10.0` / 旧目录；桌面与开始菜单快捷方式指向旧目录；Run 保留旧目录 `--autostart`（日志 `upgrade-install app="…\upgrade-test\app" tasksCount=2`、`upgrade-run-kept`）；`settings.json` 与日志标记 SHA 不变；安装版回归见 3.5（`upgrade-090-0100.log`）。
-  - **静默卸载**：`unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` 退出码 0；exe/unins/快捷方式/卸载项/Run 清理，settings 与标记保留（哈希不变；`uninstall-upgrade-0100.log`）。
-  - **静默升级复验**：0.9.0 测试包静默装入 `…\silent-upgrade\app` 并设 Run 后，运行测试 0.10.0 包 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`：首次尝试退出码 5——系统实时扫描服务（日志 `RestartManager found an application using one of our files: QQPCMgr RTP Service`，新装 exe 正被扫描锁定）使安装器按静默策略中止回滚；等待 4 秒后重试退出码 0：`upgrade-decision silent-upgrade version="0.9.0"`、`RestartManager found no applications…`、`upgrade-install app="…\silent-upgrade\app" tasksCount=2`、`upgrade-run-kept`、`Installation process succeeded`；exe `0E0E0C99…1FAE`、卸载项 0.10.0 指向旧目录、桌面/开始菜单快捷方式指向旧目录、Run 保留、settings/标记哈希不变（`silent-old-090.log`、`silent-upgrade-090-0100.log`）；静默卸载退出码 0，清理完成。
-  - **静默全新安装/卸载**：0.10.0 测试包 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=…\fresh-0100\app` 退出码 0；卸载项 `便捷截屏小工具 0.10.0` 指向新目录、开始菜单快捷方式指向新目录、默认无桌面快捷方式；exe `0E0E0C99…1FAE`（`fresh-0100.log`）；静默卸载退出码 0，卸载项/快捷方式清理完成（`uninstall-fresh-0100.log`）。
-- **清理复核**：测试 AppId 卸载项不存在；HKCU Run 无 `XhaiScreenCapture`；测试标记文件与临时安装目录（`upgrade-test`/`silent-upgrade`/`fresh-0100`）删除；无 Xhai 进程及 OCR/滚动目标窗口进程；真实桌面/开始菜单快捷方式从备份逐字节恢复，SHA256 为 `4db08090…42d0` / `39531cfe…81bd` 与基线一致；`settings.json` 恢复备份（SHA `c367c971…c5af`，仍为原 schema/微软雅黑/`toolbarLabels:false`）；真实 `F:\` 三文件哈希、卸载项 0.9.0 与基线一致。
+- **真实 AppId 0.11.0 最终安装包对 `F:\xhai-screen-capture`（v0.10.0）只读检测**：启动 `dist\XhaiScreenCapture-Setup-0.11.0.exe /LOG=…\real-0110-readonly.log`，弹窗「检测到已安装 便捷截屏小工具 0.10.0（位于 F:\xhai-screen-capture）。是否升级到 0.11.0？升级将保留您的设置、已保存的截图与开机自启配置。」（`shots/10_real_setup_prompt.png`）→ 点击「否」→ 日志 `upgrade-detect found=True view=HKCU64 version="0.10.0" known=1 location="F:\xhai-screen-capture" relation=-1`、`User chose No.`、`upgrade-decision user-declined-upgrade`、`InitializeSetup returned False; aborting.`；复核 `F:\` 三文件哈希、真实桌面/开始菜单快捷方式哈希、0.10.0 卸载项、`settings.json` 哈希全部与基线一致（`baseline.txt`）。
+- **测试 AppId `{B6F6F6F6-2222-4333-8444-555566667777}` 0.10.0→0.11.0**：
+  - 用既有最终 0.10.0 测试包（`orca-v10\packages\XhaiScreenCapture-TestSetup-0.10.0.exe`）静默装入临时目录（`/DIR=…\orca-v11\upgrade-test\app /TASKS=desktopicon`，退出码 0；安装后 exe SHA `0e0e0c99…1fae`、卸载项 `便捷截屏小工具 0.10.0`），预置 `settings.json`（SHA `c367c971…c5af`）、日志标记 `%LOCALAPPDATA%\XhaiScreenCapture\v11-test-marker.txt`（SHA `456fb60be591f4db4c79a6081a4fe731fa673e8304da9cb9e52082e2646ca9e1`）与 Run 值 `"…\upgrade-test\app\XhaiScreenCapture.exe" --autostart`。
+  - 最终测试 AppId 0.11.0 包（由主 `.iss` 仅替换测试 GUID/输出路径/版本 0.11.0 编译，Source 指向最终 0.11.0 exe）交互升级：弹窗 0.10.0→0.11.0（`upgrade-detect … version="0.10.0" relation=-1`）→「是」→ `upgrade-decision user-upgrade` → 欢迎页「欢迎使用 便捷截屏小工具 升级向导」（`shots/12_wizard_welcome.png`）→ 目录页 `TNewPathEdit` 预填旧目录 → 文件夹已存在确认「是」→ 任务页自动勾选「创建桌面快捷方式(D)」（`desktopOld=1`，`shots/13_wizard_tasks.png`）→ 准备页（`shots/14_wizard_ready.png`）→ 安装 → 完成页「完成 便捷截屏小工具 升级向导」「便捷截屏小工具 已从 0.10.0 升级到 0.11.0。您的设置、已保存的截图与开机自启配置已保留。」+「立即运行 便捷截屏小工具」已勾选（`shots/15_wizard_finished.png`）→ 完成自动启动安装版。
+  - 升级结果：旧目录 `XhaiScreenCapture.exe` 更新为最终 0.11.0 `A8B7A255…C615`；卸载项 `便捷截屏小工具 0.11.0` / `0.11.0` / 旧目录；桌面与开始菜单快捷方式指向旧目录；Run 保留旧目录 `--autostart`（日志 `upgrade-install app="…\upgrade-test\app" tasksCount=2`、`upgrade-run-kept`）；`settings.json` 与日志标记 SHA 不变；安装版回归见 3.5（`upgrade-0100-0110.log`）。
+  - **静默卸载**：`unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` 退出码 0；exe/unins/快捷方式/卸载项/Run 清理，settings 与标记保留（哈希不变；`uninstall-upgrade-0110.log`）。
+  - **静默升级复验**：0.10.0 测试包静默装入 `…\silent-upgrade\app`、设 Run 并等待 4 秒后运行测试 0.11.0 包 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`：退出码 0；日志 `upgrade-decision silent-upgrade version="0.10.0"`、`RestartManager found no applications using one of our files.`、`upgrade-install app="…\silent-upgrade\app" tasksCount=2`、`upgrade-run-kept`、`Installation process succeeded`；exe `A8B7A255…C615`、卸载项 0.11.0 指向旧目录、桌面/开始菜单快捷方式指向旧目录、Run 保留、settings/标记哈希不变（`silent-old-0100.log`、`silent-upgrade-0100-0110.log`）；静默卸载退出码 0，清理完成。
+  - **静默全新安装/卸载**：0.11.0 测试包 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=…\fresh-0110\app` 退出码 0；卸载项 `便捷截屏小工具 0.11.0` 指向新目录、开始菜单快捷方式指向新目录、默认无桌面快捷方式；exe `A8B7A255…C615`（`fresh-0110.log`）；静默卸载退出码 0，卸载项/快捷方式清理完成（`uninstall-fresh-0110.log`）。
+- **清理复核**：测试 AppId 卸载项不存在；HKCU Run 无 `XhaiScreenCapture`；测试标记文件与临时安装目录（`upgrade-test`/`silent-upgrade`/`fresh-0110`）删除；无 Xhai 进程及 OCR/滚动目标窗口进程；真实桌面/开始菜单快捷方式从备份逐字节恢复，SHA256 为 `0c96cb99…4055` / `39c9e44a…5c11` 与基线一致；`settings.json` 恢复备份（SHA `c367c971…c5af`，仍为原 schema/微软雅黑/`toolbarLabels:false`）；真实 `F:\` 三文件哈希、卸载项 0.10.0 与基线一致。
 
 ## 4. 逐条对照
 
 | 要求 | 实现/证据 | 结果 |
 | --- | --- | --- |
-| 颜色组（红/黄/绿/蓝/白 5 色）始终同一行，绝不跨行 | `ToolbarControl` 颜色组 StackPanel；Core 模型 `ComputeLayout` 组不可拆；3.1/3.2 实机矩形 5 色同 Y；3.5 安装版同；V10 单测 12 组宽度 + WPF 布局测试 | 通过 |
-| 线宽组 / 撤销重做 / 捕获扩展组内不换行 | 各自独立 StackPanel + 尾随分隔线；3.1 实机同行；V10 模型与 WPF 测试 | 通过 |
-| 工具按合理子组整组换行（马赛克+区域马赛克、画笔+高亮、矩形/椭圆/箭头/直线不拆，工具区尽量整行） | 4 个工具子组；1460 标签下 10 工具同在第 1 行（938 DIP）；窄屏按子组换行；V10 测试 | 通过 |
-| 操作组（保存/完成/取消）相邻成组固定在最后一行右侧 | 保留 Grid 右列 + 操作组含左侧分隔线、Bottom/Right 对齐；3.1/3.2/3.5 实机保存/完成/取消相邻最右；WPF 测试断言右边界 | 通过 |
-| 外层 WrapPanel 以组为单位换行，分隔线跟随所在组 | 组容器 + 5 条分隔线归属（工具/颜色/线宽/撤销重做尾随，操作组前置）；V10 规格合计 26 按钮/5 分隔线；实机截图 | 通过 |
-| 658×216 与 860 选区默认标签 2560×1440@100%：5 色同一行、完整在屏、不溢出、不遮挡选区 | 3.1 两次实机 UIA 矩形/截图/工具栏 1460×104 位于选区下方 8 DIP；V10 布局与 ToolbarPlacement 测试 | 通过 |
-| 纯图标模式保持单行（操作组在最右） | 3.2 实机 26 按钮同 Y、1460×60；V10 模型/ WPF 测试 | 通过 |
-| 更新 ToolbarLayout/ToolbarPlacement 纯逻辑单测（组不可拆、宽度/行高、100/125/150%）并新增颜色组不跨行断言 | `V10ToolbarGroupLayoutTests` 26 用例 + `V10ToolbarControlLayoutTests` 2 用例；原 V06 测试继续通过 | 通过 |
-| 实机截图证据：658 标签、860 标签、纯图标 | `shots/01_658_labels_toolbar_clean2.png`、`02_860_labels_toolbar_clean2.png`、`04_658_icons_toolbar_clean.png` 及对应 full/context 截屏 | 通过 |
-| 26 按钮、UIA 名称、点击行为、快捷键、标签开关不变；v0.1–v0.9 核心链路冒烟 | 3.2/3.3/3.4/3.5：26 按钮 UIA、点击颜色/工具/完成、Ctrl+S、设置切换、多边形、OCR、长截图、贴图、托盘双击；既有 539 测试保留 | 通过 |
-| 版本 0.10.0、自包含发布 + Inno 编译 | 2.2：exe 76,579,790 `0E0E0C99…1FAE`、Setup 71,061,584 `B66AD138…0641`；版本信息 0.10.0；升级后卸载项 0.10.0 | 通过 |
-| 真实 AppId 对 F:\ 当前安装（0.9.0）只读检测弹窗→点否零改动 | 3.6：日志 `upgrade-detect … version="0.9.0" relation=-1` / `upgrade-decision user-declined-upgrade`；哈希复核 | 通过 |
-| 测试 AppId 验证 0.9.0→0.10.0 升级 | 3.6：交互向导升级 + 静默升级 + 静默卸载 + 静默全新安装/卸载 + 清理 | 通过 |
-| Debug/Release 0 警告 0 错误、`dotnet test` 全过 | 2.1：各 567/567（新增 28），0/0 | 通过 |
-| 更新 README/ACCEPTANCE、git 功能+文档提交并报告 hash | 功能提交 `1f7d1cd`；文档提交见 `git log -1`（本文件与 README） | 通过 |
+| 第一行：左侧 10 工具 + 右侧长截图/贴图/提取文字组右对齐且不拆 | `ToolbarLayout.ComputeLayout` 两行锚定 + `ToolbarPanel` 两行排布；3.1 实机矩形（658：捕获 x=1638..1946 y=532；860：x=1739..2047 y=532；右边界与右下操作组一致）；V11/WPF 测试 | 通过 |
+| 第二行：左侧颜色 5 色同一行 / 线宽 3 档 / 撤销重做；最右保存/完成/取消 | 3.1 实机第二行 y=584（658/860）：颜色 5 色同行、线宽、撤销重做，操作组 x=1680/1770/1860（658）/1781/1871/1961（860）右下；V11/WPF 测试 | 通过 |
+| 工具栏总宽仍 1460 内，658×216 与 860×216 在 2560×1440@100% 完整在屏、不遮挡，选区底部间距 8 DIP | 3.1 工具栏 1460×112（left 499/600，top 524，bottom 636，选区底 516+8）；V11 `TwoRowPlacement` 1.0/1.25/1.5 × 658/860 | 通过 |
+| 上下两行增加约 6–8 DIP 间距，高度约 110–112 DIP | `RowGapDip = 8`；实测按钮行 Y 差 52（44+8），工具栏高 112；`ComputeHeightDip` 单测 | 通过 |
+| 纯图标模式（单行）保持现有顺序与布局不变 | 3.2 实机 26 按钮同 y=532、高 60，坐标/顺序与 v0.10 完全一致；V11 `IconsOnly...UnchangedFromV010`；WPF 测试 | 通过 |
+| 窄可用宽度/换行兜底合理（组不拆、颜色 5 色同行；捕获优先第一行右侧，放不下按组换行） | 模型 1244/1184/1104/1050/1000/900/800/700/620 回退用例（捕获紧跟工具后 row≥1、颜色整组 386、操作组右下、行内不重叠）；WPF 1184 回退测试；1184→3 行 164、1104→4 行 216 | 通过 |
+| 更新 ToolbarLayout/相关单测（第一行工具+捕获扩展右对齐、第二行颜色/线宽/撤销重做+操作组、行间距常量、高度、100%/125%/150%） | `V11ToolbarLayoutTests` 24 用例 + V10 模型/WPF 测试更新（3 个 WPF 用例） | 通过 |
+| 实机截图：658×216 与 860×216 默认标签模式、纯图标单行 | `shots/01_658_labels_toolbar.png`、`01b_658_labels_context.png`、`02_860_labels_toolbar.png`、`02b_860_labels_context.png`、`04_658_icons_toolbar.png`、`04_658_icons_context.png` 及 full 截图 | 通过 |
+| 26 按钮、UIA 名称/点击/快捷键/标签开关回归；设置/截图/标注/复制/保存/多边形/OCR/长截图/贴图/托盘双击冒烟 | 3.2/3.3/3.4/3.5：26 按钮 UIA、点击颜色/工具/完成、Ctrl+S、设置标签开关、多边形、OCR、长截图、贴图、托盘双击；既有 567 测试保留 | 通过 |
+| 版本 0.11.0、自包含单文件发布 + Inno 编译 | 2.2：exe 76,582,012 `A8B7A255…C615`、Setup 71,063,911 `4E39F917…F491`；版本信息 0.11.0；升级后卸载项 0.11.0 | 通过 |
+| 真实 AppId 对 F:\ 当前安装（0.10.0）只读检测弹窗→点否零改动 | 3.6：`upgrade-detect … version="0.10.0" relation=-1`、`upgrade-decision user-declined-upgrade`；全部哈希一致 | 通过 |
+| 测试 AppId 验证 0.10.0→0.11.0 升级 | 3.6：交互向导 + 静默升级 + 静默卸载 + 静默全新安装/卸载 + 清理 | 通过 |
+| Debug/Release 0 警告 0 错误、`dotnet test` 全过 | 2.1：各 592/592（新增 25），0/0 | 通过 |
+| 更新 README/ACCEPTANCE、git 功能+文档提交并报告 hash | 功能提交 `1214ff4`；文档提交见 `git log -1`（本文件与 README） | 通过 |
 | 只改仓库内文件、测试项清理干净、`F:\` 用户安装不变 | 3.6 清理复核与 `baseline.txt` | 通过 |
 
 ## 5. 取舍与已知限制
 
-- **分组模型与真实宽度**：Core `ComputeLayout` 按 `ToolbarLayout` 常量与 14 DIP 字体估算（颜色组含尾随分隔线 386 DIP，真实 WPF 5 色按钮总宽 378 + 分隔线），用于纯逻辑单测与布局预期；真实 WPF 布局由 `V10ToolbarControlLayoutTests` 直接 Measure/Arrange 验证并作为最终视觉依据。旧 v0.8 扁平估算 `EstimatedLabelsWidthDip=2376`（按历史字符数 51）保留兼容，v0.10 分组精确估算 `EstimatedGroupedWidthDip(labels)=2362`（50 字）、纯图标 `1402`。
-- **换行边界**：组尾随分隔线在前一组末尾（1460 标签模式下工具行 938 DIP 末尾有一条分隔线）；更窄屏（如 150% 物理 1800 → 工具栏 1184、125% 物理 1400 → 1104）会按组换为 3 行，颜色组仍完整同行；极端窄于单个组宽度时不会拆组而可能超出工具栏内容区（本机正常 2560×1440@100% 不受影响）。
-- **测试辅助**：`App` csproj 增加 `InternalsVisibleTo("XhaiScreenCapture.Tests")` 仅为让测试验证内部 `ToolbarControl` 的真实 WPF 布局，不影响运行时；`V10ToolbarControlLayoutTests` 在 STA 线程离屏 Measure/Arrange，不依赖可见桌面。
-- **安装器静默升级重试**：测试环境中的实时扫描服务（QQPCMgr RTP Service）在刚完成 0.9 测试安装后短暂占用新 exe，导致首次 `/VERYSILENT` 升级被 RestartManager 中止（退出码 5）；等待 4 秒重试后正常通过，属于环境文件占用而非安装器或应用缺陷；安装器代码未改（仅版本宏）。
-- **锁屏阻塞记录**：真实桌面验收前曾遇系统锁屏（12:05–12:53），期间未伪造截图；解锁后完成全部真实 UI/截图/安装器点击验收。
-- **继承限制**：v0.9（热键状态单点/作者/关于功能一览）、v0.8（设置风格 A/多边形/新标注/文件名模板）、v0.7 界面字体/主题、v0.6 工具栏放大、长截图/贴图/OCR/选区标注等已知限制同 README v0.10 已知限制章节，无新增功能缺口；非目标（代码签名、在线更新、暗色模式、多语言、跨平台）未实现。
+- **两行锚定阈值与回退**：Core 模型在标签模式下以「内宽 ≥ 工具 938 + 捕获扩展 306 = 1244（工具栏宽 ≥1266）」作为两行锚定条件；窄于该阈值回退为按组流式换行（捕获扩展紧跟工具子组，放不下即整组换到后续行；操作组固定最后一行右侧）。150% 物理 1800（工具栏 1184）→ 3 行 164 DIP；125% 物理 1400（1104）→ 4 行 216 DIP；更窄屏行数继续增加，颜色组始终整组同行，极端窄于单组宽度时组不拆而可能超出内容区（工具栏仍受 `ToolbarPlacement` 夹紧屏幕）。
+- **估算模型 vs WPF 实测**：Core 模型按 DIP 常量估算（两行高 112），WPF `ToolbarPanel` 使用实际文本 DesiredSize 宽度（实际工具+分隔 972、捕获扩展约 312、颜色约 398、操作组约 286；1460 内宽 1438 下仍稳定两行 112 高、右对齐）；单测同时校验模型与真实控件（`V10ToolbarControlLayoutTests` 3 个用例）。第一行工具组尾随分隔线保留（工具之后、右侧捕获扩展之前为空白）；操作组左侧分隔线保留。
+- **纯图标不变**：纯图标模式不启用两行锚定，保持 v0.10 单行顺序与宽度；窄屏纯图标仍按组流式换行（兜底逻辑保留）。
+- **其它**：未新增用户自定义行数/分组/对齐设置；26 按钮、UIA 名称、点击行为、快捷键、标签开关保持不变；继承 v0.10/v0.9/v0.8 等历史已知限制（见 README v0.11 已知限制章节）；非目标（代码签名、在线更新、暗色模式、多语言、跨平台）未实现。
