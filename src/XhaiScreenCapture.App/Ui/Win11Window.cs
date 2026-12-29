@@ -124,6 +124,10 @@ internal static class Win11Window
         bar.Children.Add(titleText);
 
         Button closeButton = CreateCloseButton(closeAutomationName);
+
+        // v0.13：关闭按钮必须真正关闭窗口（SettingsWindow=取消不写盘、OcrResultWindow=关闭并恢复覆盖层、
+        // AppDialog=关闭对话框）；此前只创建按钮未绑定 Click，导致三个窗口右上角 X 点击无反应。
+        closeButton.Click += (_, _) => window.Close();
         closeButton.Margin = new Thickness(0, 0, 6, 0);
         Grid.SetColumn(closeButton, 2);
         bar.Children.Add(closeButton);

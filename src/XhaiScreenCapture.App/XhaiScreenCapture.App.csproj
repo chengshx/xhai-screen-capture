@@ -12,14 +12,14 @@
     <RootNamespace>XhaiScreenCapture</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.12.0</Version>
-    <FileVersion>0.12.0.0</FileVersion>
-    <AssemblyVersion>0.12.0.0</AssemblyVersion>
-    <InformationalVersion>0.12.0</InformationalVersion>
+    <Version>0.13.0</Version>
+    <FileVersion>0.13.0.0</FileVersion>
+    <AssemblyVersion>0.13.0.0</AssemblyVersion>
+    <InformationalVersion>0.13.0</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>便捷截屏小工具</Product>
     <AssemblyTitle>便捷截屏小工具</AssemblyTitle>
-    <Description>便捷截屏小工具 v0.12（Windows 桌面截图工具，C# WPF）</Description>
+    <Description>便捷截屏小工具 v0.13（Windows 桌面截图工具，C# WPF）</Description>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
     <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
   </PropertyGroup>

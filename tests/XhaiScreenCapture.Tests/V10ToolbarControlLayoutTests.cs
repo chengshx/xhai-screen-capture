@@ -12,8 +12,16 @@ namespace XhaiScreenCapture.Tests;
 /// 第 1 行工具与捕获扩展仅正常分隔线间距、第 2 行四组 space-between 均布、5 色同处一行、操作组右下、
 /// 纯图标单行不变、窄 1184 回退与 26 按钮 UIA 名。
 /// </summary>
+[Collection("WpfSta")]
 public class V10ToolbarControlLayoutTests
 {
+    private readonly WpfStaFixture _wpf;
+
+    public V10ToolbarControlLayoutTests(WpfStaFixture wpf)
+    {
+        _wpf = wpf;
+    }
+
     private sealed record ButtonBox(string Name, Rect Bounds);
 
     private sealed record LayoutSnapshot(
@@ -23,32 +31,6 @@ public class V10ToolbarControlLayoutTests
         IReadOnlyList<Rect> GroupRects,
         int ColorGroupRowCount,
         int ButtonCount);
-
-    private static T RunSta<T>(Func<T> action)
-    {
-        T? result = default;
-        Exception? failure = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                result = action();
-            }
-            catch (Exception ex)
-            {
-                failure = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (failure is not null)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
-        }
-
-        return result!;
-    }
 
     private static LayoutSnapshot MeasureToolbar(bool showLabels, double maxWidth = 1460)
     {
@@ -141,7 +123,7 @@ public class V10ToolbarControlLayoutTests
     [Fact]
     public void DefaultLabels_At658And860SelectionWidth_ToolbarLayout_ColorsStayOnSameRow_AndMatchesCoreModel()
     {
-        LayoutSnapshot snapshot = RunSta(() => MeasureToolbar(showLabels: true, maxWidth: 1460));
+        LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: true, maxWidth: 1460));
         ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1460, showLabels: true);
 
         // 26 个按钮全部存在，UIA 名称不变；v0.11 两行锚定布局总高 112 DIP（与 Core 模型一致）。
@@ -243,7 +225,7 @@ public class V10ToolbarControlLayoutTests
     [Fact]
     public void DefaultLabels_ShrinksToContent_AndRow2Justified_NoLargeGaps()
     {
-        LayoutSnapshot snapshot = RunSta(() => MeasureToolbar(showLabels: true, maxWidth: 1460));
+        LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: true, maxWidth: 1460));
         Assert.Equal(112, snapshot.Height, 0.1);
         Assert.True(snapshot.Width < 1460);
 
@@ -270,7 +252,7 @@ public class V10ToolbarControlLayoutTests
     [Fact]
     public void IconsOnly_At1460_IsSingleRow_WithActionsAtRight_AndMatchesCoreModel()
     {
-        LayoutSnapshot snapshot = RunSta(() => MeasureToolbar(showLabels: false, maxWidth: 1460));
+        LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: false, maxWidth: 1460));
         ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1460, showLabels: false);
 
         Assert.Equal(26, snapshot.ButtonCount);
@@ -296,7 +278,7 @@ public class V10ToolbarControlLayoutTests
     [Fact]
     public void NarrowLabels_At1184_Fallback_WrapsCaptureByGroup_KeepsColorsOnOneRow_AndActionsRight()
     {
-        LayoutSnapshot snapshot = RunSta(() => MeasureToolbar(showLabels: true, maxWidth: 1184));
+        LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: true, maxWidth: 1184));
         ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1184, showLabels: true);
         Assert.False(model.IsTwoRowLayout);
 
