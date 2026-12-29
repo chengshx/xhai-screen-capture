@@ -27,24 +27,24 @@ public class ToolbarLayoutTests
     [Fact]
     public void SingleRowIconsOnly_FitsCommonNarrowSelectionAndFloor()
     {
-        // v0.16：28 个按钮 + 5 个分隔线 + 面板内边距/边框 = 1502 DIP <= 1520 DIP 下限
-        Assert.Equal(1502, ToolbarLayout.EstimatedIconsOnlyWidthDip, 6);
+        // v0.17：29 个按钮 + 5 个分隔线 + 面板内边距/边框 = 1552 DIP <= 1680 DIP 下限
+        Assert.Equal(1552, ToolbarLayout.EstimatedIconsOnlyWidthDip, 6);
         Assert.True(ToolbarLayout.EstimatedIconsOnlyWidthDip <= ToolbarLayout.MaxWidthFloorDip);
 
-        // 典型 658 DIP 宽选区：上限取 1520 下限，单行纯图标放得下
+        // 典型 658 DIP 宽选区：上限取 1680 下限，单行纯图标放得下
         double maxWidth = ToolbarLayout.ComputeMaxWidth(2560, 658);
-        Assert.Equal(1520, maxWidth, 6);
+        Assert.Equal(1680, maxWidth, 6);
         Assert.True(ToolbarLayout.EstimatedIconsOnlyWidthDip <= maxWidth);
-        Assert.Equal(28, ToolbarLayout.ButtonCount);
+        Assert.Equal(29, ToolbarLayout.ButtonCount);
         Assert.Equal(5, ToolbarLayout.SeparatorCount);
-        Assert.Equal(1502, ToolbarLayout.ButtonCount * (ToolbarLayout.ButtonMinWidthDip + ToolbarLayout.ButtonHorizontalMarginDip * 2)
+        Assert.Equal(1552, ToolbarLayout.ButtonCount * (ToolbarLayout.ButtonMinWidthDip + ToolbarLayout.ButtonHorizontalMarginDip * 2)
             + ToolbarLayout.SeparatorCount * (ToolbarLayout.SeparatorWidthDip + ToolbarLayout.SeparatorHorizontalMarginDip * 2)
             + ToolbarLayout.PanelPaddingHorizontalDip * 2 + 2, 6);
     }
 
     [Theory]
-    [InlineData(2560, 658, 1520)]   // 100% 2560 屏，658 选区 -> 下限 1520
-    [InlineData(1920, 300, 1520)]   // 窄选区 -> 下限 1520
+    [InlineData(2560, 658, 1680)]   // 100% 2560 屏，658 选区 -> 下限 1680
+    [InlineData(1920, 300, 1680)]   // 窄选区 -> 下限 1680
     [InlineData(1920, 1700, 1700)]  // 选区宽于下限 -> 跟随选区宽
     [InlineData(1200, 658, 1184)]   // 小屏：可用宽 1184 < 下限 1460 -> 取 1184
     [InlineData(1100, 658, 1084)]   // 可用宽 1084 < 下限 -> 取 1084（换行）
@@ -67,10 +67,10 @@ public class ToolbarLayoutTests
     }
 
     [Theory]
-    [InlineData(1.0, 2560, 658, 1520)]       // 100%
-    [InlineData(1.25, 2560, 658, 1520)]      // 125% 物理 2560 -> 2048 DIP
-    [InlineData(1.5, 2560, 658, 1520)]       // 150% 物理 2560 -> 1706.67 DIP
-    [InlineData(1.5, 2560, 1600, 1600)]      // 150% + 宽选区
+    [InlineData(1.0, 2560, 658, 1680)]       // 100%
+    [InlineData(1.25, 2560, 658, 1680)]      // 125% 物理 2560 -> 2048 DIP
+    [InlineData(1.5, 2560, 658, 1680)]       // 150% 物理 2560 -> 1706.67 DIP
+    [InlineData(1.5, 2560, 1600, 1680)]      // 150% + 宽选区
     [InlineData(1.5, 1800, 658, 1184)]       // 150% 小屏物理 1800 -> 1200 DIP 可用 1184 < 下限 1460 -> 1184
     [InlineData(1.25, 1400, 658, 1104)]      // 125% 物理 1400 -> 1120 DIP 可用 1104 < 下限 1460
     public void ComputeMaxWidth_AtDifferentMonitorDpiScales(double scale, double physicalWidth, double selectionDip, double expected)
@@ -83,10 +83,10 @@ public class ToolbarLayoutTests
     public void DefaultLabels_AreTrue_AndLabelsEstimateIsLargerThanFloor_ForTwoOrMoreRows()
     {
         Assert.True(ToolbarLayout.DefaultLabels);
-        Assert.Equal(1520, ToolbarLayout.MaxWidthFloorDip, 6);
+        Assert.Equal(1680, ToolbarLayout.MaxWidthFloorDip, 6);
         Assert.Equal(56, ToolbarLayout.LabelButtonBaseWidthDip, 6);
-        Assert.Equal(57, ToolbarLayout.EstimatedLabelCharsTotal);
-        Assert.Equal(2580, ToolbarLayout.EstimatedLabelsWidthDip, 6);
+        Assert.Equal(62, ToolbarLayout.EstimatedLabelCharsTotal);
+        Assert.Equal(2710, ToolbarLayout.EstimatedLabelsWidthDip, 6);
         Assert.True(ToolbarLayout.EstimatedLabelsWidthDip > ToolbarLayout.MaxWidthFloorDip * 1.5);
         Assert.True(ToolbarLayout.EstimatedLabelsWidthDip < ToolbarLayout.MaxWidthFloorDip * 2.0);
 

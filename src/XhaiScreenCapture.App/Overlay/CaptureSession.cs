@@ -9,6 +9,7 @@ using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.App.LongCapture;
 using XhaiScreenCapture.App.Ocr;
+using XhaiScreenCapture.App.Qr;
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Display;
 using XhaiScreenCapture.Core.Export;
@@ -51,6 +52,7 @@ internal sealed class CaptureSession
     private bool _firstFrameReported;
     private bool _saveDialogOpen;
     private bool _ocrDialogOpen;
+    private bool _qrDialogOpen;
     private bool _autoRedactBusy;
     private bool _displayChangePending;
 
@@ -103,6 +105,8 @@ internal sealed class CaptureSession
     public bool IsSaveDialogOpen => _saveDialogOpen;
 
     public bool IsOcrDialogOpen => _ocrDialogOpen;
+
+    public bool IsQrDialogOpen => _qrDialogOpen;
 
     public bool IsAutoRedactBusy => _autoRedactBusy;
 
@@ -202,7 +206,7 @@ internal sealed class CaptureSession
     /// <summary>按 G 或入口提示进入多边形截图模式：无选区时以光标所在屏为目标；已有选区时在同一屏重新开始（清除原选区与标注）。</summary>
     public void StartPolygon(OverlayWindow? requestedOwner = null, string source = "key")
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null || AnyPointerBusy())
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null || AnyPointerBusy())
         {
             return;
         }
@@ -249,7 +253,7 @@ internal sealed class CaptureSession
 
     public void CancelFromButton(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(SelectionOwner, requester) || !requester.HasSelection)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(SelectionOwner, requester) || !requester.HasSelection)
         {
             return;
         }
@@ -288,7 +292,7 @@ internal sealed class CaptureSession
 
     public void HandleKey(KeyEventArgs e, OverlayWindow source)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null)
         {
             return;
         }
@@ -447,6 +451,13 @@ internal sealed class CaptureSession
                 AutoRedact(owner);
                 return;
             }
+
+            if (key == Key.Q)
+            {
+                e.Handled = true;
+                RecognizeQr(owner);
+                return;
+            }
         }
 
         if (key == Key.Enter)
@@ -527,7 +538,7 @@ internal sealed class CaptureSession
     /// </summary>
     private bool FilterKeyboard(int virtualKey)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy)
         {
             return false;
         }
@@ -567,7 +578,7 @@ internal sealed class CaptureSession
                 OverlayWindow target = _overlays[index];
                 System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!IsClosing && _longCapture is null && !_ocrDialogOpen && !_saveDialogOpen && !_autoRedactBusy)
+                    if (!IsClosing && _longCapture is null && !_ocrDialogOpen && !_qrDialogOpen && !_saveDialogOpen && !_autoRedactBusy)
                     {
                         target.PickColorAtCursor(cursor);
                     }
@@ -583,7 +594,7 @@ internal sealed class CaptureSession
             {
                 System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!IsClosing && _longCapture is null && !_ocrDialogOpen && !_saveDialogOpen && !_autoRedactBusy && !AnyPointerBusy())
+                    if (!IsClosing && _longCapture is null && !_ocrDialogOpen && !_qrDialogOpen && !_saveDialogOpen && !_autoRedactBusy && !AnyPointerBusy())
                     {
                         OverlayWindow? currentOwner = SelectionOwner;
                         if (currentOwner is null || !currentOwner.IsEditingText)
@@ -613,6 +624,10 @@ internal sealed class CaptureSession
                 {
                     PostOwnerAction(owner, AutoRedact);
                 }
+                else if (virtualKey == 0x51) // Q：识别二维码/条形码
+                {
+                    PostOwnerAction(owner, RecognizeQr);
+                }
             }
 
             return true;
@@ -625,7 +640,7 @@ internal sealed class CaptureSession
     {
         System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
         {
-            if (!IsClosing && !_saveDialogOpen && !_ocrDialogOpen && !_autoRedactBusy && _longCapture is null &&
+            if (!IsClosing && !_saveDialogOpen && !_ocrDialogOpen && !_qrDialogOpen && !_autoRedactBusy && _longCapture is null &&
                 ReferenceEquals(SelectionOwner, owner) && owner.HasSelection && !AnyPointerBusy())
             {
                 action(owner);
@@ -713,7 +728,7 @@ internal sealed class CaptureSession
     /// <summary>工具栏「长截图」或快捷键 L：固定选区进入滚动拼接模式。</summary>
     public void StartLongCapture(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null)
         {
             return;
         }
@@ -767,7 +782,7 @@ internal sealed class CaptureSession
     /// <summary>工具栏「贴图」或快捷键 P：合成选区（原图 + 标注）后关闭覆盖层，交给 App 在同位置创建置顶贴图窗口。</summary>
     public void PinSelection(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null)
         {
             return;
         }
@@ -800,7 +815,7 @@ internal sealed class CaptureSession
     /// <summary>工具栏「提取文字」或快捷键 O：对选区冻结原图（不含标注）异步 OCR，模态结果面板关闭后覆盖层恢复可操作。</summary>
     public void ExtractText(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null)
         {
             return;
         }
@@ -828,7 +843,7 @@ internal sealed class CaptureSession
         _ocrDialogOpen = true;
         try
         {
-            var window = new OcrResultWindow(crop) { Owner = requester };
+            var window = new OcrResultWindow(crop, Options.OcrLanguage) { Owner = requester };
             window.ShowDialog();
         }
         catch (Exception ex)
@@ -858,7 +873,7 @@ internal sealed class CaptureSession
     /// </summary>
     public async void AutoRedact(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null)
         {
             return;
         }
@@ -887,7 +902,7 @@ internal sealed class CaptureSession
         OcrRecognitionResult result;
         try
         {
-            result = await OcrService.RecognizeAsync(crop);
+            result = await OcrService.RecognizeAsync(crop, Options.OcrLanguage);
         }
         catch (Exception ex)
         {
@@ -964,6 +979,98 @@ internal sealed class CaptureSession
         requester.FocusView();
     }
 
+    // ------------------------------------------------------------------ v0.17 二维码 / 条形码识别
+
+    private const string NoQrMessage = "未识别到二维码或条形码";
+
+    /// <summary>
+    /// v0.17 识别二维码/条形码：对选区冻结原图（不含标注）用 ZXing.Net 本地解码（不联网）；
+    /// 解出 1 条或多条 → 打开风格 A 结果面板（复制/打开链接/复制全部/关闭），关闭后恢复覆盖层；
+    /// 未识别到 → 气泡「未识别到二维码或条形码」；失败 → 错误气泡。快捷键 Q 与工具栏「识别二维码 (Q)」共用。
+    /// </summary>
+    public void RecognizeQr(OverlayWindow requester)
+    {
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        {
+            return;
+        }
+
+        requester.CommitTextEditIfAny();
+        BitmapSource crop;
+        try
+        {
+            crop = requester.CropSelectionOriginalBitmap();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("qr crop failed", ex);
+            _notifyError("无法准备二维码识别图像：" + ex.Message);
+            return;
+        }
+
+        PixelRect selection = requester.SelectionGlobal;
+        AppLog.Info($"qr start selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) source={crop.PixelWidth}x{crop.PixelHeight}");
+        QrDecodeResult result = QrDecoderService.Decode(crop);
+        if (IsClosing || !ReferenceEquals(SelectionOwner, requester) || !requester.HasSelection)
+        {
+            AppLog.Info("qr ignored reason=session-closed");
+            return;
+        }
+
+        if (!result.Success)
+        {
+            string error = result.ErrorMessage ?? "识别二维码/条形码失败";
+            AppLog.Info($"qr failed detail=\"{error}\"");
+            _notifyError(error);
+            requester.ActivateForInput();
+            requester.FocusView();
+            return;
+        }
+
+        if (result.NoCode)
+        {
+            AppLog.Info($"qr none source={crop.PixelWidth}x{crop.PixelHeight} selection=({selection.X},{selection.Y},{selection.Width},{selection.Height})");
+            _notifyInfo(NoQrMessage);
+            requester.ActivateForInput();
+            requester.FocusView();
+            return;
+        }
+
+        string joinedPreview = string.Join(" | ", result.Contents.Select(text => text.Replace('\n', ' ').Replace('\r', ' ')));
+        if (joinedPreview.Length > 260)
+        {
+            joinedPreview = joinedPreview[..260] + "…";
+        }
+
+        AppLog.Info($"qr found count={result.Contents.Count} formats=[{string.Join(",", result.Formats)}] preview=\"{joinedPreview}\"");
+        _qrDialogOpen = true;
+        try
+        {
+            var window = new QrResultWindow(result.Contents, result.Formats) { Owner = requester };
+            window.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("qr dialog failed", ex);
+            _notifyError("无法打开二维码结果面板：" + ex.Message);
+        }
+        finally
+        {
+            _qrDialogOpen = false;
+            if (!IsClosing && ReferenceEquals(SelectionOwner, requester))
+            {
+                requester.ActivateForInput();
+                requester.FocusView();
+                AppLog.Info("qr panel closed overlay-resumed");
+            }
+        }
+    }
+
     private static OcrMappedLine BuildMappedLine(OcrLineData line)
     {
         OcrRect lineRect = line.LineRect;
@@ -1009,7 +1116,7 @@ internal sealed class CaptureSession
     /// <summary>Enter、双击选区内或“完成”按钮：合成并复制到剪贴板，然后关闭覆盖层。</summary>
     public void CommitCopy(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
         {
             return;
         }
@@ -1037,7 +1144,7 @@ internal sealed class CaptureSession
     /// <summary>Ctrl+S 或“保存”按钮：弹出另存为对话框，保存 PNG 后关闭覆盖层；取消对话框则继续编辑。</summary>
     public void RequestSave(OverlayWindow requester)
     {
-        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
         {
             return;
         }

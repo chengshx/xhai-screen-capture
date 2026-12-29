@@ -1075,28 +1075,28 @@ public class V16FixedRegionAndHotkeyTests
     [Fact]
     public void ToolbarLayout_IncludesAutoRedact_InCaptureGroupAndFloor()
     {
-        Assert.Equal(28, ToolbarLayout.ButtonCount);
-        Assert.Equal(1520, ToolbarLayout.MaxWidthFloorDip, 6);
-        Assert.Equal(1502, ToolbarLayout.EstimatedIconsOnlyWidthDip, 6);
-        Assert.Equal(57, ToolbarLayout.EstimatedLabelCharsTotal);
-        Assert.Equal(2580, ToolbarLayout.EstimatedLabelsWidthDip, 6);
-        Assert.Equal(56, ToolbarLayout.GroupedLabelCharsTotal);
-        Assert.Equal(50, ToolbarLayout.MainLabelCharsTotal);
+        Assert.Equal(29, ToolbarLayout.ButtonCount);
+        Assert.Equal(1680, ToolbarLayout.MaxWidthFloorDip, 6);
+        Assert.Equal(1552, ToolbarLayout.EstimatedIconsOnlyWidthDip, 6);
+        Assert.Equal(62, ToolbarLayout.EstimatedLabelCharsTotal);
+        Assert.Equal(2710, ToolbarLayout.EstimatedLabelsWidthDip, 6);
+        Assert.Equal(61, ToolbarLayout.GroupedLabelCharsTotal);
+        Assert.Equal(55, ToolbarLayout.MainLabelCharsTotal);
 
         ToolbarGroupSpec capture = ToolbarLayout.MainGroups.Single(g => g.Id == ToolbarGroupId.Capture);
-        Assert.Equal(4, capture.ButtonCount);
-        Assert.Equal(13, capture.LabelChars);
-        Assert.Equal(422, ToolbarLayout.GroupWidthDip(capture, true), 6);
-        Assert.Equal(200, ToolbarLayout.GroupWidthDip(capture, false), 6);
+        Assert.Equal(5, capture.ButtonCount);
+        Assert.Equal(18, capture.LabelChars);
+        Assert.Equal(552, ToolbarLayout.GroupWidthDip(capture, true), 6);
+        Assert.Equal(250, ToolbarLayout.GroupWidthDip(capture, false), 6);
 
-        ToolbarWrapResult layout = ToolbarLayout.ComputeLayout(1520, true);
+        ToolbarWrapResult layout = ToolbarLayout.ComputeLayout(1680, true);
         Assert.True(layout.IsTwoRowLayout);
         Assert.Equal(2, layout.RowCount);
-        Assert.Equal(1470, layout.ToolbarWidthDip, 6);
-        Assert.Equal(1448, layout.InnerWidthDip, 6);
-        Assert.Equal(1448, layout.RowWidthsDip[0], 6);
+        Assert.Equal(1600, layout.ToolbarWidthDip, 6);
+        Assert.Equal(1578, layout.InnerWidthDip, 6);
+        Assert.Equal(1578, layout.RowWidthsDip[0], 6);
         Assert.Equal(1026, layout.GetGroup(ToolbarGroupId.Capture).XDip, 6);
-        Assert.Equal(422, layout.GetGroup(ToolbarGroupId.Capture).WidthDip, 6);
-        Assert.Equal(352.0 / 3.0, layout.GetGroup(ToolbarGroupId.Widths).XDip - (layout.GetGroup(ToolbarGroupId.Colors).XDip + 386), 4);
+        Assert.Equal(552, layout.GetGroup(ToolbarGroupId.Capture).WidthDip, 6);
+        Assert.Equal(482.0 / 3.0, layout.GetGroup(ToolbarGroupId.Widths).XDip - (layout.GetGroup(ToolbarGroupId.Colors).XDip + 386), 4);
     }
 }

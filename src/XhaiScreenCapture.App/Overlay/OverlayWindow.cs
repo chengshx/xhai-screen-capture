@@ -1323,6 +1323,17 @@ internal sealed class OverlayWindow : Window
             _session.AutoRedact(this);
         };
 
+        _toolbar.QrClicked += () =>
+        {
+            if (!_hasSelection)
+            {
+                return;
+            }
+
+            CommitTextEditIfAny();
+            _session.RecognizeQr(this);
+        };
+
         _toolbar.CancelClicked += () =>
         {
             if (_isEditingText)

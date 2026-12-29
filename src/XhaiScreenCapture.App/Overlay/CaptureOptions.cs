@@ -1,5 +1,6 @@
 using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Export;
+using XhaiScreenCapture.Core.Ocr;
 using XhaiScreenCapture.Core.Settings;
 
 namespace XhaiScreenCapture.App.Overlay;
@@ -17,9 +18,10 @@ internal sealed record CaptureOptions(
     MosaicStyle MosaicStyle = MosaicStyle.Pixelate,
     int MosaicBlockSize = MosaicModes.MediumBlockPx,
     TextSize TextSize = TextSize.Medium,
-    TextBackground TextBackground = TextBackground.None)
+    TextBackground TextBackground = TextBackground.None,
+    OcrLanguageMode OcrLanguage = OcrLanguageMode.Auto)
 {
-    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate, false, false, MosaicStyle.Pixelate, MosaicModes.MediumBlockPx, TextSize.Medium, TextBackground.None);
+    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate, false, false, MosaicStyle.Pixelate, MosaicModes.MediumBlockPx, TextSize.Medium, TextBackground.None, OcrLanguageMode.Auto);
 
     public static CaptureOptions FromSettings(AppSettings settings) =>
         new(
@@ -34,5 +36,6 @@ internal sealed record CaptureOptions(
             settings.MosaicStyle,
             MosaicModes.ToBlockPx(settings.MosaicSize),
             settings.TextSize,
-            settings.TextBackground);
+            settings.TextBackground,
+            settings.OcrLanguage);
 }

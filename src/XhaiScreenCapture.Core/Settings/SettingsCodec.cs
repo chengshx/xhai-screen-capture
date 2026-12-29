@@ -6,6 +6,7 @@ using XhaiScreenCapture.Core.Annotations;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Input;
+using XhaiScreenCapture.Core.Ocr;
 
 namespace XhaiScreenCapture.Core.Settings;
 
@@ -301,6 +302,23 @@ public static class SettingsCodec
                 }
             }
 
+            // v0.17：OCR 识别语言（auto 默认 / zh-Hans-CN / en-US；非法回退 auto 并警告）与启动恢复贴图开关（默认 true）
+            if (TryGetProperty(root, "ocrLanguage", out JsonElement ocrLanguageElement))
+            {
+                if (ocrLanguageElement.ValueKind == JsonValueKind.String &&
+                    OcrLanguageModes.TryParse(ocrLanguageElement.GetString(), out OcrLanguageMode parsedOcrLanguage))
+                {
+                    settings = settings with { OcrLanguage = parsedOcrLanguage };
+                }
+                else
+                {
+                    warnings.Add("ocrLanguage 无效（仅支持 auto / zh-Hans-CN / en-US），已回退默认值 auto");
+                    settings = settings with { OcrLanguage = OcrLanguageMode.Auto };
+                }
+            }
+
+            settings = ParseBoolean(root, "restorePinsOnStartup", defaultValue: true, warnings, settings, static (s, v) => s with { RestorePinsOnStartup = v });
+
             // saveDirectory
             if (TryGetProperty(root, "saveDirectory", out JsonElement directoryElement))
             {
@@ -423,6 +441,7 @@ public static class SettingsCodec
         WatermarkPosition watermarkPosition = Enum.IsDefined(settings.WatermarkPosition) ? settings.WatermarkPosition : WatermarkPosition.BottomRight;
         WatermarkOpacity watermarkOpacity = Enum.IsDefined(settings.WatermarkOpacity) ? settings.WatermarkOpacity : WatermarkOpacity.Medium;
         PixelRect? fixedRegion = settings.FixedRegion is PixelRect region && FixedRegionRules.IsValid(region) ? region : null;
+        OcrLanguageMode ocrLanguage = Enum.IsDefined(settings.OcrLanguage) ? settings.OcrLanguage : OcrLanguageMode.Auto;
 
         var options = new JsonWriterOptions
         {
@@ -468,6 +487,8 @@ public static class SettingsCodec
             writer.WriteString("watermarkText", watermarkText);
             writer.WriteString("watermarkPosition", WatermarkLayout.ToSettingsValue(watermarkPosition));
             writer.WriteString("watermarkOpacity", WatermarkLayout.ToSettingsValue(watermarkOpacity));
+            writer.WriteString("ocrLanguage", OcrLanguageModes.ToSettingsValue(ocrLanguage));
+            writer.WriteBoolean("restorePinsOnStartup", settings.RestorePinsOnStartup);
             if (fixedRegion is PixelRect fr)
             {
                 writer.WriteStartObject("fixedRegion");

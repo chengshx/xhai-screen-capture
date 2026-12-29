@@ -17,6 +17,7 @@ using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Input;
+using XhaiScreenCapture.Core.Ocr;
 using XhaiScreenCapture.Core.Settings;
 using XhaiScreenCapture.Core.Ui;
 
@@ -201,6 +202,9 @@ internal sealed class SettingsWindow : Window
     private readonly Dictionary<WatermarkOpacity, Button> _watermarkOpacityButtons = new();
     private WatermarkPosition _watermarkPosition = WatermarkPosition.BottomRight;
     private WatermarkOpacity _watermarkOpacity = WatermarkOpacity.Medium;
+    private readonly Dictionary<OcrLanguageMode, Button> _ocrLanguageButtons = new();
+    private OcrLanguageMode _ocrLanguage = OcrLanguageMode.Auto;
+    private CheckBox _restorePinsOnStartupBox = null!;
     private TextBox _thresholdBox = null!;
     private Button _thresholdMinusButton = null!;
     private Button _thresholdPlusButton = null!;
@@ -262,6 +266,7 @@ internal sealed class SettingsWindow : Window
         _textBackground = Enum.IsDefined(current.TextBackground) ? current.TextBackground : TextBackground.None;
         _watermarkPosition = Enum.IsDefined(current.WatermarkPosition) ? current.WatermarkPosition : WatermarkPosition.BottomRight;
         _watermarkOpacity = Enum.IsDefined(current.WatermarkOpacity) ? current.WatermarkOpacity : WatermarkOpacity.Medium;
+        _ocrLanguage = Enum.IsDefined(current.OcrLanguage) ? current.OcrLanguage : OcrLanguageMode.Auto;
         _delaySeconds = AppSettings.IsValidCaptureDelay(current.CaptureDelaySeconds)
             ? current.CaptureDelaySeconds
             : AppSettings.DefaultCaptureDelaySeconds;
@@ -732,8 +737,24 @@ internal sealed class SettingsWindow : Window
             _watermarkOpacityButtons[opacity] = opacityButton;
         }
 
+        foreach (OcrLanguageMode language in OcrLanguageModes.AllModes)
+        {
+            string label = language switch
+            {
+                OcrLanguageMode.ChineseSimplified => "简体中文",
+                OcrLanguageMode.English => "英文",
+                _ => "自动（中文优先）",
+            };
+            Button languageButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, language == OcrLanguageMode.Auto ? 126 : 88, 34);
+            AutomationProperties.SetName(languageButton, $"OCR 识别语言 {label}");
+            OcrLanguageMode capturedLanguage = language;
+            languageButton.Click += (_, _) => SelectOcrLanguage(capturedLanguage);
+            _ocrLanguageButtons[language] = languageButton;
+        }
+
         UpdateTextStyleButtonVisuals();
         UpdateWatermarkButtonVisuals();
+        UpdateOcrLanguageButtonVisuals();
 
         // ---- 保存页控件 ----
         _saveDirBox = CreateTextBox("保存目录输入框");
@@ -791,6 +812,7 @@ internal sealed class SettingsWindow : Window
         _historyEnabledBox = CreateCheckBox("记录截图历史", current.HistoryEnabled);
         _copyOnSaveBox = CreateCheckBox("保存时同时复制到剪贴板", current.CopyOnSave);
         _autoSaveOnCopyBox = CreateCheckBox("复制时自动保存到保存目录", current.AutoSaveOnCopy);
+        _restorePinsOnStartupBox = CreateCheckBox("启动时恢复上次的贴图", current.RestorePinsOnStartup);
         _thresholdBox = CreateTextBox("吸附阈值");
         _thresholdBox.Width = 42;
         _thresholdBox.Height = 30;
@@ -1539,6 +1561,9 @@ internal sealed class SettingsWindow : Window
         AddSwitchRow(stack, "M6 3.5 H12 M9 3.5 V7.8 M5.5 7.8 H12.5 L11 11 H7 Z M9 11 V15 M2.2 2.2 L14.2 14.2", "截图时隐藏贴图", null,
             "开启后在冻结画面之前临时隐藏所有贴图窗口，覆盖层会话结束（复制/保存/取消/长截图完成）或全屏截图后自动恢复；贴图不会出现在截图中。", _hidePinsBox);
         AddSeparator(stack);
+        AddSwitchRow(stack, "M4 3 H12 V13 H4 Z M6 1.8 H10 V3 H6 Z M6 6 H10 M6 8.4 H10 M6 10.8 H8.6", "启动时恢复上次的贴图", "默认开启",
+            "退出时把仍存在的贴图（当前旋转/翻转后的图像 PNG + 位置/缩放/透明度）保存到 %LOCALAPPDATA%\\XhaiScreenCapture\\pins，下次启动自动恢复；索引损坏或缺图自动容错；已关闭的贴图不保存，关闭本开关退出时会清空持久化。", _restorePinsOnStartupBox);
+        AddSeparator(stack);
         AddSwitchRow(stack, "M3 4.5 H15 V13.5 H3 Z M5.5 4.5 V2.8 H13.5 V4.5 M7 8.4 L9 10.4 L12.5 6.6", "记录截图历史", "默认开启",
             "每次成功输出最终 PNG（复制/保存/长截图/贴图另存为/全屏）记入历史（%LOCALAPPDATA%\\XhaiScreenCapture\\history，最近 50 条自动淘汰最旧）；关闭后不再新增，已有历史仍可在托盘「截图历史…」中查看/清理。", _historyEnabledBox);
         AddSeparator(stack);
@@ -1628,6 +1653,19 @@ internal sealed class SettingsWindow : Window
         AddSegmentedRow(stack, "M8 6.5 A1.5 1.5 0 1 1 7.99 6.5 Z M2 8 H6.2 M9.8 8 H14",
             "水印透明度", "设置项标题 水印透明度",
             "浅 25% / 中 45%（默认）/ 深 65%；水印使用深色墨 #111827 乘以档位透明度。", watermarkOpacityRow);
+        AddSeparator(stack);
+
+        // v0.17 OCR 识别语言
+        var ocrLanguageRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button languageButton in _ocrLanguageButtons.Values)
+        {
+            languageButton.Margin = new Thickness(6, 0, 0, 0);
+            ocrLanguageRow.Children.Add(languageButton);
+        }
+
+        AddSegmentedRow(stack, "M3 4 H13 V12 H3 Z M5.5 7.2 L7.5 9.2 L10.8 5.8 M3 7.5 H1.8 M3 10 H2",
+            "OCR 识别语言", "设置项标题 OCR 识别语言",
+            "自动（中文优先，默认）：优先 zh-Hans-CN、其次 en-US；简体中文 zh-Hans-CN / 英文 en-US；所选语言包未安装时提示并回退自动。", ocrLanguageRow);
 
         return AppTheme.CreateCard(stack, padding: 16, marginBottom: 0);
     }
@@ -1949,7 +1987,7 @@ internal sealed class SettingsWindow : Window
 
         var foot = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         foot.Children.Add(new Border { Height = 1, Background = AppTheme.BorderBrush, Margin = new Thickness(0, 0, 0, 11) });
-        foot.Children.Add(CreateHint("默认热键 Alt+A；截图时按 C 复制光标像素色值（#RRGGBB）；长截图 L、贴图 P、提取文字 O、自动打码 M、多边形截图 G；固定区域热键 Ctrl+Alt+F。", marginTop: 0, marginBottom: 4, small: true));
+        foot.Children.Add(CreateHint("默认热键 Alt+A；截图时按 C 复制光标像素色值（#RRGGBB）；长截图 L、贴图 P、提取文字 O、自动打码 M、识别二维码 Q、多边形截图 G；固定区域热键 Ctrl+Alt+F。", marginTop: 0, marginBottom: 4, small: true));
         foot.Children.Add(CreateHint("项目代号 xhai-screen-capture。", marginTop: 0, marginBottom: 0, small: true));
         stack.Children.Add(foot);
 
@@ -2598,6 +2636,26 @@ internal sealed class SettingsWindow : Window
         foreach ((WatermarkOpacity opacity, Button button) in _watermarkOpacityButtons)
         {
             StyleSegmentButton(button, opacity == _watermarkOpacity);
+        }
+    }
+
+    private void SelectOcrLanguage(OcrLanguageMode language)
+    {
+        if (!Enum.IsDefined(language))
+        {
+            return;
+        }
+
+        _ocrLanguage = language;
+        UpdateOcrLanguageButtonVisuals();
+        AppLog.Info($"settings ocr-language selected={OcrLanguageModes.ToSettingsValue(language)}");
+    }
+
+    private void UpdateOcrLanguageButtonVisuals()
+    {
+        foreach ((OcrLanguageMode language, Button button) in _ocrLanguageButtons)
+        {
+            StyleSegmentButton(button, language == _ocrLanguage);
         }
     }
 
@@ -3771,6 +3829,8 @@ internal sealed class SettingsWindow : Window
             WatermarkOpacity = _watermarkOpacity,
             FixedRegionHotkey = fixedRegionGesture?.ToDisplayString() ?? string.Empty,
             FixedRegion = _fixedRegion,
+            OcrLanguage = _ocrLanguage,
+            RestorePinsOnStartup = _restorePinsOnStartupBox.IsChecked == true,
         };
 
         SettingsApplyResult result;

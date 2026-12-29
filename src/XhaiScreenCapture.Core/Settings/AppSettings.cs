@@ -3,6 +3,7 @@ using XhaiScreenCapture.Core.Branding;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Input;
+using XhaiScreenCapture.Core.Ocr;
 
 namespace XhaiScreenCapture.Core.Settings;
 
@@ -113,6 +114,12 @@ public sealed record AppSettings
 
     /// <summary>v0.16：固定区域（全局物理像素）；null 表示尚未设置。</summary>
     public PixelRect? FixedRegion { get; init; }
+
+    /// <summary>v0.17：OCR 识别语言（自动/中文优先默认；简体中文 zh-Hans-CN；英文 en-US）。</summary>
+    public OcrLanguageMode OcrLanguage { get; init; } = OcrLanguageMode.Auto;
+
+    /// <summary>v0.17：退出时保存仍存在的贴图，启动时恢复上次的贴图（默认开）。</summary>
+    public bool RestorePinsOnStartup { get; init; } = true;
 
     public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
 

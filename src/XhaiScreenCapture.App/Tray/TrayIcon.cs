@@ -16,6 +16,7 @@ internal sealed class TrayIcon : IDisposable
     private const uint MenuCommandSettings = 3;
     private const uint MenuCommandDelayedCapture = 4;
     private const uint MenuCommandHistory = 5;
+    private const uint MenuCommandCancelPinClickThrough = 6;
     private const int DefaultIconResourceId = 32512; // IDI_APPLICATION
 
     private readonly IntPtr _hwnd;
@@ -23,6 +24,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly Action _onDelayedCapture;
     private readonly Action _onHistory;
     private readonly Action _onSettings;
+    private readonly Action? _onCancelPinClickThrough;
     private readonly Action _onExit;
 
     private IntPtr _hIcon;
@@ -32,13 +34,14 @@ internal sealed class TrayIcon : IDisposable
     private string? _hotkeyLabel;
     private int _delaySeconds;
 
-    public TrayIcon(IntPtr hwnd, Action onCapture, Action onDelayedCapture, Action onHistory, Action onSettings, Action onExit)
+    public TrayIcon(IntPtr hwnd, Action onCapture, Action onDelayedCapture, Action onHistory, Action onSettings, Action onExit, Action? onCancelPinClickThrough = null)
     {
         _hwnd = hwnd;
         _onCapture = onCapture;
         _onDelayedCapture = onDelayedCapture;
         _onHistory = onHistory;
         _onSettings = onSettings;
+        _onCancelPinClickThrough = onCancelPinClickThrough;
         _onExit = onExit;
     }
 
@@ -158,6 +161,8 @@ internal sealed class TrayIcon : IDisposable
             NativeMethods.AppendMenu(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandHistory), "截图历史…");
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandSettings), "设置…");
+            // v0.17：贴图鼠标穿透后唯一恢复入口（穿透状态不持久化）。
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandCancelPinClickThrough), "取消贴图鼠标穿透");
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandExit), "退出");
 
             NativeMethods.GetCursorPos(out NativeMethods.POINT pt);
@@ -193,6 +198,11 @@ internal sealed class TrayIcon : IDisposable
             {
                 AppLog.Info("tray-menu settings");
                 _onSettings();
+            }
+            else if (command == (int)MenuCommandCancelPinClickThrough)
+            {
+                AppLog.Info("tray-menu cancel-pin-clickthrough");
+                _onCancelPinClickThrough?.Invoke();
             }
             else if (command == (int)MenuCommandExit)
             {

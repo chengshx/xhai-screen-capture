@@ -24,8 +24,22 @@ internal sealed record OcrRecognitionResult(
     OcrScaleInfo Scale,
     string? ErrorMessage)
 {
-    public static OcrRecognitionResult Failure(string message, string engineLanguage = "") =>
-        new(false, false, string.Empty, Array.Empty<OcrLineData>(), engineLanguage, default, message);
+    /// <summary>v0.17 请求的 OCR 语言模式（默认自动）。</summary>
+    public OcrLanguageMode RequestedLanguage { get; init; } = OcrLanguageMode.Auto;
+
+    /// <summary>所选语言包未安装而回退自动识别时为 true。</summary>
+    public bool LanguageFallback { get; init; }
+
+    /// <summary>语言包回退提示（未回退时为 null）。</summary>
+    public string? LanguageNotice { get; init; }
+
+    public static OcrRecognitionResult Failure(string message, string engineLanguage = "", OcrLanguageMode requested = OcrLanguageMode.Auto, bool languageFallback = false, string? languageNotice = null) =>
+        new(false, false, string.Empty, Array.Empty<OcrLineData>(), engineLanguage, default, message)
+        {
+            RequestedLanguage = requested,
+            LanguageFallback = languageFallback,
+            LanguageNotice = languageNotice,
+        };
 }
 
 /// <summary>
@@ -39,28 +53,45 @@ internal static class OcrService
     public const string PreferredLanguage = "zh-Hans-CN";
     public const string FallbackLanguage = "en-US";
 
-    public static OcrEngine? TryCreateEngine(out string languageTag, out string? error)
+    public static OcrEngine? TryCreateEngine(OcrLanguageMode requested, out string languageTag, out bool usedFallback, out string? fallbackNotice, out string? error)
     {
         languageTag = string.Empty;
+        usedFallback = false;
+        fallbackNotice = null;
         error = null;
         try
         {
             List<string> available = OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag).ToList();
-            AppLog.Info($"ocr available-languages=[{string.Join(", ", available)}] max-dimension={OcrEngine.MaxImageDimension}");
+            AppLog.Info($"ocr available-languages=[{string.Join(", ", available)}] max-dimension={OcrEngine.MaxImageDimension} requested={OcrLanguageModes.ToSettingsValue(requested)}");
 
-            OcrEngine? engine = OcrEngine.TryCreateFromLanguage(new Language(PreferredLanguage));
+            OcrLanguageSelection selection = OcrLanguagePlanner.Select(requested, available);
+            if (!selection.Success)
+            {
+                error = selection.Error;
+                return null;
+            }
+
+            OcrEngine? engine = OcrEngine.TryCreateFromLanguage(new Language(selection.SelectedLanguageTag));
             if (engine is null)
             {
-                engine = OcrEngine.TryCreateFromLanguage(new Language(FallbackLanguage));
+                engine = OcrEngine.TryCreateFromLanguage(new Language(PreferredLanguage))
+                    ?? OcrEngine.TryCreateFromLanguage(new Language(FallbackLanguage));
             }
 
             if (engine is null)
             {
-                error = $"未找到可用的 OCR 语言包（需要 {PreferredLanguage} 或 {FallbackLanguage}；已安装：[{string.Join(", ", available)}]）。请在 Windows 设置中安装对应语言的 OCR 功能。";
+                error = $"无法创建 OCR 引擎（语言 {selection.SelectedLanguageTag}）。";
                 return null;
             }
 
             languageTag = engine.RecognizerLanguage.LanguageTag;
+            usedFallback = selection.UsedFallback;
+            fallbackNotice = selection.FallbackNotice;
+            if (selection.UsedFallback)
+            {
+                AppLog.Info($"ocr language-fallback requested={OcrLanguageModes.ToSettingsValue(requested)} selected={languageTag} notice=\"{fallbackNotice}\"");
+            }
+
             return engine;
         }
         catch (Exception ex)
@@ -70,20 +101,20 @@ internal static class OcrService
         }
     }
 
-    public static async Task<OcrRecognitionResult> RecognizeAsync(BitmapSource sourceImage)
+    public static async Task<OcrRecognitionResult> RecognizeAsync(BitmapSource sourceImage, OcrLanguageMode language = OcrLanguageMode.Auto)
     {
         ArgumentNullException.ThrowIfNull(sourceImage);
         int sourceWidth = sourceImage.PixelWidth;
         int sourceHeight = sourceImage.PixelHeight;
         if (sourceWidth <= 0 || sourceHeight <= 0)
         {
-            return OcrRecognitionResult.Failure("选区图像为空，无法识别文字。");
+            return OcrRecognitionResult.Failure("选区图像为空，无法识别文字。", requested: language);
         }
 
-        OcrEngine? engine = TryCreateEngine(out string engineLanguage, out string? engineError);
+        OcrEngine? engine = TryCreateEngine(language, out string engineLanguage, out bool usedFallback, out string? fallbackNotice, out string? engineError);
         if (engine is null)
         {
-            return OcrRecognitionResult.Failure(engineError ?? "无法创建 OCR 引擎。");
+            return OcrRecognitionResult.Failure(engineError ?? "无法创建 OCR 引擎。", requested: language, languageFallback: usedFallback, languageNotice: fallbackNotice);
         }
 
         int maxDim = checked((int)OcrEngine.MaxImageDimension);
@@ -154,13 +185,18 @@ internal static class OcrService
             }
 
             string fullText = OcrText.JoinLines(lineTexts);
-            AppLog.Info($"ocr recognized language={engineLanguage} source={sourceWidth}x{sourceHeight} target={scale.TargetWidth}x{scale.TargetHeight} scaled={scale.WasScaled} lines={lines.Count} chars={fullText.Length}");
-            return new OcrRecognitionResult(true, fullText.Length == 0, fullText, lines, engineLanguage, scale, null);
+            AppLog.Info($"ocr recognized language={engineLanguage} requested={OcrLanguageModes.ToSettingsValue(language)} fallback={usedFallback} source={sourceWidth}x{sourceHeight} target={scale.TargetWidth}x{scale.TargetHeight} scaled={scale.WasScaled} lines={lines.Count} chars={fullText.Length}");
+            return new OcrRecognitionResult(true, fullText.Length == 0, fullText, lines, engineLanguage, scale, null)
+            {
+                RequestedLanguage = language,
+                LanguageFallback = usedFallback,
+                LanguageNotice = fallbackNotice,
+            };
         }
         catch (Exception ex)
         {
             AppLog.Error("ocr recognize failed", ex);
-            return OcrRecognitionResult.Failure("OCR 识别失败：" + ex.Message, engineLanguage);
+            return OcrRecognitionResult.Failure("OCR 识别失败：" + ex.Message, engineLanguage, language, usedFallback, fallbackNotice);
         }
     }
 

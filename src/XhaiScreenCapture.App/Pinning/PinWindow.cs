@@ -12,8 +12,10 @@ using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.App.Output;
 using XhaiScreenCapture.App.Ui;
+using XhaiScreenCapture.App.Ocr;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
+using XhaiScreenCapture.Core.Ocr;
 using XhaiScreenCapture.Core.Pinning;
 
 namespace XhaiScreenCapture.App.Pinning;
@@ -21,8 +23,10 @@ namespace XhaiScreenCapture.App.Pinning;
 /// <summary>
 /// 贴图置顶窗口：无边框、置顶、不出现在任务栏/Alt+Tab；初始 100% 贴在原选区位置（物理尺寸 = 图像像素尺寸）。
 /// 左键拖动移动；滚轮以鼠标为锚点 10% 步进缩放（10%–800%）；Ctrl+滚轮调不透明度（30%–100%）；
-/// 右键菜单：复制图像 / 另存为 PNG… / 关闭；鼠标悬停时激活后按 Esc 关闭。
-/// 缩放只影响显示窗口尺寸，复制/另存为的位图始终为原始像素分辨率。
+/// v0.17 右键菜单：复制图像 / 另存为 PNG… / 提取文字 / 向右旋转 90° / 向左旋转 90° / 水平翻转 / 垂直翻转 /
+/// 鼠标穿透 / 关闭；旋转/翻转直接变换当前图像（输出保持原始分辨率、窗口中心与缩放不变）；提取文字复用 OCR 结果面板；
+/// 鼠标穿透通过 WS_EX_TRANSPARENT 使点击落到下层窗口，仅可通过托盘「取消贴图鼠标穿透」恢复，不持久化。
+/// 缩放只影响显示窗口尺寸，复制/另存为/OCR/持久化均使用当前（变换后）原始像素分辨率图像。
 /// </summary>
 internal sealed class PinWindow : Window
 {
@@ -31,13 +35,20 @@ internal sealed class PinWindow : Window
     private static readonly Brush SuccessBorderBrush = FrozenBrush(0xFF, 0x6C, 0xCB, 0x5F);
     private static readonly Brush ErrorBorderBrush = FrozenBrush(0xFF, 0xFF, 0x99, 0xA4);
 
+    private const long WsExTransparent = 0x00000020L;
+
     private readonly int _id;
-    private readonly BitmapSource _image;
     private readonly Func<string?> _saveDirectoryProvider;
     private readonly Func<string?>? _fileNameTemplateProvider;
     private readonly Action<BitmapSource>? _onPngSaved;
+    private readonly Func<OcrLanguageMode> _ocrLanguageProvider;
     private readonly Border _frameBorder;
+    private readonly Image _imageControl;
     private readonly ContextMenu _contextMenu;
+    private readonly MenuItem _clickThroughItem;
+
+    private BitmapSource _image;
+    private bool _clickThrough;
 
     private IntPtr _hwnd;
     private PixelRect _bounds;
@@ -52,7 +63,16 @@ internal sealed class PinWindow : Window
     private bool _hiddenForCapture;
     private DispatcherTimer? _flashTimer;
 
-    public PinWindow(int id, BitmapSource image, PixelRect originRect, Func<string?> saveDirectoryProvider, Func<string?>? fileNameTemplateProvider = null, Action<BitmapSource>? onPngSaved = null)
+    public PinWindow(
+        int id,
+        BitmapSource image,
+        PixelRect originRect,
+        Func<string?> saveDirectoryProvider,
+        Func<string?>? fileNameTemplateProvider = null,
+        Action<BitmapSource>? onPngSaved = null,
+        Func<OcrLanguageMode>? ocrLanguageProvider = null,
+        double initialZoom = 1.0,
+        double initialOpacity = 1.0)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(saveDirectoryProvider);
@@ -61,7 +81,11 @@ internal sealed class PinWindow : Window
         _image = image.IsFrozen ? image : image.Clone();
         _saveDirectoryProvider = saveDirectoryProvider;
         _fileNameTemplateProvider = fileNameTemplateProvider;
+        _ocrLanguageProvider = ocrLanguageProvider ?? (() => OcrLanguageMode.Auto);
         _bounds = PinZoom.InitialBounds(originRect);
+        _zoom = Math.Clamp(double.IsFinite(initialZoom) ? initialZoom : 1.0, PinZoom.MinZoom, PinZoom.MaxZoom);
+        _opacityValue = Math.Clamp(double.IsFinite(initialOpacity) ? initialOpacity : PinZoom.DefaultOpacity, PinZoom.MinOpacity, PinZoom.DefaultOpacity);
+        Opacity = _opacityValue;
 
         Title = $"xhai-pin-{id}";
         WindowStyle = WindowStyle.None;
@@ -80,14 +104,14 @@ internal sealed class PinWindow : Window
         SnapsToDevicePixels = true;
         Focusable = true;
 
-        var imageControl = new Image
+        _imageControl = new Image
         {
             Source = _image,
             Stretch = Stretch.Fill,
             IsHitTestVisible = false,
             SnapsToDevicePixels = true,
         };
-        RenderOptions.SetBitmapScalingMode(imageControl, BitmapScalingMode.HighQuality);
+        RenderOptions.SetBitmapScalingMode(_imageControl, BitmapScalingMode.HighQuality);
 
         _frameBorder = new Border
         {
@@ -97,7 +121,7 @@ internal sealed class PinWindow : Window
             BorderThickness = new Thickness(1.5),
             CornerRadius = new CornerRadius(6),
             ClipToBounds = true,
-            Child = imageControl,
+            Child = _imageControl,
             Focusable = true,
             FocusVisualStyle = null,
             IsHitTestVisible = true,
@@ -106,6 +130,7 @@ internal sealed class PinWindow : Window
         _frameBorder.PreviewMouseWheel += OnFramePreviewMouseWheel;
 
         _contextMenu = BuildContextMenu();
+        _clickThroughItem = (MenuItem)_contextMenu.Items[_contextMenu.Items.Count - 3];
         _frameBorder.ContextMenu = _contextMenu;
         ContextMenu = _contextMenu;
         Content = _frameBorder;
@@ -142,6 +167,12 @@ internal sealed class PinWindow : Window
 
     public double Zoom => _zoom;
 
+    public double PinOpacity => _opacityValue;
+
+    public BitmapSource CurrentImage => _image;
+
+    public bool IsClickThrough => _clickThrough;
+
     private double ScaleX => _scaleX > 0.1 ? _scaleX : 1.0;
 
     private double ScaleY => _scaleY > 0.1 ? _scaleY : 1.0;
@@ -163,9 +194,47 @@ internal sealed class PinWindow : Window
         saveItem.Click += (_, _) => SaveAsPng();
         menu.Items.Add(saveItem);
 
-        var separator = new Separator();
-        AppTheme.StyleDarkSeparator(separator);
-        menu.Items.Add(separator);
+        var ocrItem = new MenuItem { Header = "提取文字" };
+        AppTheme.StyleDarkMenuItem(ocrItem);
+        AutomationProperties.SetName(ocrItem, "提取文字");
+        ocrItem.Click += (_, _) => ExtractText();
+        menu.Items.Add(ocrItem);
+
+        menu.Items.Add(CreateSeparator());
+
+        var rotateRightItem = new MenuItem { Header = "向右旋转 90°" };
+        AppTheme.StyleDarkMenuItem(rotateRightItem);
+        AutomationProperties.SetName(rotateRightItem, "向右旋转 90°");
+        rotateRightItem.Click += (_, _) => ApplyTransform(PinTransformKind.RotateRight90);
+        menu.Items.Add(rotateRightItem);
+
+        var rotateLeftItem = new MenuItem { Header = "向左旋转 90°" };
+        AppTheme.StyleDarkMenuItem(rotateLeftItem);
+        AutomationProperties.SetName(rotateLeftItem, "向左旋转 90°");
+        rotateLeftItem.Click += (_, _) => ApplyTransform(PinTransformKind.RotateLeft90);
+        menu.Items.Add(rotateLeftItem);
+
+        var flipHorizontalItem = new MenuItem { Header = "水平翻转" };
+        AppTheme.StyleDarkMenuItem(flipHorizontalItem);
+        AutomationProperties.SetName(flipHorizontalItem, "水平翻转");
+        flipHorizontalItem.Click += (_, _) => ApplyTransform(PinTransformKind.FlipHorizontal);
+        menu.Items.Add(flipHorizontalItem);
+
+        var flipVerticalItem = new MenuItem { Header = "垂直翻转" };
+        AppTheme.StyleDarkMenuItem(flipVerticalItem);
+        AutomationProperties.SetName(flipVerticalItem, "垂直翻转");
+        flipVerticalItem.Click += (_, _) => ApplyTransform(PinTransformKind.FlipVertical);
+        menu.Items.Add(flipVerticalItem);
+
+        menu.Items.Add(CreateSeparator());
+
+        var clickThroughItem = new MenuItem { Header = "鼠标穿透", IsCheckable = true, IsChecked = false };
+        AppTheme.StyleDarkMenuItem(clickThroughItem);
+        AutomationProperties.SetName(clickThroughItem, "鼠标穿透");
+        clickThroughItem.Click += (_, _) => SetClickThrough(!_clickThrough);
+        menu.Items.Add(clickThroughItem);
+
+        menu.Items.Add(CreateSeparator());
 
         var closeItem = new MenuItem { Header = "关闭" };
         AppTheme.StyleDarkMenuItem(closeItem);
@@ -174,6 +243,13 @@ internal sealed class PinWindow : Window
         menu.Items.Add(closeItem);
 
         return menu;
+    }
+
+    private static Separator CreateSeparator()
+    {
+        var separator = new Separator();
+        AppTheme.StyleDarkSeparator(separator);
+        return separator;
     }
 
     /// <summary>v0.14 截图时隐藏贴图：用 ShowWindow 隐藏/恢复（不激活、不关闭，保持位置/缩放/透明度状态）。</summary>
@@ -433,6 +509,112 @@ internal sealed class PinWindow : Window
             e.Handled = true;
             AppLog.Info($"pin action=esc-close id={_id}");
             Close();
+        }
+    }
+
+    /// <summary>v0.17 鼠标穿透开关（不持久化）：WS_EX_TRANSPARENT 让点击落到下方窗口；禁用时恢复置顶显示。</summary>
+    public bool SetClickThrough(bool enabled)
+    {
+        if (_closing || _hwnd == IntPtr.Zero || _clickThrough == enabled)
+        {
+            return false;
+        }
+
+        if (enabled && _dragging)
+        {
+            EndDrag();
+        }
+
+        long exStyle = NativeMethods.GetWindowLongPtr(_hwnd, NativeMethods.GWL_EXSTYLE).ToInt64();
+        long updated = PinWindowStyles.SetClickThrough(exStyle, enabled);
+        NativeMethods.SetWindowLongPtr(_hwnd, NativeMethods.GWL_EXSTYLE, new IntPtr(updated));
+        _clickThrough = enabled;
+        _clickThroughItem.IsChecked = enabled;
+        if (!enabled)
+        {
+            RefreshScale();
+            Width = Math.Max(1, _bounds.Width) / ScaleX;
+            Height = Math.Max(1, _bounds.Height) / ScaleY;
+            ApplyCurrentBounds(show: true);
+        }
+
+        AppLog.Info($"pin action=click-through id={_id} enabled={enabled} bounds=({_bounds.X},{_bounds.Y},{_bounds.Width},{_bounds.Height})");
+        return true;
+    }
+
+    /// <summary>v0.17 旋转/翻转当前贴图图像：保持当前缩放，窗口中心不变，尺寸按变换后的图像像素与缩放适配。</summary>
+    private void ApplyTransform(PinTransformKind kind)
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        try
+        {
+            int width = _image.PixelWidth;
+            int height = _image.PixelHeight;
+            BitmapSource source = _image;
+            if (source.Format != PixelFormats.Bgra32)
+            {
+                var converted = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+                converted.Freeze();
+                source = converted;
+            }
+
+            int stride = checked(width * 4);
+            var pixels = new byte[checked(stride * height)];
+            source.CopyPixels(pixels, stride, 0);
+            byte[] transformed = PinImageTransform.TransformBgra(pixels, width, height, kind);
+            (int newWidth, int newHeight) = PinImageTransform.GetTransformedSize(width, height, kind);
+            BitmapSource newImage = BitmapSource.Create(newWidth, newHeight, 96, 96, PixelFormats.Bgra32, null, transformed, newWidth * 4);
+            newImage.Freeze();
+            _image = newImage;
+            _imageControl.Source = newImage;
+
+            (int displayWidth, int displayHeight) = PinZoom.ComputePixelSize(newWidth, newHeight, _zoom);
+            int centerX = (int)Math.Round(_bounds.X + _bounds.Width / 2.0, MidpointRounding.AwayFromZero);
+            int centerY = (int)Math.Round(_bounds.Y + _bounds.Height / 2.0, MidpointRounding.AwayFromZero);
+            _bounds = new PixelRect(centerX - displayWidth / 2, centerY - displayHeight / 2, displayWidth, displayHeight);
+            RefreshScale();
+            Width = Math.Max(1, _bounds.Width) / ScaleX;
+            Height = Math.Max(1, _bounds.Height) / ScaleY;
+            ApplyCurrentBounds(show: true);
+            AppLog.Info($"pin action=transform kind={kind} id={_id} image={newWidth}x{newHeight} zoom={_zoom:0.##} bounds=({_bounds.X},{_bounds.Y},{_bounds.Width},{_bounds.Height})");
+            FlashBorder(SuccessBorderBrush);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"pin transform failed id={_id} kind={kind}", ex);
+            FlashBorder(ErrorBorderBrush);
+        }
+    }
+
+    /// <summary>v0.17 贴图 OCR：对当前（变换后）图像打开 OCR 结果面板（使用当前 OCR 语言设置与逐行复制/可编辑能力）。</summary>
+    private void ExtractText()
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        try
+        {
+            OcrLanguageMode language = _ocrLanguageProvider();
+            AppLog.Info($"pin action=ocr-start id={_id} image={_image.PixelWidth}x{_image.PixelHeight} zoom={_zoom:0.##} language={OcrLanguageModes.ToSettingsValue(language)}");
+            var window = new OcrResultWindow(_image, language) { Owner = this };
+            window.ShowDialog();
+            AppLog.Info($"pin action=ocr-done id={_id}");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"pin ocr failed id={_id}", ex);
+            FlashBorder(ErrorBorderBrush);
+        }
+
+        if (!_closing)
+        {
+            _frameBorder.Focus();
         }
     }
 

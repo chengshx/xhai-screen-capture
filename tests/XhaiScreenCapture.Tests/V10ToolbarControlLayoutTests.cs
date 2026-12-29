@@ -32,7 +32,7 @@ public class V10ToolbarControlLayoutTests
         int ColorGroupRowCount,
         int ButtonCount);
 
-    private static LayoutSnapshot MeasureToolbar(bool showLabels, double maxWidth = 1520)
+    private static LayoutSnapshot MeasureToolbar(bool showLabels, double maxWidth = 1680)
     {
         var toolbar = new ToolbarControl();
         toolbar.SetShowLabels(showLabels);
@@ -123,17 +123,17 @@ public class V10ToolbarControlLayoutTests
     [Fact]
     public void DefaultLabels_At658And860SelectionWidth_ToolbarLayout_ColorsStayOnSameRow_AndMatchesCoreModel()
     {
-        LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: true, maxWidth: 1520));
-        ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1520, showLabels: true);
+        LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: true, maxWidth: 1680));
+        ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1680, showLabels: true);
 
-        // v0.16：自动打码加入后共 28 个按钮全部存在；两行锚定布局总高 112 DIP（与 Core 模型一致）。
-        Assert.Equal(28, snapshot.ButtonCount);
+        // v0.17：识别二维码加入后共 29 个按钮全部存在；两行锚定布局总高 112 DIP（与 Core 模型一致）。
+        Assert.Equal(29, snapshot.ButtonCount);
         Assert.Equal(ToolbarLayout.ButtonCount, snapshot.ButtonCount);
         Assert.Equal(model.HeightDip, snapshot.Height, 0.1);
         Assert.Equal(112, snapshot.Height, 0.1);
-        // 工具栏宽度按内容收缩（不再固定 1520）：v0.16 新增自动打码按钮后实测 1514 DIP（模型 1470，差异来自实际文本宽度）。
-        Assert.True(snapshot.Width < 1520);
-        Assert.InRange(snapshot.Width, 1495, 1520);
+        // 工具栏宽度按内容收缩（不再固定 1680）：v0.17 新增识别二维码后实测 1646 DIP（模型 1600，差异来自实际文本宽度）。
+        Assert.True(snapshot.Width < 1680);
+        Assert.InRange(snapshot.Width, 1625, 1680);
         Assert.Equal(9, snapshot.GroupRects.Count);
 
         // 5 种颜色严格同一行（Y 坐标一致），且为第 2 行（模型 Row=1）。
@@ -168,20 +168,22 @@ public class V10ToolbarControlLayoutTests
         }
 
         // v0.12：捕获扩展组紧接工具组（仅隔尾随分隔线，约 20 DIP 内），位于第 1 行右端并右对齐工具栏内容右边界。
-        // v0.16：捕获扩展组 4 按钮（长截图/贴图/提取文字/自动打码）。
+        // v0.17：捕获扩展组 5 按钮（长截图/贴图/提取文字/自动打码/识别二维码）。
         Rect longCapture = BoundsOf(snapshot, "长截图 (L)");
         Rect pin = BoundsOf(snapshot, "贴图 (P)");
         Rect ocr = BoundsOf(snapshot, "提取文字 (O)");
         Rect autoRedact = BoundsOf(snapshot, "自动打码 (M)");
+        Rect qr = BoundsOf(snapshot, "识别二维码 (Q)");
         Assert.Equal(toolRow, longCapture.Top, 1);
         Assert.Equal(toolRow, pin.Top, 1);
         Assert.Equal(toolRow, ocr.Top, 1);
         Assert.Equal(toolRow, autoRedact.Top, 1);
-        Assert.True(longCapture.Left < pin.Left && pin.Left < ocr.Left && ocr.Left < autoRedact.Left);
+        Assert.Equal(toolRow, qr.Top, 1);
+        Assert.True(longCapture.Left < pin.Left && pin.Left < ocr.Left && ocr.Left < autoRedact.Left && autoRedact.Left < qr.Left);
         Assert.True(longCapture.Left > tools[^1].Right);
         double toolToCaptureGap = longCapture.Left - tools[^1].Right;
         Assert.InRange(toolToCaptureGap, 12, 24);
-        Assert.InRange(snapshot.Width - autoRedact.Right, 10, 16);
+        Assert.InRange(snapshot.Width - qr.Right, 10, 16);
 
         // 分组容器（9 个 StackPanel）布局：第 1 行工具组与捕获扩展组相邻（group[3].Right == group[7].Left），
         // 第 2 行 4 组 space-between 等间距（group[4] 颜色 / [5] 线宽 / [6] 撤销重做 / [8] 操作组），两端贴内容边界。
@@ -197,11 +199,11 @@ public class V10ToolbarControlLayoutTests
         // UseLayoutRounding 会按整像素取整，组间距允许 ≤1 px 舍入差。
         Assert.True(Math.Abs(groupGap1 - groupGap2) <= 1.01);
         Assert.True(Math.Abs(groupGap1 - groupGap3) <= 1.01);
-        Assert.InRange(groupGap1, 20, 140);
-        Assert.InRange(groupGap2, 20, 140);
-        Assert.InRange(groupGap3, 20, 140);
-        Assert.True(groupGap1 <= 140);
-        Assert.True(groupGap1 < 145); // 无大空洞（远小于 v0.11 的 350 DIP；v0.16 第 1 行变宽后模型间距 117.3）
+        Assert.InRange(groupGap1, 20, 190);
+        Assert.InRange(groupGap2, 20, 190);
+        Assert.InRange(groupGap3, 20, 190);
+        Assert.True(groupGap1 <= 190);
+        Assert.True(groupGap1 < 195); // 无大空洞（远小于 v0.11 的 350 DIP；v0.17 第 1 行变宽后模型间距 160.7）
 
         // 线宽 / 撤销重做位于第 2 行（模型 Row=1），颜色组整组不拆。
         foreach (string name in new[] { "线宽 细", "线宽 中", "线宽 粗", "撤销 (Ctrl+Z)", "重做 (Ctrl+Y)" })
@@ -220,7 +222,7 @@ public class V10ToolbarControlLayoutTests
         Rect redo = BoundsOf(snapshot, "重做 (Ctrl+Y)");
         Assert.True(save.Left > redo.Right);
         Assert.True(cancel.Right <= snapshot.Width - 8 + 0.5);
-        Assert.Equal(autoRedact.Right, cancel.Right, 1);
+        Assert.Equal(qr.Right, cancel.Right, 1);
         Assert.True(BoundsOf(snapshot, "工具 矩形").Left >= 8 - 0.5);
         Assert.True(secondRow + 44 <= snapshot.Height - 8 + 0.5);
     }
@@ -228,9 +230,9 @@ public class V10ToolbarControlLayoutTests
     [Fact]
     public void DefaultLabels_ShrinksToContent_AndRow2Justified_NoLargeGaps()
     {
-        LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: true, maxWidth: 1520));
+        LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: true, maxWidth: 1680));
         Assert.Equal(112, snapshot.Height, 0.1);
-        Assert.True(snapshot.Width < 1520);
+        Assert.True(snapshot.Width < 1680);
 
         // 第一行工具与捕获扩展之间只有正常分隔线（按钮间距 ≤24 DIP），不再有 ~170 DIP 空洞。
         double toolToCapture = BoundsOf(snapshot, "长截图 (L)").Left - BoundsOf(snapshot, "工具 区域马赛克").Right;
@@ -245,23 +247,23 @@ public class V10ToolbarControlLayoutTests
             groups[6].Left - groups[5].Right,
             groups[8].Left - groups[6].Right,
         };
-        Assert.All(gaps, gap => Assert.InRange(gap, 20, 140));
+        Assert.All(gaps, gap => Assert.InRange(gap, 20, 190));
         Assert.True(Math.Abs(gaps[0] - gaps[1]) <= 1.01);
         Assert.True(Math.Abs(gaps[0] - gaps[2]) <= 1.01);
-        Assert.True(gaps.Max() <= 140);
+        Assert.True(gaps.Max() <= 190);
         Assert.Equal(snapshot.Width - 11, groups[8].Right, 1);
     }
 
     [Fact]
     public void IconsOnly_At1520_IsSingleRow_WithActionsAtRight_AndMatchesCoreModel()
     {
-        LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: false, maxWidth: 1520));
-        ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1520, showLabels: false);
+        LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: false, maxWidth: 1680));
+        ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1680, showLabels: false);
 
-        Assert.Equal(28, snapshot.ButtonCount);
+        Assert.Equal(29, snapshot.ButtonCount);
         Assert.Equal(model.HeightDip, snapshot.Height, 0.1);
         Assert.Equal(60, snapshot.Height, 0.1);
-        Assert.Equal(1520, snapshot.Width, 0.5); // v0.16 纯图标单行下限 1520（28 按钮估算 1502）
+        Assert.Equal(1680, snapshot.Width, 0.5); // v0.17 纯图标单行下限 1680（29 按钮估算 1552）
         Assert.Equal(1, snapshot.ColorGroupRowCount);
 
         // 纯图标模式全部按钮在同一行，5 色仍同行。
@@ -273,8 +275,8 @@ public class V10ToolbarControlLayoutTests
         Rect done = BoundsOf(snapshot, "完成并复制到剪贴板 (Enter)");
         Rect cancel = BoundsOf(snapshot, "取消截图 (Esc)");
         Assert.True(save.Left < done.Left && done.Left < cancel.Left);
-        Assert.True(save.Left > BoundsOf(snapshot, "自动打码 (M)").Right);
-        Assert.True(cancel.Right <= 1520 - 8 + 0.5);
+        Assert.True(save.Left > BoundsOf(snapshot, "识别二维码 (Q)").Right);
+        Assert.True(cancel.Right <= 1680 - 8 + 0.5);
         Assert.Equal(snapshot.Buttons.Max(button => button.Bounds.Right), cancel.Right, 1);
     }
 
@@ -285,7 +287,7 @@ public class V10ToolbarControlLayoutTests
         ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1184, showLabels: true);
         Assert.False(model.IsTwoRowLayout);
 
-        Assert.Equal(28, snapshot.ButtonCount);
+        Assert.Equal(29, snapshot.ButtonCount);
         Assert.Equal(1, snapshot.ColorGroupRowCount);
         Assert.Equal(1184, snapshot.Width, 0.5); // 窄宽回退保持最大可用宽，不强求均布
         Assert.True(snapshot.Height > 112);
@@ -300,12 +302,14 @@ public class V10ToolbarControlLayoutTests
         Rect pin = BoundsOf(snapshot, "贴图 (P)");
         Rect ocr = BoundsOf(snapshot, "提取文字 (O)");
         Rect autoRedact = BoundsOf(snapshot, "自动打码 (M)");
+        Rect qr = BoundsOf(snapshot, "识别二维码 (Q)");
         double toolRow = BoundsOf(snapshot, "工具 矩形").Top;
         Assert.Equal(longCapture.Top, pin.Top, 1);
         Assert.Equal(longCapture.Top, ocr.Top, 1);
         Assert.Equal(longCapture.Top, autoRedact.Top, 1);
+        Assert.Equal(longCapture.Top, qr.Top, 1);
         Assert.True(longCapture.Top > toolRow + 20);
-        Assert.True(longCapture.Left < pin.Left && pin.Left < ocr.Left && ocr.Left < autoRedact.Left);
+        Assert.True(longCapture.Left < pin.Left && pin.Left < ocr.Left && ocr.Left < autoRedact.Left && autoRedact.Left < qr.Left);
 
         // 保存/完成/取消在最后一行右侧，所有按钮都在工具栏宽度内。
         Rect save = BoundsOf(snapshot, "保存 PNG (Ctrl+S)");
@@ -322,5 +326,6 @@ public class V10ToolbarControlLayoutTests
             Assert.True(button.Bounds.Right <= 1184 + 0.5);
         });
     }
+
 
 }

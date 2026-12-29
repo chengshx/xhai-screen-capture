@@ -26,6 +26,8 @@ using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.History;
 using XhaiScreenCapture.Core.Input;
+using XhaiScreenCapture.Core.Ocr;
+using XhaiScreenCapture.Core.Pinning;
 using XhaiScreenCapture.Core.Settings;
 
 namespace XhaiScreenCapture;
@@ -75,6 +77,7 @@ public partial class XhaiApp : System.Windows.Application
     private bool _fullscreenCaptureBusy;
     private bool _silentStartup;
     private bool _exiting;
+    private bool _pinsPersistedOnExit;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -188,7 +191,8 @@ public partial class XhaiApp : System.Windows.Application
             onDelayedCapture: () => Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.Region, "tray-delay", startTimestamp: null)), DispatcherPriority.Input),
             onHistory: () => Dispatcher.BeginInvoke(new Action(OpenHistoryWindow)),
             onSettings: () => Dispatcher.BeginInvoke(new Action(OpenSettingsWindow)),
-            onExit: () => Dispatcher.BeginInvoke(new Action(ExitApplication)));
+            onExit: () => Dispatcher.BeginInvoke(new Action(ExitApplication)),
+            onCancelPinClickThrough: () => Dispatcher.BeginInvoke(new Action(CancelPinClickThrough)));
 
         _tray.Install(AppBrand.TrayTooltip(gesture.ToDisplayString()), gesture.ToDisplayString());
         _tray.SetDelaySeconds(_settings.CaptureDelaySeconds);
@@ -252,6 +256,27 @@ public partial class XhaiApp : System.Windows.Application
                 _tray.ShowBalloon(AppBrand.Name, warning, warning: true);
             }
         }
+
+        // v0.17：启动时恢复上次退出保存的贴图（默认开；索引损坏/缺图容错，仅记录警告）。
+        if (_settings.RestorePinsOnStartup)
+        {
+            try
+            {
+                var pinStore = new PinStateStore(GetPinsDirectoryPath());
+                int restored = _pinManager.RestoreFromStore(pinStore);
+                AppLog.Info($"pins startup-restore enabled=True restored={restored} dir=\"{pinStore.DirectoryPath}\"");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("pins startup restore failed", ex);
+            }
+        }
+        else
+        {
+            AppLog.Info("pins startup-restore skipped reason=disabled");
+        }
+
+        AppLog.Info($"v0.17 settings ocrLanguage={OcrLanguageModes.ToSettingsValue(_settings.OcrLanguage)} restorePinsOnStartup={_settings.RestorePinsOnStartup}");
 
         // 空闲时在屏幕外预热一次，消除首次热键的 JIT / 模板 / 字体冷启动开销。
         Warmup.Schedule(Dispatcher);
@@ -1185,6 +1210,8 @@ public partial class XhaiApp : System.Windows.Application
                 CaptureDelaySeconds = requested.CaptureDelaySeconds,
                 IncludeCursor = requested.IncludeCursor,
                 HidePinsOnCapture = requested.HidePinsOnCapture,
+                OcrLanguage = Enum.IsDefined(requested.OcrLanguage) ? requested.OcrLanguage : OcrLanguageMode.Auto,
+                RestorePinsOnStartup = requested.RestorePinsOnStartup,
             };
 
             try
@@ -1221,7 +1248,7 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             UpdateTrayHotkeyUi();
-            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged}");
+            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} ocrLanguage={OcrLanguageModes.ToSettingsValue(final.OcrLanguage)} restorePinsOnStartup={final.RestorePinsOnStartup} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged}");
             return SettingsApplyResult.Ok("设置已保存", warning);
         }
         catch (Exception ex)
@@ -1306,13 +1333,30 @@ public partial class XhaiApp : System.Windows.Application
             "XhaiScreenCapture",
             "history");
 
+    private static string GetPinsDirectoryPath() =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "XhaiScreenCapture",
+            "pins");
+
     private PinManager EnsurePinManager()
     {
         _pinManager ??= new PinManager(
             () => _settings.SaveDirectory,
             () => _settings.FileNameTemplate,
-            OnPinPngSaved);
+            OnPinPngSaved,
+            () => _settings.OcrLanguage);
         return _pinManager;
+    }
+
+    /// <summary>v0.17 托盘「取消贴图鼠标穿透」：恢复全部贴图交互（穿透不持久化）。</summary>
+    private void CancelPinClickThrough()
+    {
+        int changed = _pinManager?.DisableAllClickThrough("tray") ?? 0;
+        _tray?.ShowBalloon(
+            AppBrand.Name,
+            changed > 0 ? $"已取消 {changed} 个贴图的鼠标穿透，可继续拖动/缩放/右键操作。" : "当前没有开启鼠标穿透的贴图。",
+            warning: false);
     }
 
     /// <summary>贴图另存为 PNG 成功后的回调：记录历史（来源=贴图），并按「保存时同时复制到剪贴板」复制同一图像。</summary>
@@ -1581,12 +1625,48 @@ public partial class XhaiApp : System.Windows.Application
 
         _countdown = null;
         _session = null;
+        // v0.17：必须在 Shutdown 关闭全部窗口之前保存仍存在的贴图（WPF 在 OnExit 前已关闭窗口并触发 pin Closed）。
+        PersistPinsOnExit("exit-requested");
         Shutdown(0);
+    }
+
+    /// <summary>v0.17 退出时保存/清空贴图持久化（关闭开关时清空，不保留旧快照）。</summary>
+    private void PersistPinsOnExit(string reason)
+    {
+        if (_pinsPersistedOnExit || _pinManager is null)
+        {
+            return;
+        }
+
+        _pinsPersistedOnExit = true;
+        try
+        {
+            var pinStore = new PinStateStore(GetPinsDirectoryPath());
+            if (_settings.RestorePinsOnStartup)
+            {
+                AppLog.Info($"pins persist-on-exit reason={reason} count={_pinManager.Count}");
+                _pinManager.SaveToStore(pinStore);
+            }
+            else
+            {
+                AppLog.Info($"pins persist-on-exit reason={reason} cleared reason=restore-disabled");
+                _pinManager.ClearStore(pinStore);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("save pins on exit failed", ex);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         _exiting = true;
+        // 若未经 ExitApplication 直接进入关闭流程，仍尽量保存当前贴图（通常此时窗口已被 WPF 关闭，列表为空则不动磁盘）。
+        if (!_pinsPersistedOnExit && _pinManager is { Count: > 0 })
+        {
+            PersistPinsOnExit("on-exit");
+        }
 
         try
         {

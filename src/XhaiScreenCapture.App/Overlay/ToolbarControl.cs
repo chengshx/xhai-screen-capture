@@ -339,6 +339,8 @@ internal sealed class ToolbarControl : Border
 
     public event Action? AutoRedactClicked;
 
+    public event Action? QrClicked;
+
     public event Action? CancelClicked;
 
     public bool ShowLabels => _showLabels;
@@ -530,6 +532,10 @@ internal sealed class ToolbarControl : Border
         Button autoRedactButton = CreateIconButton(CreateIconData("M2.5 8 C4 5 6 3.8 8 3.8 C10 3.8 12 5 13.5 8 C12 11 10 12.2 8 12.2 C6 12.2 4 11 2.5 8 Z M5.8 8 A2.2 2.2 0 1 1 10.2 8 A2.2 2.2 0 1 1 5.8 8 Z M2.8 2.8 L13.2 13.2"), "自动打码", "自动打码 (M)", "自动打码 (M)");
         autoRedactButton.Click += (_, _) => AutoRedactClicked?.Invoke();
         group.Children.Add(autoRedactButton);
+
+        Button qrButton = CreateIconButton(CreateIconData("M2.5 2.5 H6.2 V6.2 H2.5 Z M3.4 3.4 H5.3 V5.3 H3.4 Z M9.8 2.5 H13.5 V6.2 H9.8 Z M10.7 3.4 H12.6 V5.3 H10.7 Z M2.5 9.8 H6.2 V13.5 H2.5 Z M3.4 10.7 H5.3 V12.6 H3.4 Z M9.8 9.8 H11.2 V11.2 H9.8 Z M12.2 9.8 H13.5 V11.2 H12.2 Z M11.1 11.1 H12.5 V12.5 H11.1 Z M12.6 12.2 H13.5 V13.5 H12.6 Z M9.8 12.4 H10.7 V13.5 H9.8 Z"), "识别二维码", "识别二维码 (Q)", "识别二维码 (Q)");
+        qrButton.Click += (_, _) => QrClicked?.Invoke();
+        group.Children.Add(qrButton);
 
         return group;
     }
