@@ -1,4 +1,4 @@
-# 便捷截屏小工具（xhai-screen-capture）v0.14
+# 便捷截屏小工具（xhai-screen-capture）v0.15
 
 一个面向 Windows 的轻量桌面截图工具（中文名 **便捷截屏小工具**，项目代号 **xhai-screen-capture**）：C# + WPF，纯 Win32 P/Invoke 实现托盘、全局热键、窗口识别、屏幕捕获、输入过滤、长截图滚动拼接与开机自启；OCR 使用系统内置 `Windows.Media.Ocr`，**不引入任何第三方 NuGet 包**。目标体验参考 PC 微信截图（Alt+A）：一键冻结全屏、悬停选窗或拖拽框选、即时标注、放大镜取色、边缘/窗口吸附、长截图、贴图置顶、OCR 提取文字、Enter 复制、Ctrl+S 保存；并提供自包含单文件发布、简体中文安装向导与每用户安装程序。
 
@@ -7,8 +7,17 @@
 ## 名称与项目代号
 
 - **用户可见中文名**：`便捷截屏小工具`（托盘 tooltip、设置/OCR/长截图窗口标题、关于、消息框、单实例提示、安装向导、开始菜单/桌面快捷方式、卸载项、exe 的 ProductName/FileDescription 等）。
-- **项目代号与兼容标识（保持 v0.1–v0.3 不变，避免用户数据与自启失效）**：仓库/项目代号 `xhai-screen-capture`；可执行文件名 `XhaiScreenCapture.exe`；安装包文件名 `XhaiScreenCapture-Setup-0.14.0.exe`；安装目录 `%LOCALAPPDATA%\Programs\xhai-screen-capture`；设置/日志目录 `%APPDATA%\XhaiScreenCapture`、`%LOCALAPPDATA%\XhaiScreenCapture`；开机自启 Run 值名 `XhaiScreenCapture`。
-- **文案集中管理**：应用代码内所有用户可见名称/版本/作者来自 Core `XhaiScreenCapture.Core.Branding.AppBrand`（`Name` / `Version` / `Author` / `WindowTitle(...)` / `AboutTitle` / `TrayTooltip(...)` 等），关于页功能清单来自 Core `FeatureCatalog`；安装脚本 `installer/xhai-screen-capture.iss` 的 `#define MyAppName` 与安装/卸载文案同步为「便捷截屏小工具」；csproj 的 `Product/AssemblyTitle/Description`、`FileVersion=0.14.0.0` 同步。
+- **项目代号与兼容标识（保持 v0.1–v0.3 不变，避免用户数据与自启失效）**：仓库/项目代号 `xhai-screen-capture`；可执行文件名 `XhaiScreenCapture.exe`；安装包文件名 `XhaiScreenCapture-Setup-0.15.0.exe`；安装目录 `%LOCALAPPDATA%\Programs\xhai-screen-capture`；设置/日志目录 `%APPDATA%\XhaiScreenCapture`、`%LOCALAPPDATA%\XhaiScreenCapture`；开机自启 Run 值名 `XhaiScreenCapture`。
+- **文案集中管理**：应用代码内所有用户可见名称/版本/作者来自 Core `XhaiScreenCapture.Core.Branding.AppBrand`（`Name` / `Version` / `Author` / `WindowTitle(...)` / `AboutTitle` / `TrayTooltip(...)` 等），关于页功能清单来自 Core `FeatureCatalog`；安装脚本 `installer/xhai-screen-capture.iss` 的 `#define MyAppName` 与安装/卸载文案同步为「便捷截屏小工具」；csproj 的 `Product/AssemblyTitle/Description`、`FileVersion=0.15.0.0` 同步。
+
+## v0.15 新增（截图历史面板、自动动作开关、马赛克增强）
+
+版本 `0.15.0`，按「第 5 类（外观与分发）先等等，其余按推荐逐步推进」的第 2 批需求完成 3 项功能，保留 v0.1–v0.14 全部功能不回归：
+
+- **截图历史**：新设置 `historyEnabled`（默认 **true**）开启时，每次成功输出最终 PNG 记一条历史：复制（Enter / 完成 / 双击）、全屏热键复制、Ctrl+S 保存（截图/长截图）、贴图另存为（历史来源类型分别记 截图/长截图/贴图/全屏；同一用户动作的自动动作副作用不重复记，详见 §18）。PNG 与 `history.json` 索引存于 `%LOCALAPPDATA%\XhaiScreenCapture\history\`，保留最近 **50** 条，超出自动淘汰最旧并删除 PNG；写失败仅日志不影响主流程；索引缺失/损坏/含无效条目时容错（忽略坏条目/扫描 PNG 重建）；关闭后不再新增，已有历史仍可查看/清理。托盘右键新增「截图历史…」（位于「截图」与「设置…」之间），打开风格 A 独立窗口 `截图历史 - 便捷截屏小工具`（860×560、可滚动、自绘 Win11 标题栏与关闭按钮）：缩略图网格显示缩略图/时间/尺寸/类型（`历史条目 1…`），选中后可 `复制图像` / `贴图` / `打开所在文件夹` / `另存为` / `删除`，另有 `清空历史`、`关闭` 与空状态「暂无截图历史」；「贴图」复用 `PinWindow`/`PinManager`，「复制图像」走既有 `ClipboardWriter` 多格式剪贴板。
+- **自动动作开关**：设置→功能开关新增两个默认关闭的开关：`copyOnSave`（`保存时同时复制到剪贴板`）——Ctrl+S/保存 PNG（截图、长截图、贴图另存为）成功后把同一张合成图同时写入剪贴板；`autoSaveOnCopy`（`复制时自动保存到保存目录`）——Enter/完成/双击/长截图复制/全屏热键复制成功后，用当前保存目录与文件名模板直接保存 PNG（不弹对话框；文件名冲突自动追加 `_2`、`_3`…，绝不覆盖已有文件；保存失败只提示/日志，不影响复制）。防递归：`copyOnSave` 触发的复制不再触发 `autoSaveOnCopy`，`autoSaveOnCopy` 产生的保存不再触发 `copyOnSave`（`AutoActionPolicy` 纯逻辑 + 单测）。
+- **马赛克增强**：新设置 `mosaicStyle`（`pixelate` 像素化默认 / `blur` 高斯模糊）与 `mosaicSize`（`small` 6 / `medium` 10 默认 / `large` 16 物理像素；高斯模糊为对应半径与高斯核）；作用于涂抹马赛克与区域马赛克的预览和导出（共用 `FrozenFrame.GetMosaic` + `AnnotationRenderer`/`ExportComposer` 样式 provider，像素一致）。每条马赛克标注在创建时记录当时的 `Style` 与 `BlockSize`（`MosaicAnnotation`/`RegionMosaicAnnotation` 新属性，默认像素化 10），移动/改色/改宽/撤销/重做保持原样；修改设置只影响之后新画的标注（新会话 `CaptureOptions` 读取设置）。设置→功能开关页新增「马赛克样式」（像素化/高斯模糊）与「马赛克强度 / 块大小」（小/中/大）分段按钮。
+- **设置/持久化/版本**：`settings.json` 新增 `historyEnabled`（默认 true）、`copyOnSave`/`autoSaveOnCopy`（默认 false）、`mosaicStyle`（默认 `pixelate`）、`mosaicSize`（默认 `medium`）；旧 v0.14 及更早配置缺失时使用默认值无警告，非法回退默认并逐字段警告；`settingsVersion` 保持 2。新增 Core `MosaicModes`/`MosaicPixelator.GaussianBlur`、`History` 存储、`AutoActionPolicy` 与 App `HistoryWindow` 等；版本 `0.15.0`，Debug/Release 0 警告 0 错误，测试 **728/728** 通过（原 658 + 新增 `V15FeaturesTests.cs` 70 用例）；实机验收与安装器 0.14.0→0.15.0 升级验证见 `ACCEPTANCE.md`。
 
 ## v0.14 新增（标注可编辑、选区整体拖动、延时截图+全屏热键、包含光标、隐藏贴图）
 
@@ -198,11 +207,11 @@
 - **打包与安装程序**：新增 `publish.ps1` / `publish.cmd`（`dotnet publish -c Release -r win-x64 --self-contained true` 单文件压缩）输出 `dist\win-x64\XhaiScreenCapture.exe`；新增 Inno Setup 6 脚本 `installer\xhai-screen-capture.iss`，实际编译出 `dist\XhaiScreenCapture-Setup-0.3.0.exe`。每用户安装到 `%LOCALAPPDATA%\Programs\xhai-screen-capture`（无需管理员），创建开始菜单快捷方式与可选桌面快捷方式、可选立即运行、卸载器；卸载删除安装文件/快捷方式与 `HKCU\...\Run\XhaiScreenCapture` 自启值，**保留**用户设置/日志/截图。自包含版本开机自启直接写安装后 exe 路径（无 cmd 包装）；非自包含开发构建保留 v0.2 的 `cmd.exe` 包装 `DOTNET_ROOT` 逻辑。
 - **版本与测试**：版本 `0.3.0`；测试从 250 增至 **316** 个（v0.3 新增 66 个纯逻辑/渲染测试）。Debug/Release 均 0 警告 0 错误。
 
-## 功能（v0.14）
+## 功能（v0.15）
 
 ### 1. 常驻与唤起
 - 单实例：`Local\XhaiScreenCapture.SingleInstance` Mutex；普通重复启动弹出主题化提示框（标题「便捷截屏小工具」，正文「便捷截屏小工具已在运行。…」）后退出；`--autostart` 触发的重复实例静默退出。
-- 托盘：`Shell_NotifyIcon` 原生托盘图标（v0.7 科技感新 `app.ico`），tooltip 使用「便捷截屏小工具 — Alt+A 截图，双击打开设置，右键菜单」（热键不可用时为「… — 全局热键不可用，请双击托盘或右键“设置…”更换热键」）。**v0.7 起左键双击打开设置窗口**（与右键「设置…」一致；设置已打开时置前不重复弹窗，日志 `tray-double-click action=settings`），不再触发截图；右键菜单保持「截图 (热键)」「设置…」「退出」，v0.14 起当延时 >0 时额外显示「延时截图（N 秒）」（延时 0 时隐藏）；截图由 Alt+A、托盘菜单「截图」或「延时截图（N 秒）」触发（均遵守延时设置）；启动、热键冲突、配置损坏时使用托盘气泡提示（原生 Windows 11 风格；`--autostart` 静默启动时不弹气泡，只写日志）。
+- 托盘：`Shell_NotifyIcon` 原生托盘图标（v0.7 科技感新 `app.ico`），tooltip 使用「便捷截屏小工具 — Alt+A 截图，双击打开设置，右键菜单」（热键不可用时为「… — 全局热键不可用，请双击托盘或右键“设置…”更换热键」）。**v0.7 起左键双击打开设置窗口**（与右键「设置…」一致；设置已打开时置前不重复弹窗，日志 `tray-double-click action=settings`），不再触发截图；右键菜单顺序：「截图 (热键)」→（延时 >0 时）「延时截图（N 秒）」→ 分隔线 →「截图历史…」（v0.15）→「设置…」→「退出」；截图由 Alt+A、托盘菜单「截图」或「延时截图（N 秒）」触发（均遵守延时设置）；启动、热键冲突、配置损坏时使用托盘气泡提示（原生 Windows 11 风格；`--autostart` 静默启动时不弹气泡，只写日志）。
 - 全局热键：默认 `Alt+A`（`RegisterHotKey` + `MOD_NOREPEAT`）。
   - 热键被占用时不崩溃：气泡 + 托盘提示，仍可使用托盘菜单；自定义热键失败自动回退 `Alt+A`。
   - `--hotkey` 命令行参数覆盖本次会话；`settings.json` 的 `hotkey` 为持久化配置；优先级：命令行 > 设置 > 默认 `Alt+A`。
@@ -243,6 +252,10 @@
 - **v0.14 选择工具与标注编辑**：
   - 选择工具下点击标注选中（单选；高亮为青色虚线选框 + 阴影 + 四角白色控制点，单选保持一个，工具栏高亮该标注实际颜色/线宽）；拖动选中标注移动；方向键 1px / `Shift+方向键` 10px（选中标注时移动标注，未选中时仍微移选区）；`Delete`/`Backspace` 删除（Ctrl+Z 恢复）；选中后点击工具栏颜色/线宽修改选中标注（未选中时为当前绘制默认色/线宽）；文字标注双击或按 Enter 重编辑，确认后更新（空文本/未修改忽略，Esc 取消保持原文）；点选区空白/点选区外/切换其他工具取消选中。支持全部 10 种标注（矩形/椭圆/箭头/直线/画笔/高亮/序号/文字/马赛克/区域马赛克；区域马赛克拖动后像素化区域随之移动；马赛克颜色/线宽保留属性）。非选择工具下原有绘制/双击复制/快捷键等交互不变；默认启动工具仍为矩形。
   - Core `AnnotationEditing`：全部 10 种标注 `Translate`/`Recolor`/`Restyle`/`TextAnnotation WithText`/`GetBounds`/`HitTest`（顶层优先、容差按 `renderScale` 缩放、文字按排版区域近似命中）。`AnnotationHistory` 改为操作后完整标注快照栈：`Add`/`Replace`/`RemoveAt` 均入栈，撤销/重做恢复全部标注及顺序；超过容量仍丢弃最早标注；`UndoCount` 为撤销步数（`Replace` 同值不新增步骤）。
+- **v0.15 马赛克增强（像素化 / 高斯模糊 + 三档强度）**：
+  - 设置 `mosaicStyle`（像素化默认 / 高斯模糊）与 `mosaicSize`（小 6 / 中 10 / 大 16 物理像素）在设置→功能开关页以分段按钮配置；仅影响之后新画的涂抹马赛克与区域马赛克标注（每次截图会话开始时由 `CaptureOptions` 快照设置）。
+  - 每条 `MosaicAnnotation`/`RegionMosaicAnnotation` 在创建时记录 `Style` 与 `BlockSize`（默认像素化/10，旧标注语义不变）；移动/改色/改宽/删改/撤销/重做均通过 `with` 保留原样式与大小。
+  - 像素化：`MosaicPixelator.Pixelate` 按块（6/10/16）取平均；高斯模糊：`MosaicPixelator.GaussianBlur` 可分离高斯核（半径=6/10/16，σ=radius/2，边界夹紧，输出紧凑 BGRA、alpha=255；大图并行）。`FrozenFrame.GetMosaic(style,size)` 按样式/大小惰性缓存；`AnnotationRenderer.DrawOne`/`ExportComposer.Compose` 通过 `mosaicBitmapProvider` 取对应样式位图（旧 `pixelatedBitmapProvider` 仅兼容像素化调用），预览与导出逐像素一致。
 - **现有工具**：矩形/椭圆/箭头/画笔拖拽绘制（当前颜色/线宽，阴影 + 圆头）；文字工具点击后在原位置显示输入框（IME 恢复、Enter 提交、Esc 取消）；马赛克涂抹笔刷用整帧像素化画刷沿路径描边（块大小 10 物理像素）；所有标注可撤销/重做（`AnnotationHistory` 100 步），预览与导出共用 `AnnotationRenderer`（输出 1:1 物理像素）。
 - **v0.8 新增**：
   - **区域马赛克**：拖拽矩形松开后对矩形范围整块像素化（块大小 10 物理像素，与笔刷共用 `MosaicPixelator`/`FrozenFrame.GetPixelated`/`AnnotationRenderer` 管线，预览=导出）；可多次、撤销/重做；保留涂抹马赛克。
@@ -325,15 +338,15 @@
 ### 11. 设置页
 
 - **入口/窗体**：托盘右键「设置…」或左键双击托盘图标；打开 **900×600 DIP 固定窗口**，标题 `设置 - 便捷截屏小工具`（只出现于自绘标题栏：新应用图标 + 标题 + 右上关闭按钮；DWM 圆角、浅色细边、无 Mica 灰底）。覆盖层打开期间不新开设置窗口；模态、可键盘操作。
-- **v0.8 风格 A · 精致浅色布局（v0.9–v0.14 沿用并微调）**：浅蓝渐变底 + 辉光、白色圆角卡片（`#E4ECF7` 边/柔和蓝阴影）、蓝青渐变强调；左侧 **206 DIP** 侧栏仅「首选项」小标 + 5 个导航项（**12 DIP 简洁小图标，无彩色大色块/无左侧竖条**；选中浅蓝渐变底 + 粗体）+ 底部 `v0.14.0 · 作者 chengshx` 胶囊；右侧「图标块 + 页面标题 + 说明」+ 可滚动页面 + 底部固定提示与「取消 / 保存」。
+- **v0.8 风格 A · 精致浅色布局（v0.9–v0.15 沿用并微调）**：浅蓝渐变底 + 辉光、白色圆角卡片（`#E4ECF7` 边/柔和蓝阴影）、蓝青渐变强调；左侧 **206 DIP** 侧栏仅「首选项」小标 + 5 个导航项（**12 DIP 简洁小图标，无彩色大色块/无左侧竖条**；选中浅蓝渐变底 + 粗体）+ 底部 `v0.15.0 · 作者 chengshx` 胶囊；右侧「图标块 + 页面标题 + 说明」+ 可滚动页面 + 底部固定提示与「取消 / 保存」。
 - **5 个分类与控件**：
   1. **截图与热键（v0.9：状态只在右侧一处；v0.14 新增全屏热键与延时截图）**：当前热键卡（`热键输入框` 为立体键帽展示，点击可聚焦内联编辑/录制，行为与 UIA 名保留；`录制热键` 主按钮；右上角**唯一状态胶囊** + 红色/琥珀警示条 + 操作说明；不再有键帽下方左侧状态行）；**全屏截图热键卡**（`全屏热键输入框` 同款立体键帽 + `录制全屏热键` 主按钮 + `清空全屏热键` Ghost 按钮，留空即禁用；右侧状态胶囊「已注册/可用/已禁用/与截图热键冲突/被占用/热键无效」+ 警示条；与主热键共用一次只录制一个目标的记录状态机，Esc 取消录制恢复原值；实时 `HotkeyProbe` 占用探测与与主热键冲突校验，保存失败回滚）；**延时截图卡**（标题与四档分段按钮同行以便首屏可见：`延时截图 无延时` / `延时截图 3 秒` / `延时截图 5 秒` / `延时截图 10 秒`，选中强调渐变色）；「快捷键速查」两列 10 条（含 `G 多边形截图`、`Backspace 多边形撤销`、Esc 取消截图等）。占用实时探测/禁用保存/释放恢复/保存回滚同 v0.4–v0.8；说明文字不再含「当前生效热键：…」前缀。
   2. **保存**：`保存目录输入框` + `更改保存目录` + `恢复默认目录` + 默认/当前目录说明；**「截图文件命名格式」卡**：`截图文件命名格式输入框`（默认 `{type}_{yyyyMMdd}_{HHmmss}`）、`恢复默认文件名格式`、占位符提示、实时预览三种类型（`截图/长截图/贴图`）的生成文件名示例、示例时间与下一个流水号、模板状态胶囊（默认/自定义/模板无效）。占位符 `{type}`（截图/长截图/贴图）、`{yyyy} {MM} {dd} {HH} {mm} {ss}`、`{yyyyMMdd}`、`{HHmmss}`、`{seq}`；扩展名 `.png` 自动添加。**校验**：空、仅点号/空格、`\ / : * ? " < > |`、控制字符、未知/未闭合占位符、生成名以点号/空格结尾、模板 >120 字符或基础名 >160 字符 → 实时红字提示，点击保存时拒绝并在底部显示错误（切到保存页聚焦）；`settings.json` 缺失字段用默认无警告、非法值回退默认并警告；保存应用后立即用于截图/长截图/贴图另存为默认文件名。
-  3. **功能开关**：图标行 + 胶囊 ToggleSwitch（`开机自启` 带「静默常驻托盘」小标、`启用放大镜`、`启用边缘吸附`、v0.14 `截图时包含鼠标指针`、`截图时隐藏贴图`）+ 吸附阈值步进器（`减少吸附阈值`/`吸附阈值` 输入/`增加吸附阈值`；1–32 默认 8；关闭吸附时禁用）。
+  3. **功能开关**：图标行 + 胶囊 ToggleSwitch（`开机自启` 带「静默常驻托盘」小标、`启用放大镜`、`启用边缘吸附`、v0.14 `截图时包含鼠标指针`、`截图时隐藏贴图`、v0.15 `记录截图历史`（带「默认开启」小标）、`保存时同时复制到剪贴板`、`复制时自动保存到保存目录`）+ 吸附阈值步进器（`减少吸附阈值`/`吸附阈值` 输入/`增加吸附阈值`；1–32 默认 8；关闭吸附时禁用）+ v0.15 分段行：**马赛克样式**（`马赛克样式 像素化`/`马赛克样式 高斯模糊`）与 **马赛克强度 / 块大小**（`马赛克强度 小`/`中`/`大`，说明 6/10/16 物理像素与高斯半径）（页面在 ScrollViewer 内滚动，新行位于功能开关页下方）。
   4. **界面与外观**：集成 `Aa` 字体输入框（`界面字体选择框`）+ `展开字体列表` + `恢复默认（等线）` + 当前使用状态胶囊 + 字体预览框 + 字体本机列表/筛选/预览；`工具栏显示文字标签` ToggleSwitch（默认开启；关闭为纯图标）。
-  5. **关于（v0.9：作者 + 完整功能一览）**：新图标 hero、`便捷截屏小工具 v0.14.0`、平台/技术栈行并列 `作者：chengshx`、特性标签（截图标注/多边形截图/长截图/贴图置顶/OCR 提取/取色放大镜/窗口吸附）与快捷键/项目代号说明；下方「功能一览」白卡（图标 + 标题 + `v0.14.0 全部能力，按使用流程分组`，2×2 分组卡片：截图方式/标注工具/输出与效率/应用与外观，逐条列出全部真实能力，v0.14 已加入选择编辑/延时/全屏/指针/隐藏贴图条目），整页在 ScrollViewer 内滚动，底栏固定。
+  5. **关于（v0.9：作者 + 完整功能一览）**：新图标 hero、`便捷截屏小工具 v0.15.0`、平台/技术栈行并列 `作者：chengshx`、特性标签（截图标注/多边形截图/长截图/贴图置顶/OCR 提取/取色放大镜/窗口吸附）与快捷键/项目代号说明；下方「功能一览」白卡（图标 + 标题 + `v0.15.0 全部能力，按使用流程分组`，2×2 分组卡片：截图方式/标注工具/输出与效率/应用与外观，逐条列出全部真实能力，v0.15 已加入截图历史/自动动作/马赛克增强条目），整页在 ScrollViewer 内滚动，底栏固定。
 - **切换/保存/取消**：5 页控件常驻仅切可见性，跨页保留未保存修改；默认「截图与热键」；保存统一应用并写盘，取消/Esc/关闭不写盘；校验失败切到对应页并显示底部错误（`设置错误信息`）。
-- **UIA 名**：保留原有全部（热键输入框、录制热键、保存目录输入框、更改保存目录、恢复默认目录、吸附阈值、开机自启、启用放大镜、启用边缘吸附、保存设置、取消设置、设置错误信息、界面字体选择框、展开字体列表、恢复默认（等线）、工具栏显示文字标签等）；新增 `截图文件命名格式输入框`、`恢复默认文件名格式`、`减少吸附阈值`、`增加吸附阈值`、`设置分类 …`、`页面标题 …`、`关闭设置窗口`、`版本 0.14.0 · 作者 chengshx`（侧栏胶囊）与 `版本 0.14.0`（关于 hero）、`功能一览卡片`/`关于信息`；装饰标题命名 `设置项标题 …` 避免与控件重名；v0.9 已移除左侧状态行的重复文字，右侧状态胶囊/警示条 UIA 名保持不变；v0.13 修复 `关闭设置窗口` / `关闭 OCR 结果窗口` / `关闭对话框` 标题栏按钮点击真正关闭窗口（UIA 名不变）；v0.14 新增 `全屏热键输入框`、`录制全屏热键`、`清空全屏热键`、`延时截图 无延时/3 秒/5 秒/10 秒`、`延时截图`、`设置项标题 延时截图`、`全屏截图热键卡片`、`延时截图卡片`、`截图时包含鼠标指针`、`截图时隐藏贴图`（UIA 名 `设置项标题 截图时包含鼠标指针` / `设置项标题 截图时隐藏贴图` 同 v0.8 装饰标题规则）。
+- **UIA 名**：保留原有全部（热键输入框、录制热键、保存目录输入框、更改保存目录、恢复默认目录、吸附阈值、开机自启、启用放大镜、启用边缘吸附、保存设置、取消设置、设置错误信息、界面字体选择框、展开字体列表、恢复默认（等线）、工具栏显示文字标签等）；新增 `截图文件命名格式输入框`、`恢复默认文件名格式`、`减少吸附阈值`、`增加吸附阈值`、`设置分类 …`、`页面标题 …`、`关闭设置窗口`、`版本 0.15.0 · 作者 chengshx`（侧栏胶囊）与 `版本 0.15.0`（关于 hero）、`功能一览卡片`/`关于信息`；装饰标题命名 `设置项标题 …` 避免与控件重名；v0.9 已移除左侧状态行的重复文字，右侧状态胶囊/警示条 UIA 名保持不变；v0.13 修复 `关闭设置窗口` / `关闭 OCR 结果窗口` / `关闭对话框` 标题栏按钮点击真正关闭窗口（UIA 名不变）；v0.14 新增 `全屏热键输入框`、`录制全屏热键`、`清空全屏热键`、`延时截图 无延时/3 秒/5 秒/10 秒`、`延时截图`、`设置项标题 延时截图`、`全屏截图热键卡片`、`延时截图卡片`、`截图时包含鼠标指针`、`截图时隐藏贴图`（UIA 名 `设置项标题 截图时包含鼠标指针` / `设置项标题 截图时隐藏贴图` 同 v0.8 装饰标题规则）；v0.15 新增 `记录截图历史`、`保存时同时复制到剪贴板`、`复制时自动保存到保存目录`、`马赛克样式 像素化`、`马赛克样式 高斯模糊`、`马赛克强度 小`、`马赛克强度 中`、`马赛克强度 大` 及装饰标题 `设置项标题 马赛克样式` / `设置项标题 马赛克强度`。
 - **持久化**：`%APPDATA%\XhaiScreenCapture\settings.json`，v0.8 增加 `settingsVersion: 2` 与 `fileNameTemplate`：
 
 ```json
@@ -351,11 +364,16 @@
   "captureDelaySeconds": 0,
   "fullscreenHotkey": "Ctrl+Alt+A",
   "includeCursor": false,
-  "hidePinsOnCapture": false
+  "hidePinsOnCapture": false,
+  "historyEnabled": true,
+  "copyOnSave": false,
+  "autoSaveOnCopy": false,
+  "mosaicStyle": "pixelate",
+  "mosaicSize": "medium"
 }
 ```
 
-- `SettingsCodec` 规则：缺失字段取默认；旧 schema（无 `settingsVersion` 或 <2）强制迁移 `toolbarLabels=true`（其它字段照旧）并写回版本 2；当前 schema 保留显式 `toolbarLabels=false`；`uiFont`/`fileNameTemplate` 非法回退默认并警告；`settingsVersion` 非法警告并按旧版迁移；JSON 损坏全部回退默认并警告（保存前不覆盖文件）；保存采用 `.tmp` + 覆盖移动原子替换。v0.14 新字段：`captureDelaySeconds` 缺失默认 0，仅 0/3/5/10 合法，其余数字/字符串/布尔/小数/null 均回退 0 并警告；`fullscreenHotkey` 缺失默认 `Ctrl+Alt+A`，空串/纯空白表示禁用，合法值标准化为如 `Ctrl+Alt+B`，非法字符串/非字符串回退 `Ctrl+Alt+A` 并警告；`includeCursor`/`hidePinsOnCapture` 缺失默认 false，非布尔回退 false 并警告；写出时非法模型值同样归一（延时→0、非法全屏热键→默认、空串保留为空）。
+- `SettingsCodec` 规则：缺失字段取默认；旧 schema（无 `settingsVersion` 或 <2）强制迁移 `toolbarLabels=true`（其它字段照旧）并写回版本 2；当前 schema 保留显式 `toolbarLabels=false`；`uiFont`/`fileNameTemplate` 非法回退默认并警告；`settingsVersion` 非法警告并按旧版迁移；JSON 损坏全部回退默认并警告（保存前不覆盖文件）；保存采用 `.tmp` + 覆盖移动原子替换。v0.14 新字段：`captureDelaySeconds` 缺失默认 0，仅 0/3/5/10 合法，其余数字/字符串/布尔/小数/null 均回退 0 并警告；`fullscreenHotkey` 缺失默认 `Ctrl+Alt+A`，空串/纯空白表示禁用，合法值标准化为如 `Ctrl+Alt+B`，非法字符串/非字符串回退 `Ctrl+Alt+A` 并警告；`includeCursor`/`hidePinsOnCapture` 缺失默认 false，非布尔回退 false 并警告；写出时非法模型值同样归一（延时→0、非法全屏热键→默认、空串保留为空）。v0.15 新字段：`historyEnabled` 缺失默认 true，`copyOnSave`/`autoSaveOnCopy` 缺失默认 false，非布尔回退默认并警告；`mosaicStyle` 字符串 `pixelate`/`blur`（大小写不敏感，兼容 `pixel`/`gaussian`/`gaussianblur`），缺失默认 `pixelate`，其他类型/值回退 `pixelate` 并警告；`mosaicSize` 字符串 `small`/`medium`/`large`（大小写不敏感），缺失默认 `medium`，其他回退 `medium` 并警告；序列化总是写出五个新字段。
 
 ### 12. 开机自启
 - 设置页「开机自启（静默常驻托盘）」开关直接对应 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `XhaiScreenCapture` 值：
@@ -386,11 +404,11 @@
 
 - **自包含单文件发布**（`publish.cmd` 或 `powershell -ExecutionPolicy Bypass -File publish.ps1`）：
   - 执行 `dotnet publish src\XhaiScreenCapture.App\XhaiScreenCapture.App.csproj -c Release -r win-x64 --self-contained true`，附加 `PublishSingleFile=true`、`IncludeNativeLibrariesForSelfExtract=true`、`EnableCompressionInSingleFile=true`、`DebugType=None`、`DebugSymbols=false`，输出目录 `dist\win-x64`（`dist/` 已加入 `.gitignore`）。
-  - 输出仅 1 个文件 `dist\win-x64\XhaiScreenCapture.exe`：**73.05 MB**（76,597,952 字节；SHA256 `938C2B6CB824B8E15CE21DB12B4565657CE67BFCB8BAB6F732EEB3F689DAE657`）。脚本校验不存在 `runtimeconfig.json`/`deps.json`/`pdb`，并在清空 `DOTNET_ROOT`、`PATH` 仅保留 `C:\Windows\System32;C:\Windows` 的环境下启动冒烟；日志 `host-framework-dependent=False`、`app-start name="便捷截屏小工具" version=0.14.0`；exe `FileDescription/ProductName=便捷截屏小工具`、`FileVersion=0.14.0.0`、`ProductVersion=0.14.0`。重复执行 `publish.ps1` 得到相同字节数与 SHA256。
+  - 输出仅 1 个文件 `dist\win-x64\XhaiScreenCapture.exe`：**73.07 MB**（76,618,143 字节；SHA256 `4F1393411CF5E9A5D62ABFD5193BAD9F1C3E4F6F33FADE2D2D3FDD455B4308B3`）。脚本校验不存在 `runtimeconfig.json`/`deps.json`/`pdb`，并在清空 `DOTNET_ROOT`、`PATH` 仅保留 `C:\Windows\System32;C:\Windows` 的环境下启动冒烟；日志 `host-framework-dependent=False`、`app-start name="便捷截屏小工具" version=0.15.0`；exe `FileDescription/ProductName=便捷截屏小工具`、`FileVersion=0.15.0.0`、`ProductVersion=0.15.0`。重复执行 `publish.ps1` 得到相同字节数与 SHA256。
 - **Inno Setup 6 简体中文安装程序**（`installer\xhai-screen-capture.iss` + `installer\ChineseSimplified.isl`）：
   - 语言文件：官方 `jrsoftware/issrc` 仓库 `Files/Languages/ChineseSimplified.isl`（6.5.0+ 消息），随仓库提交；`.iss` 仅配置简体中文。
-  - 编译：`"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\xhai-screen-capture.iss` → `dist\XhaiScreenCapture-Setup-0.14.0.exe`（**71,077,700 字节 ≈ 67.79 MiB**，SHA256 `A983900137BE781D91BC6521F57D0386FC97C706F02ADD3E53DFFD9C0D166AF2`）。
-  - 基本配置：`AppName=便捷截屏小工具`、`AppVerName=便捷截屏小工具 0.14.0`、`AppId` 保持 `{7C3E4B0F-5B0A-4A5E-9C2E-3D6F8A1B9C40}`（与 v0.3/v0.4 相同，升级识别与卸载项复用）；`PrivilegesRequired=lowest`（每用户安装无需管理员）；`DefaultDirName={localappdata}\Programs\xhai-screen-capture`；`UsePreviousAppDir=no`、`UsePreviousTasks=no`、`DisableWelcomePage=no`、`DisableDirPage=no`；`VersionInfoVersion=0.14.0.0`、`UninstallDisplayName=便捷截屏小工具 0.14.0`、`UninstallDisplayIcon={app}\XhaiScreenCapture.exe`、`SetupIconFile=app.ico`；`[Run]` 完成页「立即运行 便捷截屏小工具」（`postinstall skipifsilent`）；`[Messages]` 中文卸载确认/完成提示数据保留策略；`[Code]` 实现下方升级逻辑。
+  - 编译：`"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\xhai-screen-capture.iss` → `dist\XhaiScreenCapture-Setup-0.15.0.exe`（**71,097,191 字节 ≈ 67.80 MiB**，SHA256 `CFE07EEFC854C0AFCF23E5EB51E8FDBA4704714DD5E5FDBA10B98A60D4CD93D1`）。
+  - 基本配置：`AppName=便捷截屏小工具`、`AppVerName=便捷截屏小工具 0.15.0`、`AppId` 保持 `{7C3E4B0F-5B0A-4A5E-9C2E-3D6F8A1B9C40}`（与 v0.3/v0.4 相同，升级识别与卸载项复用）；`PrivilegesRequired=lowest`（每用户安装无需管理员）；`DefaultDirName={localappdata}\Programs\xhai-screen-capture`；`UsePreviousAppDir=no`、`UsePreviousTasks=no`、`DisableWelcomePage=no`、`DisableDirPage=no`；`VersionInfoVersion=0.15.0.0`、`UninstallDisplayName=便捷截屏小工具 0.15.0`、`UninstallDisplayIcon={app}\XhaiScreenCapture.exe`、`SetupIconFile=app.ico`；`[Run]` 完成页「立即运行 便捷截屏小工具」（`postinstall skipifsilent`）；`[Messages]` 中文卸载确认/完成提示数据保留策略；`[Code]` 实现下方升级逻辑。
   - **升级检测与分支（`[Code]`）**：
     - `InitializeSetup`：查询 `HKCU64`→`HKCU32`→`HKCU`→`HKLM64`→`HKLM32`→`HKLM` 下 `Software\Microsoft\Windows\CurrentVersion\Uninstall\{GUID}_is1`，读取 `DisplayVersion` 与 `InstallLocation`（为空时依次解析 `UninstallString` 引号/空格前路径的目录、`DisplayIcon` 去 `,index` 的目录并规范化）。日志：`upgrade-detect found=True view=… version="…" known=… location="…" relation=…`。
     - 旧版（`relation=-1`，含无法解析版本号 `known=0`）：非静默弹简体中文 `MsgBox` 是/否；否→`upgrade-decision user-declined-upgrade` 并退出；是→`user-upgrade`，升级模式。静默（`WizardSilent`，含 `/SILENT`、`/VERYSILENT`）→无弹窗 `silent-upgrade` 直接升级。
@@ -400,7 +418,7 @@
   - **升级向导与执行**：
     - `InitializeWizard`：记录旧桌面快捷方式是否存在（`{autodesktop}\xhai 截图.lnk` 或 `{autodesktop}\便捷截屏小工具.lnk`）；非显式 `/DIR=` 时把 `WizardForm.DirEdit.Text` 预填为旧 `InstallLocation`；按模式改写欢迎页/完成页标题与说明（「升级向导 / 重新安装向导 / 降级安装向导」）。
     - `CurPageChanged(wpSelectTasks)`：若旧安装有桌面快捷方式，勾选 `TasksList` 最后一个条目 `desktopicon`（`TasksList` 在 `InitializeWizard` 阶段为空，首个分组标题占一项，故用 `Items.Count-1`；修复了初版运行期 `List index out of bounds`）。旧安装无桌面快捷方式时保持默认不勾选。
-    - `CurPageChanged(wpFinished)`：按升级/重装/降级写入完成页正文（「已从旧版本升级到 0.14.0。您的设置、已保存的截图与开机自启配置已保留。」等）。
+    - `CurPageChanged(wpFinished)`：按升级/重装/降级写入完成页正文（「已从旧版本升级到 0.15.0。您的设置、已保存的截图与开机自启配置已保留。」等）。
     - `CurStepChanged(ssInstall)`（仅升级/重装/降级模式）：记录 `app="…" tasksCount=…`；`taskkill /IM XhaiScreenCapture.exe /F` 结束运行中实例；删除当前用户开始菜单与桌面的旧名/同名快捷方式 `xhai 截图.lnk`、`便捷截屏小工具.lnk`，随后 `[Icons]` 创建新的 `便捷截屏小工具.lnk`；若旧安装目录 ≠ 新 `{app}` 且 `HKCU\...\Run\XhaiScreenCapture` 存在，改写为 `"<新目录>\XhaiScreenCapture.exe" --autostart`（日志 `upgrade-run-updated`），未启用则不创建；同目录升级记 `upgrade-run-kept`，保持原 Run 值。`/DIR=` 显式改目录时旧目录文件不自动删除（卸载项指向新目录，旧目录需手动清理）。
   - **静默行为**：`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`（或 `/SILENT`）下旧版/同版直接无弹窗升级/重装到旧目录并退出码 0；无旧版时静默安装默认目录（桌面任务默认未勾选，开始菜单创建）；更高版本静默退出码 1 且不改动任何文件/注册表。
   - **卸载**：`unins000.exe`；`InitializeUninstall` 先 `taskkill` 再删除 HKCU Run 自启值；标准卸载清理安装目录、开始菜单/桌面 `便捷截屏小工具.lnk`、卸载项；保留 settings.json/app.log/截图；中文卸载确认/完成提示数据策略。
@@ -409,33 +427,41 @@
   - 静默安装/升级/卸载示例：
 ```powershell
 # 无旧版：默认目录静默全新安装（不创建桌面快捷方式、不自动启动）
-.\dist\XhaiScreenCapture-Setup-0.14.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\dist\XhaiScreenCapture-Setup-0.15.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 
 # 已装旧版/同版：静默就地升级/重装到旧安装目录（无弹窗；更高版本静默中止退出码 1）
-.\dist\XhaiScreenCapture-Setup-0.14.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\dist\XhaiScreenCapture-Setup-0.15.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 
 # 指定目录 + 创建桌面快捷方式（显式 /DIR 时升级会改到该目录并更新已启用的 Run 值）
-.\dist\XhaiScreenCapture-Setup-0.14.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\path\to\dir" /TASKS=desktopicon
+.\dist\XhaiScreenCapture-Setup-0.15.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="C:\path\to\dir" /TASKS=desktopicon
 
 # 静默卸载（开始菜单/桌面快捷方式、安装目录、HKCU Run 自启值都会被清理；设置/日志/截图保留）
 & "$env:LOCALAPPDATA\Programs\xhai-screen-capture\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
-  - **v0.14 安装器验证（升级逻辑保持 v0.5，仅版本宏到 0.14.0）**：
-    - 真实 AppId 0.14.0 最终安装包对 `F:\xhai-screen-capture` 现有 v0.13.0 安装只读检测：中文确认「检测到已安装 便捷截屏小工具 0.13.0（位于 F:\xhai-screen-capture）。是否升级到 0.14.0？…」→ 点「否」→ `upgrade-detect found=True view=HKCU64 version="0.13.0" known=1 location="F:\xhai-screen-capture" relation=-1`、`upgrade-decision user-declined-upgrade`、`InitializeSetup returned False; aborting.`；`F:\` 三文件哈希（exe 76,582,339 `2FA075F7…9C20`）、真实开始菜单快捷方式（`585E7266…C4BE`）、0.13.0 卸载项与 settings.json 均未变（`real-readonly.log`）。
-    - 测试 AppId `{B6F6F6F6-2222-4333-8444-555566667777}`：旧 0.13.0 测试包（`orca-v13\packages\XhaiScreenCapture-TestSetup-0.13.0.exe`，内含 v0.13 exe `2FA075F7…9C20`）静默装入临时目录 `upgrade-target` 并预置 `marker.txt`（SHA `76DA87E9…2F44`）/Run/`settings.json` → 最终 0.14.0 测试包交互升级：弹窗 0.13.0→0.14.0 → 是 → 中文升级向导（欢迎页、目录预填旧目录/文件夹已存在确认、任务页、安装、完成页「已从 0.13.0 升级到 0.14.0…已保留」并自动启动安装版）；验证 exe 更新为最终 0.14.0 `938C2B6C…E657`、卸载项 `便捷截屏小工具 0.14.0`/旧目录、Run 保留、settings 与 marker 哈希不变、安装版日志 `app-start version=0.14.0` 且主/全屏热键均注册成功（`upgrade-0130-0140.log`）。随后静默卸载（退出码 0，清理快捷方式/卸载项/Run，保留 marker）；静默升级复验：旧 0.13 测试包装入并设 Run/标记后运行 0.14 测试包 `/VERYSILENT`，首次因腾讯电脑管家 `QQPCMgr RTP Service` 占用被 RestartManager 中止回滚（旧 0.13 保持完好），等待 4 秒重试退出码 0：`upgrade-decision silent-upgrade version="0.13.0"`、`RestartManager found no applications using one of our files.`、`upgrade-install … tasksCount=2`、`upgrade-run-kept`、`Installation process succeeded.`、exe 更新/卸载项 0.14.0/Run/设置与标记保留（`silent-upgrade-0130-0140-retry.log`），静默卸载退出码 0；静默全新安装到 `fresh-0140\app`（退出码 0，exe `938C2B6C…E657`）并静默卸载退出码 0。
-    - 全部测试项清理：测试 AppId 卸载项 0、HKCU Run 无 `XhaiScreenCapture`、无 Xhai/目标窗口/占用热键测试进程、临时安装目录与测试标记删除；真实开始菜单快捷方式从备份逐字节恢复并校验哈希一致（`585E7266…C4BE`），桌面无快捷方式；`settings.json` 恢复测试前备份（`C367C971…C5AF`，旧 schema/微软雅黑/`toolbarLabels:false`）；真实 `F:\` 0.13.0 安装保持未变。
+  - **v0.15 安装器验证（升级逻辑保持 v0.5，仅版本宏到 0.15.0）**：
+    - 真实 AppId 0.15.0 最终安装包对 `F:\xhai-screen-capture` 现有 v0.13.0 安装只读检测：中文确认「检测到已安装 便捷截屏小工具 0.13.0（位于 F:\xhai-screen-capture）。是否升级到 0.15.0？…」→ 点「否」→ `upgrade-detect found=True view=HKCU64 version="0.13.0" known=1 location="F:\xhai-screen-capture" relation=-1`、`upgrade-decision user-declined-upgrade`、`InitializeSetup returned False; aborting.`；`F:\` 三文件（exe 76,582,339 `2FA075F7…9C20`、unins000.exe 4,450,646 `3735910E…4117`、unins000.dat 221,571 `12ACD1B3…8C76`）、真实开始菜单快捷方式（`585E7266…C4BE`）、0.13.0 卸载项与 settings.json 均未变（`real-readonly.log`）。
+    - 测试 AppId `{B6F6F6F6-2222-4333-8444-555566667777}`：旧 0.14.0 测试包（`orca-v14\packages\XhaiScreenCapture-TestSetup-0.14.0.exe`，内含 v0.14 exe `938C2B6C…E657`）静默装入临时目录 `upgrade-target` 并预置 `marker.txt`/Run/`settings.json`（`C367C971…C5AF`）→ 最终 0.15.0 测试包交互升级：弹窗 0.14.0→0.15.0 → 是 → 中文升级向导（欢迎页、目录预填旧目录/文件夹已存在确认、任务页、安装、完成页「已从 0.14.0 升级到 0.15.0…已保留」并自动启动安装版）；验证 exe 更新为最终 0.15.0 `4F139341…08B3`、卸载项 `便捷截屏小工具 0.15.0`/旧目录、Run 保留、settings 与 marker 哈希不变、安装版日志 `app-start version=0.15.0` 且历史目录配置/主热键/全屏热键注册成功（`upgrade-0140-0150.log`）。随后静默卸载退出码 0（清理快捷方式/卸载项/Run，保留 marker）；静默升级复验：旧 0.14 测试包装入并设 Run/标记后运行 0.15 测试包 `/VERYSILENT`，首次因腾讯电脑管家 `QQPCMgr RTP Service` 占用被 RestartManager 中止（launcherExit=5，旧 0.14 保持完好），等待 4 秒重试退出码 0：`upgrade-decision silent-upgrade version="0.14.0"`、`RestartManager found no applications using one of our files.`、`upgrade-install … tasksCount=2`、`upgrade-run-kept`、`Installation process succeeded.`、exe 更新/卸载项 0.15.0/Run/设置与标记保留（`silent-upgrade-0140-0150-retry.log`），静默卸载退出码 0；静默全新安装到 `fresh-0150\app`（退出码 0，exe `4F139341…08B3`）并静默卸载退出码 0。
+    - 全部测试项清理：测试 AppId 卸载项 0、HKCU Run 无 `XhaiScreenCapture`、无 Xhai/目标/占用热键测试进程、临时安装目录/历史目录/测试输出删除、真实开始菜单快捷方式从备份逐字节恢复并校验哈希一致（`585E7266…C4BE`），桌面无快捷方式；`settings.json` 恢复测试前备份（`C367C971…C5AF`，旧 schema）；真实 `F:\` 0.13.0 安装保持未变。
 
-### 16. 延时截图与全屏截图热键（v0.14）
+### 18. 截图历史（v0.15）
 
-- **延时截图设置**：`settings.json` 的 `captureDelaySeconds`（默认 0，合法 0/3/5/10 秒；设置→截图与热键页「延时截图」四档分段按钮，`无延时/3 秒/5 秒/10 秒`）。非法值由 `SettingsCodec` 回退 0 并警告；旧配置缺失默认 0。延时只作用于截图触发阶段，不改变冻结后的截图/标注/输出界面。
-- **倒计时浮层（`CaptureCountdownWindow`）**：`App.BeginCaptureRequest` 在热键/托盘/全屏触发时读取延时，>0 则在光标所在显示器顶部居中显示 380×92 DIP 胶囊（蓝底大数字 3→2→1 + 「延时截图」+「按 Esc 或右键取消」；日志 `event=countdown-begin`、`countdown start delay=…`、`countdown tick remaining=…`、`countdown finish`、`countdown cancel reason=esc|right-click`；UIA 顶层窗口名 `延时截图倒计时`、`倒计时 N 秒`、`按 Esc 或右键取消`）。窗口 `ShowActivated=false` + `WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TRANSPARENT` + `IsHitTestVisible=false`，不抢焦点、不拦截点击，倒计时期间目标界面可正常操作（如下拉菜单/按钮）；每 40ms 轮询 `GetAsyncKeyState` 捕获 Esc 与右键按下沿，即使焦点在其它窗口也生效。取消直接关闭浮层不进入截图；倒计时结束先关闭浮层并 `DwmFlush`，再以 `DispatcherPriority.ApplicationIdle` 开始冻结画面，胶囊不会进入冻结帧/输出（全屏输出同样验证）。倒计时期间重复触发按 `countdown-active` 忽略。
-- **全屏截图热键**：`App` 以独立 ID `0x5849` 注册 `fullscreenHotkey`（默认 `Ctrl+Alt+A`；空串禁用；非法由 `SettingsCodec` 回退默认并警告；`ResolveFullscreenHotkey` 再兜底），与主截图热键 `Alt+A`（`0x5848`）独立注册/注销；启动失败仅记录 + 气泡警告（不崩溃、主热键保持可用）。`WM_HOTKEY` 收到全屏 ID → `BeginCaptureRequest(Fullscreen, "fullscreen-hotkey", ts)`；若延时 >0 先走同一倒计时（日志 `kind=Fullscreen`），结束后 `CaptureFullscreenNow`：枚举显示器 → `MonitorLayout.FindMonitorIndex(光标)` 取光标所在显示器 → 按设置隐藏贴图（`HidePinsIfEnabled("fullscreen")`，`DwmFlush`+45ms）→ `ScreenCapturer.CaptureAll([target], includeCursor)`（含指针时 `CursorSnapshot` 画入）→ 立即恢复贴图（`RestorePinsIfHidden("fullscreen-captured")`）→ `ClipboardWriter.Copy(frame.Original)` → 日志 `event=fullscreen-copy WxH monitor=… trigger=… captured=… elapsed_ms=…` 与 `fullscreen-copy WxH` + 托盘气泡「全屏截图已复制到剪贴板（W×H）」；不打开覆盖层、无选区/标注。失败捕获异常记录日志 + 失败气泡不崩溃。设置页全屏热键卡：`全屏热键输入框`（同款立体键帽，点击聚焦内联编辑/录制）、`录制全屏热键`、`清空全屏热键`、状态胶囊与警示条；`ValidateFullscreenHotkey` 实时格式/空值禁用/与主热键冲突/`HotkeyProbe` 占用探测；保存时 `ApplySettingsCore` 校验全屏热键（非空解析、与主热键不同），先主后全屏独立注册，失败时 `RollbackHotkeys` 恢复保存前双热键注册状态并保留原配置（日志 `settings apply failed reason=fullscreen-hotkey-occupied …`）；若新主热键接管旧全屏热键组合且全屏同时变更/禁用，先释放旧全屏再注册主热键。
-- **托盘延时项**：`TrayIcon.SetDelaySeconds` 更新延时；`ShowContextMenu` 在延时 >0 时于「截图 (热键)」后追加「延时截图（N 秒）」（命令 `tray-menu delayed-capture` → `BeginCaptureRequest(Region, "tray-delay")`），延时 0 不显示该项；普通「截图」与 Alt+A 同样遵守延时设置。
+- **设置与存储**：`historyEnabled`（默认 **true**）。开启时 `ScreenshotHistoryStore` 将最终 PNG 与 `history.json` 索引写入 `%LOCALAPPDATA%\XhaiScreenCapture\history\`；PNG 命名 `yyyyMMdd_HHmmss_fff_<source>_<8hex>.png`（source：`screenshot`/`long`/`pin`/`fullscreen`），索引 `{"version":1,"updatedAt":"…","entries":[{"id","file","timestamp","width","height","source"}…]}`，按时间倒序（同时间按 Id 稳定排序）。默认保留最近 **50** 条（`ScreenshotHistoryStore.DefaultMaxEntries=50`），新增超过上限自动淘汰最旧条目并删除对应 PNG。读取时校验索引字段/文件名安全（禁止路径分隔符/`..`）/PNG 头（只读前 24 字节 IHDR 取实际宽高）；索引缺失/JSON 损坏/结构非法时扫描目录内 PNG 重建索引（文件名解析时间/来源，损坏 PNG 跳过）；有效索引中缺失文件、损坏 PNG、非法字段、重复 Id 等坏条目被忽略并修复写回索引；写入失败返回 Error（App 只写日志，不影响截图输出）；`Clear()` 删除历史目录内全部 PNG/临时文件并写空索引；`Delete(id)` 删条目与 PNG。
+- **记录规则**：每个成功输出最终 PNG 的用户动作记录一条——复制（Enter / 完成按钮 / 双击）→ 来源 `截图`；全屏热键复制 → 来源 `全屏`；Ctrl+S / 保存按钮保存 PNG（截图）→ `截图`；长截图复制或 Ctrl+S 保存 → `长截图`；贴图右键「另存为 PNG…」成功 → `贴图`。同一用户动作的副作用（`autoSaveOnCopy` 自动保存、`copyOnSave` 同时复制）不额外记条；同一会话中分别通过复制与保存输出则各记一条。关闭 `historyEnabled` 时输出不新增历史（日志 `event=history-skipped reason=disabled …`），但历史目录与索引保留，已有历史仍可在面板查看/删除/清空。历史写入失败只记日志；`PngWriter.EncodeToBytes` 编码 PNG 后交 Store 写入（独立于保存目录文件）。
+- **面板窗口（`HistoryWindow`）**：托盘右键「截图历史…」（`tray-menu history`，菜单顺序：截图、（延时>0 时）延时截图、分隔线、截图历史…、设置…、退出）打开独立窗口 `截图历史 - 便捷截屏小工具`（860×560 DIP，固定尺寸、内部滚动，Win11 自绘标题栏 + 关闭按钮 `关闭历史窗口`，风格 A 浅蓝底 + 白卡片）。页头显示 `截图历史` 标题、说明与 `共 N 条` 胶囊（UIA `历史数量 N`）；主卡片为 `历史列表`（ListBox + WrapPanel 两列网格，每项 `历史条目 1…` 按时间倒序；缩略图按等比缩放，右侧显示来源标签 `截图/长截图/贴图/全屏`、`#序号`、`yyyy-MM-dd HH:mm:ss`、`W × H px`；选中项浅蓝底 + 蓝色描边）；空状态居中图标 + `暂无截图历史`。底部操作栏：`复制图像`（读取该 PNG 用 `ClipboardWriter.Copy` 多格式写剪贴板）、`贴图`（回调 App `OnHistoryPinRequested`，复用 `PinManager.ShowPin` 在光标所在显示器居中创建贴图窗口）、`打开所在文件夹`（`explorer.exe /select,"<png>"`）、`另存为…`（UIA `另存为`；SaveFileDialog 默认名按来源时间与当前文件名模板/保存目录生成，复制原 PNG 字节）、`删除`、`清空历史`（无确认框，直接清空并刷新空状态）、`关闭`；未选中时前五个禁用、无条目时清空禁用；`历史状态信息` 文本显示操作结果/错误。窗口 Open 时加载最新 Store；App 每次新增历史后调用 `Reload()`（保留当前选中 Id）；按 Esc 关闭窗口。
 
-### 17. 截图时包含鼠标指针与隐藏贴图（v0.14）
+### 19. 自动动作开关（v0.15）
 
-- **包含鼠标指针（`includeCursor`，默认 false）**：`ScreenCapturer.CaptureAll(monitors, includeCursor)` 在循环前调用 `CursorSnapshot.Capture()`（`GetCursorInfo` + `GetIconInfo` 获取当前光标句柄、屏幕坐标、热点；释放 GetIconInfo 产生的位图），在每个显示器 `BitBlt` 成功后、复制像素缓冲区前，对热点所在显示器调用 `DrawIconEx(memDc, x−hotspot, y−hotspot, hCursor, 0, 0, 0, DI_NORMAL)` 画入 DIB；随后 `FrozenFrame` 的 BGRA 缓冲区与 `Original` 位图都包含指针，因此预览、复制、保存、贴图、长截图首帧（`CopyRegionBgra` 取冻结帧）与全屏复制全部一致包含；马赛克/取色也读同一缓冲区。坐标均为物理像素（PerMonitorV2），热点换算与 DPI 一致；光标隐藏（`CURSOR_SHOWING=0`）或 API 失败仅记录 `cursor-included=false reason=…` / `cursor capture failed …`，不绘制并继续正常截图；日志 `cursor-included=true position=(x,y) hotspot=(hx,hy) monitor=WxH drawAt=(x,y) ok=True err=0`。仅捕获当帧静态光标；长截图后续滚动实时帧不重复绘制指针。
-- **隐藏贴图（`hidePinsOnCapture`，默认 false）**：`PinWindow.SetHiddenForCapture(bool)` 用 `ShowWindow(SW_HIDE)` 隐藏、`ShowWindow(SW_SHOWNOACTIVATE)` + `SetWindowPos(HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW)` 恢复（不关闭、不激活、保持位置/缩放/透明度）；`PinManager.HideAllForCapture/RestoreAfterCapture` 返回实际变化数量并记录 `pins hidden count=… total=…` / `pins restored count=… total=…`。`App.HidePinsIfEnabled` 在选区冻结前或全屏捕获前调用（`_pinManager` 管理全部本进程贴图）；有隐藏时 `DwmFlush` + 45ms 等待合成，冻结画面不含贴图；`_pinsHiddenForCapture` 标记保证覆盖层会话期间（含 OCR/保存/长截图）贴图保持隐藏；`OnSessionCompleted`（复制/保存/贴图/长截图完成）先 `RestorePinsIfHidden("session-completed")`（再处理结果，新贴图不会被误隐藏）、`OnSessionCanceled`、`CaptureFullscreenNow` 捕获后与 finally、退出时均恢复；无贴图时 count=0 不等待；日志 `event=pins-hidden-for-capture reason=… hidden=… total=…`、`event=pins-restored reason=… restored=…`。
+- 设置→功能开关：`copyOnSave`（`保存时同时复制到剪贴板`，默认 false）与 `autoSaveOnCopy`（`复制时自动保存到保存目录`，默认 false）；旧配置缺失默认 false，非布尔回退 false 并警告。
+- **保存时同时复制**：`OnSessionCompleted` 中 `SavePng`/`LongSavePng` 的 `PngWriter.Save` 成功（以及 `OnPinPngSaved` 贴图另存为成功）后，`TryCopyAfterSave` 用 `ClipboardWriter.Copy` 把同一合成图写入剪贴板；复制失败只记录日志 + 托盘警告气泡（`PNG 已保存，但复制到剪贴板失败…`），不影响保存成功结果；保存文件与历史已在该步前完成。
+- **复制时自动保存**：`OnSessionCompleted` 的 `Copy`/`LongCopy` 成功后与 `CaptureFullscreenNow` 剪贴板复制成功后，`TryAutoSaveAfterCopy` 用 `CaptureNaming.ResolveSaveDirectory(_settings.SaveDirectory)` + `CaptureNaming.FormatFileName(DateTime.Now, fileType, _settings.FileNameTemplate, CaptureNaming.NextSequence())`（截图/全屏用 `Screenshot` 类型，长截图用 `LongScreenshot`）生成文件名，再由 `AutoActionPolicy.ResolveUniquePath` 检查已存在文件：原名存在则依次尝试 `_2`、`_3`…（最多 1000 次），确保绝不覆盖已有文件（模板是否含 `{seq}` 均可叠加 `_2` 后缀）；`PngWriter.Save` 直接写入保存目录（不弹另存为对话框）。保存失败只记录日志 + 托盘警告气泡（`已复制到剪贴板，但自动保存 PNG 失败…`），复制结果与剪贴板内容不受影响。
+- **防递归**：`AutoActionPolicy.ShouldCopyAfterSave(copyOnSave, saveSucceeded, isAutoSave)` 在 `isAutoSave=true` 时恒为 false；`ShouldAutoSaveAfterCopy(autoSaveOnCopy, copySucceeded, isCopyOnSave)` 在 `isCopyOnSave=true` 时恒为 false；App 内部 `copy-on-save` 直接调用 `ClipboardWriter.Copy`、`auto-save` 直接调用 `PngWriter.Save`，不经过另一个触发入口，因此两开关同时开启时一次保存只多一次复制、一次复制只多一次保存，无链式递归（日志 `event=copy-on-save` / `event=auto-save` 可验证）。
+
+### 20. 马赛克增强实现（v0.15）
+
+- Core `MosaicModes`：`MosaicStyle { Pixelate, GaussianBlur }`、`MosaicSize { Small, Medium, Large }`，`ToBlockPx` 映射 6/10/16，`ToSize` 取最近档位，设置字符串 `pixelate|blur` 与 `small|medium|large`（`TryParseStyle/TryParseSize` 大小写不敏感）。
+- Core `MosaicPixelator.GaussianBlur`：输入 BGRA32 任意 stride，输出紧凑 BGRA；半径 `radius`（6/10/16），`sigma=max(1, radius/2)`；权重归一化后转 16.16 定点（和恰为 65536，修正取整误差避免亮度漂移）；先水平后垂直两遍可分离卷积（边界像素夹紧，alpha 固定 255）；大图（`width*height*radius ≥ 2,000,000`）按行/列并行，小图顺序执行结果一致。
+- App `FrozenFrame.GetMosaic(style,blockSize)`：像素化复用 `GetPixelated(blockSize)` 缓存，高斯模糊按 blockSize 缓存 `GaussianBlur` 全帧位图；`OverlayWindow` 预览与 `ExportComposer.Compose` 均传入 `_frame.GetMosaic` 作为 `mosaicBitmapProvider`（旧 `pixelatedBitmapProvider` 仅兼容像素化调用），保证同一标注同一像素结果；`Warmup` 同步预热。
+- 马赛克标注创建：`OverlayWindow.BeginAnnotation` 用 `CaptureOptions.MosaicStyle/MosaicBlockSize`（来自 `AppSettings.MosaicStyle` 与 `MosaicModes.ToBlockPx(MosaicSize)`）创建并记录；`AnnotationEditing.Translate/Recolor/Restyle` 与 `AnnotationHistory.Replace`/`Undo`/`Redo` 保留 `Style`/`BlockSize`。设置变更仅影响下一次截图会话新创建的标注。
 
 ## 快捷键
 
@@ -488,7 +514,7 @@
 dotnet build XhaiScreenCapture.sln -c Release
 dotnet test XhaiScreenCapture.sln -c Release
 ```
-默认配置（Debug）同样通过：`dotnet build` 与 `-c Release` 均 0 警告 0 错误；`dotnet test`（Debug/Release）**658 个测试**全部通过（v0.1 原有 113 + v0.2 新增 137 + v0.3 新增 66 + v0.4 新增 30 + v0.5 新增 50 + v0.6 新增 15 + v0.7 新增 6 + v0.8 新增 71 + v0.9 新增 51 + v0.10 新增 28 + v0.11 新增 25 + v0.12 新增 21 + v0.13 新增 6 + V12 窄宽新增 1353 共 1 + v0.14 新增 38：版本断言更新为 0.14.0；工具栏断言更新为 27 按钮/11 工具/1354 两行/1396 实测；新增 `V14FeaturesTests.cs` 38 用例（设置新字段 26、标注编辑 5、历史编辑/选区移动/工具栏 7））。
+默认配置（Debug）同样通过：`dotnet build` 与 `-c Release` 均 0 警告 0 错误；`dotnet test`（Debug/Release）**728 个测试**全部通过（v0.1 原有 113 + v0.2 新增 137 + v0.3 新增 66 + v0.4 新增 30 + v0.5 新增 50 + v0.6 新增 15 + v0.7 新增 6 + v0.8 新增 71 + v0.9 新增 51 + v0.10 新增 28 + v0.11 新增 25 + v0.12 新增 21 + v0.13 新增 6 + V12 窄宽新增 1353 共 1 + v0.14 新增 38 + v0.15 新增 70：版本断言更新为 0.15.0；新增 `V15FeaturesTests.cs` 70 用例（设置新字段、马赛克算法/样式保留/预览导出像素一致、自动动作规则/防递归/文件名冲突、历史存储/淘汰/删除/清空/索引损坏重建/坏条目忽略））。
 
 ### 运行
 ```powershell
@@ -515,7 +541,7 @@ XhaiScreenCapture.exe --hotkey "Ctrl+Shift+F9"
 命令行 `--hotkey` 仅覆盖本次运行，不写入设置；在设置页保存后会以保存值为准。语法：`Ctrl/Alt/Shift/Win`（不区分大小写）+ `A–Z`、`0–9`、`F1–F24`、`PrintScreen`、`Insert`、`Delete`、`Home`、`End`、`PageUp`、`PageDown`、`Space`、`Pause`、`Up/Down/Left/Right`；普通字母/数字至少搭配一个修饰键；`F1–F24` 与 `PrintScreen` 可单独使用。
 
 ### 日志
-`%LOCALAPPDATA%\XhaiScreenCapture\app.log`：启动（v0.14 为 `app-start name="便捷截屏小工具" version=0.14.0 pid=…`，含 `silent` 标志；`host-framework-dependent`）、DPI 感知、设置加载/警告、`ui-font requested=… effective=… display=… fallback=… installed=…`（回退时含 `notice`）、自启注册表状态、热键注册结果、显示器列表、延迟拆解（`captured_ms` / `shown_ms` / `first-frame_ms`）、会话选项（`options(magnifier=…,snap=…,threshold=…,saveDir=…,toolbarLabels=…,uiFont="…",fallback=…)`）、选区/吸附（`snap-targets`、`snap applied`）/缩放、标注、取色（`action=pick-color`）、设置应用/窗口开关（`settings applied … toolbarLabels=… uiFont="…"`）、自启开关（`command-kind=self-contained|framework-dependent`）、显示配置变化、复制/保存/取消；v0.3 新增长截图（`longcapture start/frame outcome/auto/auto-tick/complete/cancel/resume-overlay`、`session action=long-copy|long-save`）、贴图（`session action=pin`、`pin created/action=zoom|drag|opacity|copy|save|esc-close`、`pin closed`、`event=pinned`）、OCR（`ocr start`、`ocr available-languages`、`ocr recognized`、`ocr panel result=ok|no-text|failed`、`ocr action=copy-all`、`ocr panel closed overlay-resumed`）；v0.4 新增热键探测/录制（`hotkey probe gesture=… available=… err=… sameAsInitial=… initialRegistered=…`、`hotkey recorded gesture=…`）与界面字体日志；v0.7 新增 `tray-double-click action=settings`、`win11-window title="…" corner_hr=… border_hr=… mica=False style=A`；v0.8 新增 `overlay-hint mode=idle|polygon-edit text="…"`、`overlay-notice text="…"`、`polygon start/begin/vertex added/vertex undo/vertex moved/closed/cancel`、`longcapture disabled reason=polygon`、`cancel-button clicked`、`cancel-button text-edit-canceled`、`annotation tool=Line|Highlighter|Counter|RegionMosaic`（Counter 记 `number=`）、`session action=copy|save … polygon=N alpha=transparent|opaque`、`settings applied … fileNameTemplate="…"`；v0.14 新增 `fullscreen-hotkey configured/register/probe/recorded/ready`、`event=fullscreen-hotkey`、`event=fullscreen-capture-start`、`event=fullscreen-copy WxH …`/`fullscreen-copy WxH`、`event=countdown-begin/finished/canceled`、`countdown start/tick/cancel/finish`、`tool=Select`、`annotation-select`、`annotation-deselect reason=…`、`selection-move begin source=select-blank|space-drag`、`selection-moved source=drag … clamped=…`、`annotation-move source=drag|keys`、`annotation-edit-color`、`annotation-edit-width`、`annotation-edit-text begin|index|ignored`、`annotation-delete`、`cursor-included=true/false`、`cursor capture failed`、`pins hidden`/`pins restored`、`event=pins-hidden-for-capture`/`pins-restored`、`settings delay selected`、`settings apply failed reason=fullscreen-hotkey-occupied`。
+`%LOCALAPPDATA%\XhaiScreenCapture\app.log`：启动（v0.15 为 `app-start name="便捷截屏小工具" version=0.15.0 pid=…`，含 `silent` 标志；`host-framework-dependent`）、DPI 感知、设置加载/警告、`ui-font requested=… effective=… display=… fallback=… installed=…`（回退时含 `notice`）、自启注册表状态、热键注册结果、显示器列表、延迟拆解（`captured_ms` / `shown_ms` / `first-frame_ms`）、会话选项（`options(magnifier=…,snap=…,threshold=…,saveDir=…,toolbarLabels=…,uiFont="…",fallback=…)`）、选区/吸附（`snap-targets`、`snap applied`）/缩放、标注、取色（`action=pick-color`）、设置应用/窗口开关（`settings applied … toolbarLabels=… uiFont="…"`）、自启开关（`command-kind=self-contained|framework-dependent`）、显示配置变化、复制/保存/取消；v0.3 新增长截图（`longcapture start/frame outcome/auto/auto-tick/complete/cancel/resume-overlay`、`session action=long-copy|long-save`）、贴图（`session action=pin`、`pin created/action=zoom|drag|opacity|copy|save|esc-close`、`pin closed`、`event=pinned`）、OCR（`ocr start`、`ocr available-languages`、`ocr recognized`、`ocr panel result=ok|no-text|failed`、`ocr action=copy-all`、`ocr panel closed overlay-resumed`）；v0.4 新增热键探测/录制（`hotkey probe gesture=… available=… err=… sameAsInitial=… initialRegistered=…`、`hotkey recorded gesture=…`）与界面字体日志；v0.7 新增 `tray-double-click action=settings`、`win11-window title="…" corner_hr=… border_hr=… mica=False style=A`；v0.8 新增 `overlay-hint mode=idle|polygon-edit text="…"`、`overlay-notice text="…"`、`polygon start/begin/vertex added/vertex undo/vertex moved/closed/cancel`、`longcapture disabled reason=polygon`、`cancel-button clicked`、`cancel-button text-edit-canceled`、`annotation tool=Line|Highlighter|Counter|RegionMosaic`（Counter 记 `number=`）、`session action=copy|save … polygon=N alpha=transparent|opaque`、`settings applied … fileNameTemplate="…"`；v0.14 新增 `fullscreen-hotkey configured/register/probe/recorded/ready`、`event=fullscreen-hotkey`、`event=fullscreen-capture-start`、`event=fullscreen-copy WxH …`/`fullscreen-copy WxH`、`event=countdown-begin/finished/canceled`、`countdown start/tick/cancel/finish`、`tool=Select`、`annotation-select`、`annotation-deselect reason=…`、`selection-move begin source=select-blank|space-drag`、`selection-moved source=drag … clamped=…`、`annotation-move source=drag|keys`、`annotation-edit-color`、`annotation-edit-width`、`annotation-edit-text begin|index|ignored`、`annotation-delete`、`cursor-included=true/false`、`cursor capture failed`、`pins hidden`/`pins restored`、`event=pins-hidden-for-capture`/`pins-restored`、`settings delay selected`、`settings apply failed reason=fullscreen-hotkey-occupied`；v0.15 新增 `history configured dir=… enabled=… maxEntries=…`、`event=history-added id=… source=screenshot|long|pin|fullscreen width=… height=… context=copy|save|long-copy|long-save|fullscreen|pin-save`、`event=history-skipped reason=disabled source=… context=…`、`event=history-add-failed … error="…"`、`history load warnings=… corrupt=… rebuilt=…`、`history-window open/closed`、`tray-menu history`、`history action=copy|pin|open-folder|save-as|delete|clear …`、`event=history-pinned …`、`event=copy-on-save trigger=save|long-save|pin-save width=… height=…`、`event=auto-save trigger=copy|long-copy|fullscreen type=… output=WxH path="…" renamed=true|false`、`settings mosaic-style selected=…`、`settings mosaic-size selected=…`、`settings applied … historyEnabled=… copyOnSave=… autoSaveOnCopy=… mosaicStyle=… mosaicSize=…`。
 ## 工程结构
 
 ```
@@ -531,14 +557,15 @@ src/
     Geometry/                    # PixelPoint / PixelRect（物理像素）、DipPoint
     Display/                     # MonitorInfo / MonitorLayout（多屏物理↔DIP 换算）
     Selection/                   # SelectionInteraction、ToolbarPlacement、SnapEngine（吸附纯算法）、ToolbarLayout（v0.14：27 按钮/11 工具/5 分隔线/8+1 分组；形状组 5 按钮含选择；两行高度 112/RowGap8；ToolbarWidthDip 按内容收缩 1354 模型=1332+22；第一行工具+捕获扩展相邻仅分隔线；第二行 4 组 space-between 均布（间距 236/3）；纯图标单行 1452 估算封顶 1460；阈值 1354/1353 窄宽流式回退）、PolygonCapture（多边形几何/状态机/alpha 掩码）
-    Annotations/                 # 图元模型（10 种）、AnnotationEditing（v0.14 选择命中/平移/改色/改线宽/改文字/包围框，全部类型）、AnnotationHistory（v0.14 快照栈 Add/Replace/RemoveAt 统一撤销重做）、ArrowGeometry、MosaicPixelator、颜色/尺寸基准
+    Annotations/                 # 图元模型（10 种；v0.15 MosaicAnnotation/RegionMosaicAnnotation 记录 Style/BlockSize）、AnnotationEditing、AnnotationHistory、ArrowGeometry、MosaicPixelator（Pixelate + v0.15 GaussianBlur 可分离高斯）、MosaicModes（v0.15 Style/Size 与 6/10/16 映射）、颜色/尺寸基准
     Magnifier/                   # PixelSampler（冻结帧像素采样/邻域）、MagnifierLayout（翻转/夹紧）
     Input/                       # HotkeyGesture 解析/格式化/TryFromVirtualKey
     Settings/                    # AppSettings、SettingsCodec（settingsVersion 2 迁移/文件名模板/JSON 容错；v0.14 新字段 captureDelaySeconds/fullscreenHotkey/includeCursor/hidePinsOnCapture）、SettingsStore（原子读写）
     Autostart/                   # AutostartCommand（Run 命令行构造，含 cmd 包装 DOTNET_ROOT）
-    Export/                      # CaptureNaming（默认命名、v0.8 文件名模板校验/占位符/流水号/默认与自定义目录解析）
+    Export/                      # CaptureNaming（默认命名、v0.8 文件名模板校验/占位符/流水号/默认与自定义目录解析）、AutoActionPolicy（v0.15 防递归规则与自动保存唯一路径 _2/_3… 解析）
     LongCapture/                 # ScrollStitcher（纵向位移检测、帧拼接、上限/重复/无重叠状态）
     Pinning/                     # PinZoom（窗口缩放锚点数学、透明度步进、像素尺寸）
+    History/                     # v0.15 ScreenshotHistoryStore/HistoryEntry/HistorySource：PNG+history.json、50 条淘汰、损坏索引重建、坏条目忽略、删除/清空、PNG IHDR 解析
     Ocr/                         # OcrGeometry（OcrScale/OcrRect/MapRectToOriginal、OcrText）、OcrLineComposer
     Branding/                    # AppBrand（中文名「便捷截屏小工具」/版本/作者 chengshx/标题与 tooltip 文案集中管理）、FeatureCatalog（v0.9 关于页功能一览分组条目唯一数据源）
     Ui/                          # UiFontResolver（界面字体解析/等线默认/幼圆兼容别名/回退与提示纯逻辑）
@@ -546,7 +573,7 @@ src/
   XhaiScreenCapture.App/         # WPF 应用，net10.0-windows10.0.19041.0（WinExe）
     Interop/                     # NativeMethods（P/Invoke；v0.14 GetCursorInfo/GetIconInfo/DrawIconEx/ShowWindow）、MonitorEnumerator、KeyboardFilter（WH_KEYBOARD_LL）、
                                  # MouseWheelMonitor（WH_MOUSE_LL 观察滚轮）、WheelSender（PostMessage WM_MOUSEWHEEL）
-    Capture/                     # ScreenCapturer（GDI BitBlt；v0.14 includeCursor 在 DIB 绘制光标）、FrozenFrame（冻结帧/像素采样/马赛克缓存/原图裁剪）、
+    Capture/                     # ScreenCapturer（GDI BitBlt；v0.14 includeCursor 在 DIB 绘制光标）、FrozenFrame（冻结帧/像素采样/马赛克缓存/原图裁剪；v0.15 GetMosaic 像素化+高斯模糊按样式/大小缓存）、
                                  # RegionCapturer（长截图选区 SRCCOPY 截取）、CursorSnapshot（v0.14 GetCursorInfo/GetIconInfo/DrawIconEx 指针快照）
     Windows/                     # WindowProbe（窗口识别/Z 序回退/Shell 判定/可见窗口边框枚举）
     Overlay/                     # OverlayWindow（放大镜/吸附/IME 上下文/原图裁剪；v0.14 选择/拖动/删除/改色/改宽/文字重编辑/选区整体拖动）、OverlayView、ToolbarControl（v0.14 27 按钮/选择工具）、
@@ -557,14 +584,15 @@ src/
                                  # UiFontCatalog / UiFontService（枚举本地字体、解析回退、全局切换与日志）
     Hotkey/                      # HotkeyProbe（设置页热键占用实时探测）
     LongCapture/                 # LongCaptureController、LongCaptureHudWindow、LongCaptureFrameWindow
-    Pinning/                     # PinWindow、PinManager（v0.14 SetHiddenForCapture 截图隐藏/恢复贴图）
+    Pinning/                     # PinWindow（v0.15 另存为成功回调 onPngSaved）、PinManager（v0.14 SetHiddenForCapture 截图隐藏/恢复贴图；v0.15 回调透传）
     Ocr/                         # OcrService（WinRT OCR、缩放编码、坐标映射、按行重建）、OcrResultWindow
     Export/                      # ExportComposer、ClipboardWriter（位图 + 文本）、PngWriter
-    Settings/                    # SettingsWindow（v0.9 风格 A：900×600、206 DIP 侧栏小图标导航 + 底部版本作者胶囊、5 分类、键帽热键且状态仅在右侧胶囊；v0.14 全屏热键卡/延时四档/两个新开关、关于页作者 + 功能一览分组卡片、文件名模板实时预览、固定取消/保存）
+    Settings/                    # SettingsWindow（v0.9 风格 A：900×600、206 DIP 侧栏小图标导航 + 底部版本作者胶囊、5 分类、键帽热键且状态仅在右侧胶囊；v0.14 全屏热键卡/延时四档/两个新开关；v0.15 记录历史/保存同时复制/复制自动保存三开关与马赛克样式/强度分段按钮、关于页作者 + 功能一览分组卡片、文件名模板实时预览、固定取消/保存）
     Autostart/                   # AutostartManager（HKCU Run 读写、宿主类型判断与命令行生成）
-    Tray/                        # TrayIcon（Shell_NotifyIcon 双击打开设置 + 右键菜单：截图/延时截图（N 秒，延时>0 时）/设置…/退出 + 气泡）
+    Tray/                        # TrayIcon（Shell_NotifyIcon 双击打开设置 + 右键菜单：截图/延时截图（N 秒，延时>0 时）/截图历史…/设置…/退出 + 气泡）
+    History/                     # v0.15 HistoryWindow（风格 A 860×560 缩略图网格历史面板、复制/贴图/打开位置/另存为/删除/清空/关闭）
     Diagnostics/                 # AppLog、Warmup
-    App.xaml / App.xaml.cs       # 单实例、消息窗口、热键、托盘、会话、设置应用与回滚、PinManager 生命周期
+    App.xaml / App.xaml.cs       # 单实例、消息窗口、热键、托盘、会话、设置应用与回滚、PinManager 生命周期；v0.15 历史记录/HistoryWindow、copyOnSave/autoSaveOnCopy、贴图另存回调
     app.manifest                 # PerMonitorV2
     Assets/app.ico               # v0.7 科技感多尺寸应用图标（16/20/24/32/40/48/64/128/256）及 WPF Resource
 tests/
@@ -585,6 +613,7 @@ tests/
     V12ToolbarLayoutTests.cs         # v0.12 去大空白纯逻辑：宽度收缩 1266（内容 1244+22）、不随可用宽/选区变宽、第一行工具与捕获扩展仅隔 16 DIP 分隔线、第二行等间距 148/3≈49.33（≤60）、100%/125%/150%、纯图标不变、窄宽回退不强求均布（20 用例）
     V13TitleBarCloseTests.cs         # v0.13 标题栏关闭按钮：3 个窗口 UIA 名/34×26 命中区/模板与手型、点击后窗口真正关闭并触发 Closed（6 用例）
     V14FeaturesTests.cs              # v0.14 设置新字段/标注编辑纯逻辑/历史 Replace·RemoveAt/选区拖动夹紧/27 按钮两行布局（38 用例）
+    V15FeaturesTests.cs              # v0.15 设置新字段/马赛克样式与高斯模糊/标注样式保留/预览导出像素一致/自动动作防递归与文件名冲突/历史存储·淘汰·重建·坏条目（70 用例）
     WpfStaFixture.cs                 # 共享 STA Dispatcher 线程夹具（WpfSta 集合），供 V10 WPF 布局测试与 V13 标题栏测试共用
     V05VersionTests.cs           # AppVersionComparer：版本解析、旧/同/新关系、未知版本、目录规范化与比较
     V06ToolbarLayoutTests.cs     # 工具栏放大尺寸范围、单行宽度估算、最大宽度下限/选区/屏幕可用宽度与多 DPI 缩放
@@ -607,7 +636,7 @@ tests/
 
 ## 测试
 
-`tests/XhaiScreenCapture.Tests`（xUnit 2.9.3，**658 个测试**，Debug 与 Release 均全部通过）：
+`tests/XhaiScreenCapture.Tests`（xUnit 2.9.3，**728 个测试**，Debug 与 Release 均全部通过）：
 
 - v0.1 原有 113 个：矩形/布局/混合 DPI 三屏换算、选区交互、工具栏三态停靠、标注模型/历史/箭头几何、马赛克像素化、热键解析、命名、真实 WPF 渲染的导出合成（逐像素裁剪、6 种标注、裁剪、马赛克对齐、文字、150% 线宽、PNG）。
 - v0.2 新增 137 个：`PixelSamplerTests`、`MagnifierLayoutTests`、`SnapTargetSetTests`、`SnapDragTests`、`SnapResizeTests`、`SettingsCodecTests`、`SettingsStoreTests`、`SaveDirectoryTests`、`AutostartCommandTests`、`HotkeyVirtualKeyTests`（详见 v0.2 验收与测试文件）。
@@ -663,19 +692,22 @@ tests/
   - 工具栏测试更新：`V06ToolbarLayoutTests`（估算 1452 图标/2464 标签、ButtonCount 27、字符 53）、`V10ToolbarGroupLayoutTests`（形状组 5 按钮 10 字 440 DIP、分组 2450/1452、两行 1354/1332、行宽 1332/1096、纯图标 1264/1430 与捕获 1114）、`V11ToolbarLayoutTests`（两行 1354、坐标 440/616/792/1026、第二行间距 236/3、纯图标坐标 250/350/450/566/832/998/1114、1430、1184 回退行宽 792/540/1096、阈值 1354/1353）、`V12ToolbarLayoutTests`（收缩 1354、内容 1332、间距 236/3≈78.67≤90、第一行捕获 x=1026、纯图标 1430、窄宽 1353/1265/…）、`V10ToolbarControlLayoutTests`（27 按钮、实测宽度范围 1340–1440、工具列表含 `工具 选择`、组间距 20–95、窄 1184 仍 27 按钮）。
   - 新增 `V14FeaturesTests.cs`（38）：`V14SettingsTests` 26（新字段默认/延时合法与 9 种非法回退警告/旧配置缺失默认无警告/全屏热键规范化/空串禁用/5 种非法回退/两个布尔开关合法与类型错误/序列化往返/默认写出/非法模型归一/禁用往返）；`V14AnnotationEditingTests` 5（全部 10 种标注平移并保留属性/改色改线宽改文字/10 种命中与顶层优先/ bounds 随 DPI 与平移/缩放容差）；`V14AnnotationHistoryEditingTests` 7（Replace 撤销重做与同值不入栈/改色改线宽文字多步撤销/RemoveAt 撤销重做与新操作清空重做/非法下标/SelectionInteraction.Move 大幅拖动夹紧屏幕/工具栏 27 按钮两行模型验证）。
 
-## 本机验收记录（v0.14，2026-12-29）
+- v0.15 新增 **70 个**（`V15FeaturesTests.cs`），版本断言更新为 `0.15.0`：
+  - `V15SettingsTests`（31）：新字段默认值/档位映射（6/10/16、样式列表）/旧 v0.14 配置缺失默认无警告/`historyEnabled` 布尔与类型错误回退 true 警告/`copyOnSave`、`autoSaveOnCopy` 合法与非法回退 false 警告/`mosaicStyle` 7 种合法写法大小写与 3 种非法/类型错误回退 pixelate 警告/`mosaicSize` 合法与 6 种非法/类型错误回退 medium 警告/五个新字段序列化往返/默认写出。
+  - `V15MosaicTests`（13）：`MosaicModes` 映射/解析/ToSize/设置值；像素化 6/10/16 块内均匀且 alpha 255；三档输出互不相同；高斯模糊 3/6/10/16 半径输出紧凑 BGRA/alpha 255/平滑棋盘高频且不同于原图；9×9 白色方块脉冲响应（更大半径峰值更低、扩散更远）；均匀色/带 padding stride 输入；非法参数；标注 `Style`/`BlockSize` 创建记录、`Translate/Recolor/Restyle/History Replace/Undo` 保留、旧标注默认 pixelate 10；`ExportComposer` 高斯模糊区域输出与 `GaussianBlur` 同坐标像素逐点一致且区域外保持原图、`AnnotationRenderer` 预览与导出逐像素一致；像素化 6 上传入样式 provider 的 style/size 并逐点一致。
+  - `V15AutoActionTests`（3）：`ShouldCopyAfterSave`/`ShouldAutoSaveAfterCopy` 真值表与防递归标记（`isAutoSave`/`isCopyOnSave`）；`ResolveUniquePath` 原名→`_2`→`_3`、无扩展名补 `.png`、模板含 `{seq}` 仍叠加 `_2`；真实文件不覆盖及尝试耗尽抛 `IOException`。
+  - `V15HistoryStoreTests`（23）：PNG IHDR 宽高解析合法/短数据/坏签名/坏 IHDR/零宽；新增启用写入 PNG/索引元数据；禁用不创建；非法/空 PNG 失败；按时间倒序（同时间稳定）；默认 50 上限（新增 52 淘汰最旧 2 并删文件、索引 50）；`Delete`/`Clear`（含未登记 PNG）；损坏索引从 PNG 重建并恢复来源/尺寸/写回合法索引；索引缺失重建；有效索引内缺失文件/路径穿越/坏 PNG/坏时间/未知来源/零宽/非对象共 6 种坏条目被忽略、警告、修复索引且保留有效条目；`TryGetPngPath` 拒绝 `../` 与子目录；默认 MaxEntries 50 与非法构造参数；`HistorySources` 编解码。
 
-- 环境：Windows 11 Enterprise 10.0.26300；.NET SDK 10.0.405（用户级）；Inno Setup 6.7.3；单台 2560×1440@100%；`F:\xhai-screen-capture` 现有安装为 **v0.13.0**（exe 76,582,339 `2FA075F7…9C20`；卸载项 `便捷截屏小工具 0.13.0` / `0.13.0` / `F:\xhai-screen-capture\`；真实开始菜单快捷方式 `585E7266…C4BE`，桌面无；原始 settings.json 195 字节 `C367C971…C5AF` 旧 schema），本轮真实安装包仅只读检测点否零改动。
-- 构建与测试：Debug/Release 均 0 警告 0 错误；`dotnet test` 各 **658/658** 通过（原 619 + V12 新增 1353 共 1 + 新增 V14 38）；最终产物 `dist\win-x64\XhaiScreenCapture.exe` **76,597,952 字节**（SHA256 `938C2B6C…E657`，FileVersion 0.14.0.0 / ProductVersion 0.14.0；重复 `publish.ps1` 字节一致），`dist\XhaiScreenCapture-Setup-0.14.0.exe` **71,077,700 字节**（SHA256 `A9839001…6AF2`，FileVersion 0.14.0 / ProductVersion 0.14.0.0）。证据目录 `C:\Users\Administrator\AppData\Local\Temp\orca-v14\`（`shots/`、`logs/`、`backup/`、`packages/`）与 `...\orca-v14\tools\`。
-- 选择工具与标注编辑：27 按钮 UIA（`工具 选择` 最前）；矩形点选青色虚线+四角控制点；拖动 +60,+30、方向键 +1、Shift+方向键 +10（SendKeys 真实扫描码）；改色黄/线宽粗；Delete 删除后 Ctrl+Z 恢复；文字 Enter 与双击重编辑（`Hello`→`Hello World`→`Hello World!`）；区域马赛克 +150,+60 像素化区域随动；空白/选区外/切换工具取消；多边形不支持整体拖动；非选择工具/多边形/OCR/长截图/贴图/保存/托盘双击回归通过。
-- 选区整体拖动：空白拖动 +80,+50（`980,350,700×600`）标注全局坐标不动；大幅拖动夹紧 `1860,840,700×600 clamped=True`；未选中时方向键移动选区 1px；空格+拖动 `source=space-drag` 生效且未绘制标注。
-- 延时截图：设置 3 秒保存 `captureDelaySeconds:3`；倒计时顶层窗口 `延时截图倒计时`（1090,36,380×92，`倒计时 3 秒`/`按 Esc 或右键取消`），3→2→1 tick；Esc/右键取消无覆盖层；结束进入覆盖层且胶囊不进入冻结画面/全屏输出；倒计时期间独立 WinForms 目标按钮点击成功（19:57:50.681）且倒计时完成；托盘「截图」与「延时截图（3 秒）」均触发倒计时，延时 0 时菜单项隐藏（高 81 vs 103）。
-- 全屏热键：默认 Ctrl+Alt+A 复制 2560×1440 PNG 到剪贴板（`fullscreen-copy 2560x1440`、气泡）；改 Ctrl+Alt+B 保存后旧键失效新键生效；录制 Ctrl+Alt+N、清空禁用空串、恢复 Ctrl+Alt+A；与主热键冲突实时红色警示且保存禁用；占用 Ctrl+Alt+K 实时探测 1409 禁用保存；保存瞬间抢占 Ctrl+Alt+J 失败回滚（重新注册 B、文件不变、旧键仍生效）；延时 3 秒+包含指针+隐藏贴图组合下倒计时→`kind=Fullscreen`→隐藏贴图 1→画指针 1500,700→恢复贴图→复制 2560×1440（顶部/贴图区裁剪无胶囊/贴图，光标裁剪有箭头）。
-- 包含鼠标指针：开/关同位置同选区输出裁剪对照（`cursor-on-crop.png` 有箭头 / `cursor-off-crop.png` 纯白）；长截图首帧裁剪含箭头；全屏组合输出含箭头；日志 `cursor-included=true position=(1500,700) hotspot=(0,0) … ok=True`。
-- 隐藏贴图：贴图 id=1 创建后开启开关捕获同一区域：`pins hidden count=1`、覆盖层期间贴图窗口隐藏、输出 `hidepins-on.png` 无贴图内容、会话结束 `pins restored count=1` 窗口恢复；关闭开关后输出 `hidepins-off.png` 含贴图边框；全屏组合同样隐藏/恢复。
-- 设置/回归：全屏热键卡/延时四档/两个开关首屏可见（`settings-hotkey-v2.png`、`settings-switches.png`）；修改后取消不写盘、重开原值、跨页保留；保存写新字段；原 schema 设置启动 `warnings=0` 默认值；Ctrl+S 保存对话框取消返回覆盖层；OCR 面板打开并标题栏关闭恢复覆盖层；长截图完成复制；多边形闭合；托盘双击设置正常。
-- 安装器：真实 AppId 0.14.0 对 `F:\` 0.13.0 只读检测弹窗（`installer-readonly-prompt.png`）→ 否 → `upgrade-decision user-declined-upgrade`，F:\ 文件/卸载项/真实快捷方式/settings 哈希全未变；测试 AppId 0.13.0 测试包静默装入 `upgrade-target` 后 0.14.0 测试包交互向导升级（欢迎/目录预填/文件夹已存在/任务/完成页「已从 0.13.0 升级到 0.14.0…已保留」）自动启动安装版，exe 更新为 `938C2B6C…E657`、卸载项 0.14.0、Run/marker/settings 保留；静默卸载退出码 0；静默升级首次因 QQPCMgr 占用中止、4 秒后重试退出码 0 且文件/注册表/Run/标记正确；静默全新安装/卸载退出码 0。
-- 清理复核：测试 AppId 卸载项 0、HKCU Run 无 `XhaiScreenCapture`、无 Xhai/目标/占用热键进程、临时安装目录与测试标记删除；真实开始菜单快捷方式逐字节恢复 SHA `585E7266…C4BE`、桌面无快捷方式；settings.json 恢复备份 SHA `C367C971…C5AF`；真实 `F:\` 0.13.0 exe 哈希 `2FA075F7…9C20` 与卸载项未变。
+## 本机验收记录（v0.15，2026-12-29）
+
+- 环境：Windows 11 Enterprise 10.0.26300；.NET SDK 10.0.405（用户级）；Inno Setup 6.7.3；单台 2560×1440@100%；`F:\xhai-screen-capture` 现有安装为 **v0.13.0**（exe 76,582,339 `2FA075F7…9C20`、unins000.exe 4,450,646 `3735910E…4117`、unins000.dat 221,571 `12ACD1B3…8C76`；卸载项 `便捷截屏小工具 0.13.0`；真实开始菜单快捷方式 `585E7266…C4BE`，桌面无；原始 settings.json 195 字节 `C367C971…C5AF`），真实 0.15.0 安装包仅只读检测点否零改动。
+- 构建与测试：Debug/Release 均 0 警告 0 错误；`dotnet test` 各 **728/728** 通过（658 + 新增 70）；最终产物 `dist\win-x64\XhaiScreenCapture.exe` **76,618,143 字节**（SHA256 `4F1393411CF5E9A5D62ABFD5193BAD9F1C3E4F6F33FADE2D2D3FDD455B4308B3`，FileVersion 0.15.0.0 / ProductVersion 0.15.0），`dist\XhaiScreenCapture-Setup-0.15.0.exe` **71,097,191 字节**（SHA256 `CFE07EEFC854C0AFCF23E5EB51E8FDBA4704714DD5E5FDBA10B98A60D4CD93D1`，FileVersion 0.15.0 / ProductVersion 0.15.0.0）。证据目录 `C:\Users\Administrator\AppData\Local\Temp\orca-v15\`（`shots/`、`logs/`、`backup/`、`packages/`）与 `...\orca-v15\tools\`。
+- 截图历史：全屏热键复制、普通复制、Ctrl+S 保存、长截图复制、贴图另存为分别产生 `fullscreen`/`screenshot`/`screenshot`/`long`/`pin` 记录（`event=history-added`、PNG+history.json 元数据与宽高/来源正确）；托盘「截图历史…」打开 860×560 面板（`shots/history-window-1.png`、`history-window-5.png`），UIA `历史列表`/`历史条目 1…5`/`复制图像`/`贴图`/`打开所在文件夹`/`另存为`/`删除`/`清空历史`/`关闭` 完整；复制图像后剪贴板 PNG 400×300 与条目一致；贴图创建 `xhai-pin-2`（居中 1030,520,500×400）；打开所在文件夹弹出 `history - 文件资源管理器` 并定位；另存为写出 400×300 PNG；删除条目/PNG 后 4 条；清空后空状态 `暂无截图历史`、`历史数量 0`、`清空历史 enabled=False`；连续 52 次全屏复制后索引/磁盘均为 50 条、旧 8 条及文件全部淘汰，面板列出 50 条（`history-50.png`）并可清空；关闭 `historyEnabled` 后全屏复制日志 `event=history-skipped reason=disabled` 且不新增（原有历史由 Store/面板独立读取可查看/清理，单测+代码覆盖）；标题栏 `关闭历史窗口` 可点击关闭（`history-window closed`）。
+- 自动动作：保存同时复制开启后 Ctrl+S 保存 400×300 → `event=history-added context=save`、`event=copy-on-save trigger=save`，剪贴板 PNG 400×300 且 autosave 目录为空（不触发自动保存）；复制自动保存开启后 Enter 复制 500×450 → `event=auto-save trigger=copy … orca_auto.png renamed=False`，文件与剪贴板同尺寸，无 copy-on-save 日志；固定模板 `orca_auto` 第二次复制生成 `orca_auto_2.png`、全屏复制生成 `orca_auto_3.png` 且原名文件哈希不变；将保存目录替换为同名文件模拟失败 → 日志 `auto-save failed` + 气泡「已复制到剪贴板，但自动保存 PNG 失败…」，剪贴板 PNG 仍成功写入（18,112 字节）；关闭开关后恢复无自动保存。
+- 马赛克：设置 `mosaicStyle=blur`、`mosaicSize=large` 后绘制涂抹马赛克与区域马赛克，预览截图 `mosaic-blur-brush.png`/`mosaic-blur-region.png` 显示柔和模糊，Enter 复制输出 `mosaic-blur-output.png`（600×500，模糊区域与预览一致）；切回 `pixelate`/`medium` 后绘制区域马赛克输出 `mosaic-pixelate-output.png` 显示 10px 块状像素化；标注样式/大小在移动/改色/撤销中保持（单测覆盖），设置变更仅影响之后新标注。
+- 回归：选择工具点选矩形、拖动 +60,+30、Delete 删除、Ctrl+Z 恢复通过（`tool=Select`/`annotation-select`/`annotation-move`/`annotation-delete`/`action=undo`）；选区 27 按钮布局正常；延时 3 秒倒计时窗口 UIA `延时截图倒计时`（1090,36,380×92）与 Esc 取消通过；全屏热键复制（含 52 次连发）正常；包含光标 `cursor-included=true position=(1500,700) … ok=True` 与隐藏贴图 `pins hidden count=1` / `pins restored count=1` 组合通过；多边形 3 点闭合/取消、OCR 5 行 56 字符并 `关闭 OCR 结果窗口` 恢复覆盖层、长截图 copy、贴图创建/另存为、托盘双击打开设置（手动托盘）与 27 按钮工具栏均正常。
+- 安装器：真实 AppId 0.15.0 对 `F:\` 0.13.0 只读检测弹窗（`real-setup-prompt.png`）→ 否 → `upgrade-decision user-declined-upgrade`，5 个基线哈希全部未变；测试 AppId 0.14.0 测试包装入 `upgrade-target` 后 0.15.0 测试包交互升级（欢迎/目录预填/文件夹已存在/任务/完成页「已从 0.14.0 升级到 0.15.0…已保留」）自动启动安装版，exe 更新为 `4F139341…08B3`、卸载项 0.15.0、Run/marker/settings 保留、安装版日志 `app-start version=0.15.0`；静默卸载退出码 0；静默升级首次因 QQPCMgr 占用中止（launcherExit=5、旧 0.14 完好），4 秒后重试退出码 0；静默全新安装/卸载退出码 0。
+- 清理复核：测试 AppId 卸载项 0、HKCU Run 无 `XhaiScreenCapture`、无 Xhai 进程、临时安装目录/历史目录/自动保存/另存为测试输出删除；真实开始菜单快捷方式逐字节恢复 SHA `585E7266…C4BE`、桌面无快捷方式；settings.json 恢复备份 SHA `C367C971…C5AF`；真实 `F:\` 0.13.0 三文件哈希与卸载项未变（`baseline-install.txt`）。
 
 ### 多屏 / 高 DPI 验证范围说明
 本机只有一块处于活动状态的 2560×1440 @100% 显示器（其余为未激活的虚拟显示适配器），**无法在物理环境实测多显示器及 100%/125%/150% 混合缩放**。已完成的验证：
@@ -685,8 +717,9 @@ tests/
 4. v0.3 的长截图/贴图/OCR 均基于物理像素与所在屏 DPI 实现，但仅在本机单屏 100% 环境实测；混合 DPI 下的贴图跨屏缩放/长截图 HUD 停靠未实机验证。
 5. v0.4 的设置页/OCR/HUD/工具栏/字体均使用 DIP 与主题资源；设置窗口有 `MaxHeight=工作区-32` + 滚动，工具栏最大宽度按 `ScaleX` 换算并换行，但混合 DPI 多屏下的实际视觉与字体回退未实机验证。
 
-## 已知限制（v0.14）
+## 已知限制（v0.15）
 
+- **v0.15 截图历史/自动动作/马赛克增强**：历史仅记录 PNG（不保存标注结构化数据/不支持从历史继续编辑）；每个用户动作一条（自动保存/保存时复制副作用不重复记），复制与保存同会话分别记条；上限固定 50 条（不可配置/不按容量或天数过期），清空无二次确认；历史面板为只读列表（不支持搜索/筛选/多选/批量删除/直接拖出），打开文件夹依赖 explorer.exe，删除已锁定文件可能失败（索引仍移除）；索引重建按文件名恢复时间/来源且以实际 PNG 宽高为准，非本应用命名的 PNG 也可能被纳入并按截图/文件时间处理；关闭历史仍保留旧 PNG 与索引，需手动清空或删除目录；历史目录与 app.log 同根 LocalAppData。自动动作：`copyOnSave` 作用于截图/长截图保存与贴图另存为；`autoSaveOnCopy` 作用于截图/长截图/全屏复制；自动保存文件名冲突用 `_2`…`_1000` 后缀（超过 1000 个同名文件则失败提示），模板含 `{seq}` 仍叠加后缀，自动保存不更新 `settings.json` 任何状态也不产生额外历史；自动保存/复制失败只提示不影响主操作；两开关同开已通过显式标志/代码路径防递归，但无跨进程锁（极端并发同名文件仍可能靠 PngWriter 覆盖，单实例应用内正常）；剪贴板写入可能被其它程序临时占用而失败并提示。马赛克：仅为像素化（6/10/16 块取平均）与可分离高斯模糊（半径 6/10/16、σ=radius/2、边界夹紧），无自定义块大小/混合模式/撤销后改样式；高斯模糊对全屏帧惰性计算并按(样式,大小)缓存，首次使用大半径在大分辨率屏上有短暂合成开销（大图按行列并行）；颜色/线宽对马赛克仍只保留属性不改变效果；设置修改仅对新会话新标注生效（会话内快照，不支持选中旧标注后改样式/大小）；马赛克仍只作用于冻结帧原图像素，标注渲染顺序按创建顺序；多显示器/混合 DPI 仍仅单屏实机验证。
 - **v0.14 新功能（选择编辑/选区拖动/延时/全屏/指针/隐藏贴图）**：默认启动工具仍为矩形；标注编辑以完整标注快照栈统一撤销/重做，`UndoCount` 为撤销步数（不保证等于标注数量），删除不重排列序号标注的既有数字；高亮/文字/马赛克等按各自渲染规则使用或忽略颜色/线宽（马赛克颜色/线宽只保留属性）；文字单行、固定字号；Esc 仍取消整个截图会话（不用于取消选中）；多边形选区不支持整体拖动，空格+拖动仅矩形选区且依赖真实键盘扫描码；标注可移出选区/显示器（仅受渲染裁剪），不做越界夹紧；延时固定 0/3/5/10 秒，倒计时胶囊仅显示在光标所在显示器顶部居中（混合 DPI/多屏未实机验证），Esc/右键通过 40ms 轮询全局按键状态捕获，倒计时期间重复触发忽略；全屏热键只捕获光标所在单个显示器整屏，当前版本无自动保存/历史开关（后续接入 `image` 管线），与主热键相同会被拒绝，启动时被占用只告警不自动回退替代组合；包含鼠标指针只捕获冻结瞬间的静态光标（动画光标取当帧、受保护/硬件光标或 `GetCursorInfo` 失败时优雅跳过），长截图仅首帧含指针、后续滚动帧不含；隐藏贴图只隐藏本进程 `PinManager` 窗口（`ShowWindow` 不销毁），依赖 `DwmFlush`+45ms 让合成移除贴图，极端慢合成环境可能有一帧残留（本机实测无残留），应用崩溃时不恢复；工具栏 27 按钮两行模型 1354 / 实测约 1396 DIP（第二行间距模型 78.67 / 实测约 83–84 DIP，测试上界 95），纯图标单行 1452 估算 ≤ 1460，窄宽 1353 以下流式回退，颜色 5 色组永不拆行；`settingsVersion` 仍为 2，新字段缺失默认、非法逐字段警告回退（延时 0、全屏默认 Ctrl+Alt+A、空串禁用全屏、两个布尔 false）；多显示器/混合 DPI 实机验证仍受单屏环境限制；无代码签名/自动更新/暗色/多语言（第 5 类后续）。
 - **v0.13 自绘标题栏关闭按钮**：关闭按钮为右上角 34×26 DIP 圆角矩形热区（悬停 `#C42B1C` 红底白叉、按下深红），点击其内任意一点均触发 `window.Close()`；不提供关闭按钮禁用态（设置保存中同步处理、无长时间后台任务）。设置窗口 X 等同“取消”（关闭且不写盘），OCR 面板 X 等同“关闭”/Esc（恢复覆盖层继续截图），AppDialog X 等同“确定”；不新增“关闭前确认未保存修改”提示。标题栏拖动仅在非按钮区域生效，固定尺寸的设置窗口仍不支持双击最大化（`ResizeMode.NoResize`），OCR 可调窗口双击标题栏最大化行为与 v0.8 一致未改。窗口关闭仅通过 WPF `Window.Close()`，不拦截系统关闭消息；应用退出时托盘/热键清理逻辑保持原实现。
 - **v0.12 工具栏收缩/均布（历史）**：默认标签两行仅在可用内宽 ≥ 两行自然内容宽（模型 1244 ⇔ 工具栏 ≥1266）时启用收缩与第二行 space-between 均布；纯图标始终不收缩（保持 1460 宽）且窄屏 1184/1104 等回退行保持最大可用宽、不强求均布。模型宽度按 DIP 估算（工具栏 1266 = 内容 1244 + 22；第二行间距 148/3≈49.33），WPF 使用实际文本 DesiredSize（实测工具栏 1306 = 内容 1284 + 22；第二行组间距约 53.3，受整像素布局舍入各间距可能相差 ≤1 DIP）；单元测试同时校验模型与真实控件。第二行分隔线仍沿用 v0.10 归属（颜色/线宽/撤销重做各带尾随分隔线、操作组带左侧分隔线），因此 history 与 actions 之间的均布间隙两端各有一条分隔线（视觉上为 `重做 | 间隙 | 保存`），其余组间隙各一条；总分隔线数量仍为 5、26 按钮/UIA/点击/快捷键/标签开关不变；窄于单个分组宽度时组不拆组而可能超出内容区（工具栏仍受 `ToolbarPlacement` 夹紧屏幕）。未提供用户自定义行数/分组/间距/对齐设置。
