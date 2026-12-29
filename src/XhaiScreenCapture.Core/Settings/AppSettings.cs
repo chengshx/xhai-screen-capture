@@ -11,6 +11,15 @@ namespace XhaiScreenCapture.Core.Settings;
 public sealed record AppSettings
 {
     public const string DefaultHotkey = "Alt+A";
+
+    /// <summary>v0.14 全屏截图全局热键默认值；字段留空（空字符串）表示禁用。</summary>
+    public const string DefaultFullscreenHotkey = "Ctrl+Alt+A";
+
+    /// <summary>v0.14 延时截图的合法秒数档位（0 = 无延时，默认）。</summary>
+    public static readonly IReadOnlyList<int> CaptureDelayOptions = Array.AsReadOnly(new[] { 0, 3, 5, 10 });
+
+    public const int DefaultCaptureDelaySeconds = 0;
+
     public const int MinSnapThresholdPx = 1;
     public const int MaxSnapThresholdPx = 32;
     public const int DefaultSnapThresholdPx = 8;
@@ -45,6 +54,20 @@ public sealed record AppSettings
 
     /// <summary>截图文件命名格式模板（v0.8 新增；默认 {type}_{yyyyMMdd}_{HHmmss}，扩展名 .png 自动添加）。</summary>
     public string FileNameTemplate { get; init; } = DefaultFileNameTemplate;
+
+    /// <summary>截图前延时秒数（v0.14）：0（无延时，默认）/ 3 / 5 / 10。</summary>
+    public int CaptureDelaySeconds { get; init; } = DefaultCaptureDelaySeconds;
+
+    /// <summary>全屏截图热键（v0.14）：默认 Ctrl+Alt+A；空字符串表示禁用（不注册）。</summary>
+    public string FullscreenHotkey { get; init; } = DefaultFullscreenHotkey;
+
+    /// <summary>截图冻结帧中是否绘制当前鼠标指针（v0.14，默认关）。</summary>
+    public bool IncludeCursor { get; init; }
+
+    /// <summary>截图冻结前及覆盖层会话期间是否临时隐藏所有贴图窗口（v0.14，默认关）。</summary>
+    public bool HidePinsOnCapture { get; init; }
+
+    public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
 
     public static AppSettings Default => new();
 }

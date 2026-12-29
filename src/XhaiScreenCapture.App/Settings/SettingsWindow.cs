@@ -96,6 +96,8 @@ internal sealed class SettingsWindow : Window
     private readonly string _defaultDirectory = CaptureNaming.GetDefaultDirectory();
     private readonly HotkeyGesture _initialHotkeyGesture;
     private readonly bool _initialHotkeyRegistered;
+    private readonly HotkeyGesture? _initialFullscreenGesture;
+    private readonly bool _initialFullscreenRegistered;
     private readonly IReadOnlyList<UiFontEntry> _installedFonts;
 
     private Grid _backdropRoot = null!;
@@ -119,6 +121,24 @@ internal sealed class SettingsWindow : Window
     private Border _hotkeyStatusPillDot = null!;
     private TextBlock _hotkeyStatusPillText = null!;
 
+    // v0.14 全屏截图热键
+    private TextBox _fullscreenHotkeyBox = null!;
+    private StackPanel _fullscreenKeycapPanel = null!;
+    private Grid _fullscreenHotkeyHost = null!;
+    private Button _fullscreenRecordButton = null!;
+    private Button _fullscreenClearButton = null!;
+    private Border _fullscreenWarningBorder = null!;
+    private System.Windows.Shapes.Path _fullscreenWarningIcon = null!;
+    private TextBlock _fullscreenWarningText = null!;
+    private Border _fullscreenStatusPill = null!;
+    private Border _fullscreenStatusPillDot = null!;
+    private TextBlock _fullscreenStatusPillText = null!;
+    private bool _fullscreenHotkeyAvailable = true;
+
+    // v0.14 延时截图
+    private readonly Dictionary<int, Button> _delayButtons = new();
+    private int _delaySeconds;
+
     // 保存页
     private TextBox _saveDirBox = null!;
     private TextBlock _saveDirInfo = null!;
@@ -137,6 +157,8 @@ internal sealed class SettingsWindow : Window
     private CheckBox _autostartBox = null!;
     private CheckBox _magnifierBox = null!;
     private CheckBox _snapBox = null!;
+    private CheckBox _includeCursorBox = null!;
+    private CheckBox _hidePinsBox = null!;
     private TextBox _thresholdBox = null!;
     private Button _thresholdMinusButton = null!;
     private Button _thresholdPlusButton = null!;
@@ -159,7 +181,9 @@ internal sealed class SettingsWindow : Window
     private Button _cancelButton = null!;
 
     private bool _recording;
+    private bool _recordingFullscreen;
     private string _hotkeyBeforeRecording = string.Empty;
+    private string _fullscreenHotkeyBeforeRecording = string.Empty;
     private bool _hotkeyAvailable = true;
     private bool _fontSyncing;
 
@@ -167,6 +191,7 @@ internal sealed class SettingsWindow : Window
         AppSettings current,
         bool autostartEnabledActual,
         bool hotkeyRegistered,
+        bool fullscreenHotkeyRegistered,
         Func<AppSettings, bool, SettingsApplyResult> apply)
     {
         ArgumentNullException.ThrowIfNull(current);
@@ -177,6 +202,13 @@ internal sealed class SettingsWindow : Window
             ? parsedInitial
             : HotkeyGesture.Default;
         _initialHotkeyRegistered = hotkeyRegistered;
+        _initialFullscreenGesture = HotkeyGesture.TryParse(current.FullscreenHotkey, out HotkeyGesture parsedFullscreenInitial, out _)
+            ? parsedFullscreenInitial
+            : null;
+        _initialFullscreenRegistered = fullscreenHotkeyRegistered;
+        _delaySeconds = AppSettings.IsValidCaptureDelay(current.CaptureDelaySeconds)
+            ? current.CaptureDelaySeconds
+            : AppSettings.DefaultCaptureDelaySeconds;
         _installedFonts = UiFontCatalog.Installed;
 
         Title = AppBrand.WindowTitle("设置");
@@ -234,13 +266,18 @@ internal sealed class SettingsWindow : Window
         AppTheme.SetToolTip(_recordButton, "录制新的全局热键组合");
         _recordButton.Click += (_, _) =>
         {
-            if (_recording)
+            if (_recording && !_recordingFullscreen)
             {
                 StopRecording(restoreOriginal: false);
             }
             else
             {
-                StartRecording();
+                if (_recording)
+                {
+                    StopRecording(restoreOriginal: true);
+                }
+
+                StartRecording(fullscreen: false);
             }
         };
 
@@ -275,6 +312,119 @@ internal sealed class SettingsWindow : Window
             Visibility = Visibility.Collapsed,
             SnapsToDevicePixels = true,
         };
+
+        // v0.14 全屏截图热键控件（与主热键同款键帽 + 录制 + 实时占用探测）
+        _fullscreenKeycapPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+        };
+        _fullscreenHotkeyHost = new Grid
+        {
+            MinWidth = 120,
+            MaxWidth = 280,
+            Height = 44,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _fullscreenHotkeyHost.Children.Add(_fullscreenKeycapPanel);
+        _fullscreenHotkeyBox = new TextBox
+        {
+            Height = 42,
+            MaxLength = 64,
+            Opacity = 0,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            FontSize = 14,
+        };
+        AppTheme.StyleTextBox(_fullscreenHotkeyBox);
+        _fullscreenHotkeyBox.FontSize = 14;
+        _fullscreenHotkeyBox.Padding = new Thickness(10, 0, 10, 0);
+        _fullscreenHotkeyBox.Text = current.FullscreenHotkey;
+        AutomationProperties.SetName(_fullscreenHotkeyBox, "全屏热键输入框");
+        _fullscreenHotkeyHost.Children.Add(_fullscreenHotkeyBox);
+        _fullscreenHotkeyBox.GotKeyboardFocus += (_, _) => UpdateFullscreenHotkeyInputVisibility();
+        _fullscreenHotkeyBox.LostKeyboardFocus += (_, _) => UpdateFullscreenHotkeyInputVisibility();
+
+        _fullscreenRecordButton = AppTheme.CreateButton("录制全屏热键", AppButtonKind.Primary, 118, 38);
+        AutomationProperties.SetName(_fullscreenRecordButton, "录制全屏热键");
+        AppTheme.SetToolTip(_fullscreenRecordButton, "录制新的全屏截图全局热键组合");
+        _fullscreenRecordButton.Click += (_, _) =>
+        {
+            if (_recording && _recordingFullscreen)
+            {
+                StopRecording(restoreOriginal: false);
+            }
+            else
+            {
+                if (_recording)
+                {
+                    StopRecording(restoreOriginal: true);
+                }
+
+                StartRecording(fullscreen: true);
+            }
+        };
+
+        _fullscreenClearButton = AppTheme.CreateButton("清空", AppButtonKind.Ghost, 64, 38);
+        AutomationProperties.SetName(_fullscreenClearButton, "清空全屏热键");
+        AppTheme.SetToolTip(_fullscreenClearButton, "留空以禁用全屏截图热键");
+        _fullscreenClearButton.Click += (_, _) =>
+        {
+            if (_recording)
+            {
+                StopRecording(restoreOriginal: true);
+            }
+
+            _fullscreenHotkeyBox.Text = string.Empty;
+            ValidateAllHotkeys();
+            _fullscreenHotkeyBox.Focus();
+        };
+
+        _fullscreenStatusPill = CreateStatusPill(out _fullscreenStatusPillDot, out _fullscreenStatusPillText);
+        _fullscreenWarningIcon = AppTheme.CreateIcon("M8 2.2 L14.5 13 H1.5 Z M8 6.4 V9.6 M8 11.4 V11.5", 15, AppTheme.DangerBrush, 1.8);
+        _fullscreenWarningIcon.VerticalAlignment = VerticalAlignment.Top;
+        _fullscreenWarningIcon.Margin = new Thickness(0, 2, 8, 0);
+        _fullscreenWarningIcon.Stretch = Stretch.Uniform;
+        _fullscreenWarningText = new TextBlock
+        {
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.DangerBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 19,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var fullscreenBannerContent = new StackPanel { Orientation = Orientation.Horizontal };
+        fullscreenBannerContent.Children.Add(_fullscreenWarningIcon);
+        fullscreenBannerContent.Children.Add(_fullscreenWarningText);
+        _fullscreenWarningBorder = new Border
+        {
+            Background = AppTheme.DangerSoftBrush,
+            BorderBrush = AppTheme.DangerBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(11, 8, 11, 8),
+            Margin = new Thickness(0, 10, 0, 0),
+            Child = fullscreenBannerContent,
+            Visibility = Visibility.Collapsed,
+            SnapsToDevicePixels = true,
+        };
+
+        // v0.14 延时截图选项（无延时 / 3 秒 / 5 秒 / 10 秒）
+        foreach (int seconds in AppSettings.CaptureDelayOptions)
+        {
+            string delayLabel = seconds == 0 ? "无延时" : $"{seconds} 秒";
+            Button delayButton = AppTheme.CreateButton(delayLabel, AppButtonKind.Secondary, 84, 34);
+            AutomationProperties.SetName(delayButton, $"延时截图 {delayLabel}");
+            int capturedSeconds = seconds;
+            delayButton.Click += (_, _) => SelectDelaySeconds(capturedSeconds);
+            _delayButtons[seconds] = delayButton;
+        }
+
+        UpdateDelayButtonVisuals();
 
         // ---- 保存页控件 ----
         _saveDirBox = CreateTextBox("保存目录输入框");
@@ -327,6 +477,8 @@ internal sealed class SettingsWindow : Window
         _autostartBox = CreateCheckBox("开机自启", autostartEnabledActual);
         _magnifierBox = CreateCheckBox("启用放大镜", current.Magnifier);
         _snapBox = CreateCheckBox("启用边缘吸附", current.Snap);
+        _includeCursorBox = CreateCheckBox("截图时包含鼠标指针", current.IncludeCursor);
+        _hidePinsBox = CreateCheckBox("截图时隐藏贴图", current.HidePinsOnCapture);
         _thresholdBox = CreateTextBox("吸附阈值");
         _thresholdBox.Width = 42;
         _thresholdBox.Height = 30;
@@ -517,6 +669,7 @@ internal sealed class SettingsWindow : Window
         Icon = AppIcon.Get(32);
 
         _hotkeyBox.TextChanged += OnHotkeyTextChanged;
+        _fullscreenHotkeyBox.TextChanged += OnFullscreenHotkeyTextChanged;
         _fileNameTemplateBox.TextChanged += (_, _) => UpdateFileNameTemplatePreview();
         _fontBox.TextChanged += OnFontTextChanged;
         _fontBox.PreviewKeyDown += OnFontBoxPreviewKeyDown;
@@ -526,6 +679,7 @@ internal sealed class SettingsWindow : Window
         {
             SelectPage(SettingsPage.Hotkey, focusPrimary: false);
             RefreshKeycaps();
+            RefreshFullscreenKeycaps();
             _layoutRoot.Focus();
         };
         Deactivated += (_, _) =>
@@ -538,7 +692,8 @@ internal sealed class SettingsWindow : Window
 
         UpdateFontPreview();
         UpdateFileNameTemplatePreview();
-        ValidateHotkey();
+        RefreshFullscreenKeycaps();
+        ValidateAllHotkeys();
     }
 
     // ------------------------------------------------------------------ 布局（风格 A）
@@ -746,6 +901,59 @@ internal sealed class SettingsWindow : Window
 
         var card1 = AppTheme.CreateCard(stack, padding: 16, marginBottom: 11);
 
+        // v0.14 全屏截图热键卡片（默认 Ctrl+Alt+A；可录制/修改/留空禁用；独立占用探测与冲突校验）
+        var fullscreenHeader = new Grid();
+        fullscreenHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        fullscreenHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var fullscreenTitle = CreateCardTitle("全屏截图热键");
+        Grid.SetColumn(fullscreenTitle, 0);
+        fullscreenHeader.Children.Add(fullscreenTitle);
+        Grid.SetColumn(_fullscreenStatusPill, 1);
+        fullscreenHeader.Children.Add(_fullscreenStatusPill);
+
+        var fullscreenKeyRow = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        fullscreenKeyRow.Children.Add(_fullscreenHotkeyHost);
+        _fullscreenRecordButton.Margin = new Thickness(8, 0, 0, 0);
+        fullscreenKeyRow.Children.Add(_fullscreenRecordButton);
+        _fullscreenClearButton.Margin = new Thickness(6, 0, 0, 0);
+        fullscreenKeyRow.Children.Add(_fullscreenClearButton);
+
+        var fullscreenStack = new StackPanel();
+        fullscreenStack.Children.Add(fullscreenHeader);
+        fullscreenStack.Children.Add(fullscreenKeyRow);
+        fullscreenStack.Children.Add(_fullscreenWarningBorder);
+        fullscreenStack.Children.Add(CreateHint(
+            "默认 Ctrl+Alt+A：按下后立即捕获光标所在显示器整屏并复制到剪贴板（不打开覆盖层）；留空表示禁用。输入或录制时实时检测占用与冲突，保存时若注册失败会回滚并提示。",
+            marginTop: 8));
+        var fullscreenCard = AppTheme.CreateCard(fullscreenStack, padding: 12, marginBottom: 8);
+        AutomationProperties.SetName(fullscreenCard, "全屏截图热键卡片");
+
+        // v0.14 延时截图卡片（无延时 / 3 秒 / 5 秒 / 10 秒；与标题同行以便首屏直接可见）
+        var delayHeader = new Grid();
+        delayHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        delayHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var delayTitle = CreateCardTitle("延时截图");
+        AutomationProperties.SetName(delayTitle, "设置项标题 延时截图");
+        Grid.SetColumn(delayTitle, 0);
+        delayHeader.Children.Add(delayTitle);
+        var delayRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(delayRow, "延时截图");
+        foreach (Button delayButton in _delayButtons.Values)
+        {
+            delayButton.Margin = new Thickness(6, 0, 0, 0);
+            delayRow.Children.Add(delayButton);
+        }
+
+        Grid.SetColumn(delayRow, 1);
+        delayHeader.Children.Add(delayRow);
+        var delayStack = new StackPanel();
+        delayStack.Children.Add(delayHeader);
+        delayStack.Children.Add(CreateHint(
+            "触发截图或全屏截图热键前先显示顶部居中倒计时胶囊（不抢焦点、可继续操作目标界面），倒计时结束才冻结画面；期间按 Esc 或右键取消。",
+            marginTop: 6));
+        var delayCard = AppTheme.CreateCard(delayStack, padding: 12, marginBottom: 8);
+        AutomationProperties.SetName(delayCard, "延时截图卡片");
+
         // 快捷键速查卡片（含新增 G 多边形等最终快捷键）
         var quickStack = new StackPanel();
         quickStack.Children.Add(CreateCardTitle("快捷键速查"));
@@ -774,6 +982,8 @@ internal sealed class SettingsWindow : Window
 
         var page = new StackPanel();
         page.Children.Add(card1);
+        page.Children.Add(fullscreenCard);
+        page.Children.Add(delayCard);
         page.Children.Add(card2);
         return page;
     }
@@ -970,6 +1180,12 @@ internal sealed class SettingsWindow : Window
         Grid.SetColumn(stepper, 2);
         thresholdRow.Children.Add(stepper);
         stack.Children.Add(thresholdRow);
+        AddSeparator(stack);
+        AddSwitchRow(stack, "M5 2.5 L13 9 L8.8 9.8 L7.2 14.5 Z", "截图时包含鼠标指针", null,
+            "开启后在冻结帧中绘制当前鼠标指针（形状/热点/DPI 正确）；复制、保存、长截图首帧与贴图均包含指针，失败时自动回退为不含指针。", _includeCursorBox);
+        AddSeparator(stack);
+        AddSwitchRow(stack, "M6 3.5 H12 M9 3.5 V7.8 M5.5 7.8 H12.5 L11 11 H7 Z M9 11 V15 M2.2 2.2 L14.2 14.2", "截图时隐藏贴图", null,
+            "开启后在冻结画面之前临时隐藏所有贴图窗口，覆盖层会话结束（复制/保存/取消/长截图完成）或全屏截图后自动恢复；贴图不会出现在截图中。", _hidePinsBox);
 
         return AppTheme.CreateCard(stack, padding: 16, marginBottom: 0);
     }
@@ -1587,7 +1803,16 @@ internal sealed class SettingsWindow : Window
         RefreshKeycaps();
         if (!_recording)
         {
-            ValidateHotkey();
+            ValidateAllHotkeys();
+        }
+    }
+
+    private void OnFullscreenHotkeyTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        RefreshFullscreenKeycaps();
+        if (!_recording)
+        {
+            ValidateAllHotkeys();
         }
     }
 
@@ -1607,7 +1832,7 @@ internal sealed class SettingsWindow : Window
         string raw = _hotkeyBox.Text.Trim();
         if (raw.Length == 0)
         {
-            _keycapPanel.Children.Add(AppTheme.CreateKeycap(_recording ? "按下组合键…" : "未设置", 13, 44, 96, 12));
+            _keycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && !_recordingFullscreen ? "按下组合键…" : "未设置", 13, 44, 96, 12));
             return;
         }
 
@@ -1646,8 +1871,185 @@ internal sealed class SettingsWindow : Window
         }
     }
 
+    private void RefreshFullscreenKeycaps()
+    {
+        if (_fullscreenKeycapPanel is null)
+        {
+            return;
+        }
+
+        _fullscreenKeycapPanel.Children.Clear();
+        string raw = _fullscreenHotkeyBox.Text.Trim();
+        if (raw.Length == 0)
+        {
+            _fullscreenKeycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && _recordingFullscreen ? "按下组合键…" : "未设置（已禁用）", 13, 44, 118, 12));
+            return;
+        }
+
+        IReadOnlyList<string> tokens;
+        if (HotkeyGesture.TryParse(raw, out HotkeyGesture parsed, out _))
+        {
+            tokens = parsed.ToDisplayString().Split('+', StringSplitOptions.RemoveEmptyEntries);
+        }
+        else
+        {
+            tokens = new[] { raw };
+        }
+
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            if (i > 0)
+            {
+                _fullscreenKeycapPanel.Children.Add(new TextBlock
+                {
+                    Text = "+",
+                    FontFamily = AppTheme.FontFamily,
+                    FontSize = 15,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = AppTheme.MutedBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(7, 0, 7, 0),
+                });
+            }
+
+            string token = tokens[i];
+            double fontSize = token.Length > 5 ? 12 : token.Length > 2 ? 15 : 17;
+            double padding = token.Length > 3 ? 10 : 16;
+            Border keycap = AppTheme.CreateKeycap(token, fontSize, 44, 52, padding);
+            keycap.MaxWidth = 170;
+            _fullscreenKeycapPanel.Children.Add(keycap);
+        }
+    }
+
     private void SetHotkeyPill(string text, Brush foreground, Brush background) =>
         StyleStatusPill(_hotkeyStatusPill, _hotkeyStatusPillDot, _hotkeyStatusPillText, text, foreground, background);
+
+    private void SetFullscreenHotkeyPill(string text, Brush foreground, Brush background) =>
+        StyleStatusPill(_fullscreenStatusPill, _fullscreenStatusPillDot, _fullscreenStatusPillText, text, foreground, background);
+
+    private void ValidateAllHotkeys()
+    {
+        if (_recording)
+        {
+            return;
+        }
+
+        ValidateHotkey();
+        ValidateFullscreenHotkey();
+        _saveButton.IsEnabled = _hotkeyAvailable && _fullscreenHotkeyAvailable;
+    }
+
+    private void ValidateFullscreenHotkey()
+    {
+        if (_recording)
+        {
+            return;
+        }
+
+        string text = _fullscreenHotkeyBox.Text.Trim();
+        if (text.Length == 0)
+        {
+            _fullscreenHotkeyAvailable = true;
+            HideFullscreenBanner();
+            SetFullscreenHotkeyPill("已禁用 · 不注册", AppTheme.MutedBrush, AppTheme.ChipBackgroundBrush);
+            return;
+        }
+
+        if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
+        {
+            _fullscreenHotkeyAvailable = false;
+            ShowFullscreenBanner($"全屏热键无效：{parseError}", danger: true);
+            SetFullscreenHotkeyPill("热键无效 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
+        if (HotkeyGesture.TryParse(_hotkeyBox.Text.Trim(), out HotkeyGesture primaryGesture, out _) && gesture == primaryGesture)
+        {
+            _fullscreenHotkeyAvailable = false;
+            ShowFullscreenBanner($"全屏截图热键不能与截图热键相同（{primaryGesture.ToDisplayString()}），请更换。", danger: true);
+            SetFullscreenHotkeyPill("与截图热键冲突 · 无法保存", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
+        string display = gesture.ToDisplayString();
+        bool sameAsInitial = _initialFullscreenGesture is HotkeyGesture initial && gesture == initial;
+        if (_initialFullscreenRegistered && sameAsInitial)
+        {
+            _fullscreenHotkeyAvailable = true;
+            HideFullscreenBanner();
+            SetFullscreenHotkeyPill("已注册 · 可正常使用", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            return;
+        }
+
+        HotkeyProbeResult probe = HotkeyProbe.Probe(gesture);
+        AppLog.Info($"fullscreen-hotkey probe gesture={display} available={probe.Available} err={probe.Error} sameAsInitial={sameAsInitial} initialRegistered={_initialFullscreenRegistered}");
+
+        if (probe.Available)
+        {
+            _fullscreenHotkeyAvailable = true;
+            if (sameAsInitial && !_initialFullscreenRegistered)
+            {
+                ShowFullscreenBanner($"当前全屏热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。", danger: false);
+                SetFullscreenHotkeyPill("当前可用 · 待保存", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+            }
+            else
+            {
+                HideFullscreenBanner();
+                SetFullscreenHotkeyPill("可用 · 点击保存生效", AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            }
+
+            return;
+        }
+
+        _fullscreenHotkeyAvailable = false;
+        string message = sameAsInitial && !_initialFullscreenRegistered
+            ? $"当前全屏热键 {display} 被占用，无法注册，请更换或留空禁用"
+            : $"全屏热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用";
+        ShowFullscreenBanner(message, danger: true);
+        SetFullscreenHotkeyPill("被占用 · 无法注册", AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+    }
+
+    private void ShowFullscreenBanner(string message, bool danger)
+    {
+        _fullscreenWarningBorder.Visibility = Visibility.Visible;
+        _fullscreenWarningBorder.Background = danger ? AppTheme.DangerSoftBrush : AppTheme.WarningSoftBrush;
+        _fullscreenWarningBorder.BorderBrush = danger ? AppTheme.DangerBorderBrush : AppTheme.WarningBorderBrush;
+        Brush tone = danger ? AppTheme.DangerBrush : AppTheme.WarningBrush;
+        _fullscreenWarningIcon.Stroke = tone;
+        _fullscreenWarningText.Foreground = tone;
+        _fullscreenWarningText.Text = message;
+        AutomationProperties.SetName(_fullscreenWarningText, message);
+    }
+
+    private void HideFullscreenBanner()
+    {
+        _fullscreenWarningBorder.Visibility = Visibility.Collapsed;
+    }
+
+    private void SelectDelaySeconds(int seconds)
+    {
+        if (!AppSettings.IsValidCaptureDelay(seconds))
+        {
+            return;
+        }
+
+        _delaySeconds = seconds;
+        UpdateDelayButtonVisuals();
+        AppLog.Info($"settings delay selected={seconds}");
+    }
+
+    private void UpdateDelayButtonVisuals()
+    {
+        foreach ((int seconds, Button button) in _delayButtons)
+        {
+            bool active = seconds == _delaySeconds;
+            button.Background = active ? AppTheme.AccentGradientBrush : AppTheme.SurfaceBrush;
+            button.Foreground = active ? Brushes.White : AppTheme.TextSecondaryBrush;
+            button.BorderBrush = active ? Brushes.Transparent : AppTheme.BorderStrongBrush;
+            button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
+            AutomationProperties.SetHelpText(button, active ? "已选中" : string.Empty);
+        }
+    }
 
     private void ValidateHotkey()
     {
@@ -1730,16 +2132,29 @@ internal sealed class SettingsWindow : Window
         _errorText.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void StartRecording()
+    private void StartRecording(bool fullscreen)
     {
         _recording = true;
-        _hotkeyBeforeRecording = _hotkeyBox.Text;
-        _recordButton.Content = "停止录制";
-        SetHotkeyPill("正在录制 · 按 Esc 取消", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+        _recordingFullscreen = fullscreen;
+        if (fullscreen)
+        {
+            _fullscreenHotkeyBeforeRecording = _fullscreenHotkeyBox.Text;
+            _fullscreenRecordButton.Content = "停止录制";
+            SetFullscreenHotkeyPill("正在录制 · 按 Esc 取消", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+        }
+        else
+        {
+            _hotkeyBeforeRecording = _hotkeyBox.Text;
+            _recordButton.Content = "停止录制";
+            SetHotkeyPill("正在录制 · 按 Esc 取消", AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+        }
+
         ShowError(string.Empty);
         RefreshKeycaps();
+        RefreshFullscreenKeycaps();
         UpdateHotkeyInputVisibility();
-        _hotkeyBox.Focus();
+        UpdateFullscreenHotkeyInputVisibility();
+        (fullscreen ? _fullscreenHotkeyBox : _hotkeyBox).Focus();
     }
 
     private void StopRecording(bool restoreOriginal)
@@ -1749,16 +2164,36 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        bool wasFullscreen = _recordingFullscreen;
         _recording = false;
-        _recordButton.Content = "录制热键";
-        if (restoreOriginal)
+        _recordingFullscreen = false;
+        if (wasFullscreen)
         {
-            _hotkeyBox.Text = _hotkeyBeforeRecording;
+            _fullscreenRecordButton.Content = "录制全屏热键";
+            if (restoreOriginal)
+            {
+                _fullscreenHotkeyBox.Text = _fullscreenHotkeyBeforeRecording;
+            }
+        }
+        else
+        {
+            _recordButton.Content = "录制热键";
+            if (restoreOriginal)
+            {
+                _hotkeyBox.Text = _hotkeyBeforeRecording;
+            }
         }
 
         RefreshKeycaps();
+        RefreshFullscreenKeycaps();
         UpdateHotkeyInputVisibility();
-        ValidateHotkey();
+        UpdateFullscreenHotkeyInputVisibility();
+        ValidateAllHotkeys();
+    }
+
+    private void UpdateFullscreenHotkeyInputVisibility()
+    {
+        _fullscreenHotkeyBox.Opacity = (_fullscreenHotkeyBox.IsKeyboardFocused && !_recording) ? 1 : 0;
     }
 
     private static bool IsModifierKey(Key key) => key is
@@ -1785,6 +2220,7 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        bool fullscreen = _recordingFullscreen;
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.Escape)
         {
@@ -1811,11 +2247,25 @@ internal sealed class SettingsWindow : Window
         if (HotkeyGesture.TryFromVirtualKey(modifiers, virtualKey, out HotkeyGesture gesture, out _))
         {
             _recording = false;
-            _recordButton.Content = "录制热键";
-            _hotkeyBox.Text = gesture.ToDisplayString();
-            AppLog.Info($"hotkey recorded gesture={gesture.ToDisplayString()}");
+            _recordingFullscreen = false;
+            if (fullscreen)
+            {
+                _fullscreenRecordButton.Content = "录制全屏热键";
+                _fullscreenHotkeyBox.Text = gesture.ToDisplayString();
+                AppLog.Info($"fullscreen-hotkey recorded gesture={gesture.ToDisplayString()}");
+            }
+            else
+            {
+                _recordButton.Content = "录制热键";
+                _hotkeyBox.Text = gesture.ToDisplayString();
+                AppLog.Info($"hotkey recorded gesture={gesture.ToDisplayString()}");
+            }
+
             UpdateHotkeyInputVisibility();
-            ValidateHotkey();
+            UpdateFullscreenHotkeyInputVisibility();
+            RefreshKeycaps();
+            RefreshFullscreenKeycaps();
+            ValidateAllHotkeys();
         }
     }
 
@@ -2269,6 +2719,45 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        // v0.14 全屏截图热键：可为空（禁用）；非空时需格式有效、与截图热键不冲突且可用。
+        string fullscreenText = _fullscreenHotkeyBox.Text.Trim();
+        HotkeyGesture? fullscreenGesture = null;
+        if (fullscreenText.Length > 0)
+        {
+            if (!HotkeyGesture.TryParse(fullscreenText, out HotkeyGesture parsedFullscreen, out string fullscreenError))
+            {
+                string message = $"全屏截图热键无效：{fullscreenError} 未保存任何更改，原热键保持不变。";
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowFullscreenBanner($"全屏热键无效：{fullscreenError}", danger: true);
+                ShowError(message);
+                _saveButton.IsEnabled = false;
+                _fullscreenHotkeyBox.Focus();
+                return;
+            }
+
+            if (parsedFullscreen == gesture)
+            {
+                string message = $"全屏截图热键不能与截图热键相同（{gesture.ToDisplayString()}），未保存任何更改；请更换全屏热键或留空禁用。";
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowFullscreenBanner($"全屏截图热键不能与截图热键相同（{gesture.ToDisplayString()}），请更换或留空禁用。", danger: true);
+                ShowError(message);
+                _saveButton.IsEnabled = false;
+                _fullscreenHotkeyBox.Focus();
+                return;
+            }
+
+            if (!_fullscreenHotkeyAvailable)
+            {
+                string message = $"全屏截图热键 {parsedFullscreen.ToDisplayString()} 不可用（被占用或与截图热键冲突），已禁止保存；请更换全屏热键或留空禁用。原热键保持不变，未保存任何更改。";
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowError(message);
+                _fullscreenHotkeyBox.Focus();
+                return;
+            }
+
+            fullscreenGesture = parsedFullscreen;
+        }
+
         if (!int.TryParse(_thresholdBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int threshold) ||
             threshold < AppSettings.MinSnapThresholdPx || threshold > AppSettings.MaxSnapThresholdPx)
         {
@@ -2313,6 +2802,10 @@ internal sealed class SettingsWindow : Window
             ToolbarLabels = _toolbarLabelsBox.IsChecked == true,
             UiFont = uiFont,
             FileNameTemplate = fileNameTemplate,
+            CaptureDelaySeconds = _delaySeconds,
+            FullscreenHotkey = fullscreenGesture?.ToDisplayString() ?? string.Empty,
+            IncludeCursor = _includeCursorBox.IsChecked == true,
+            HidePinsOnCapture = _hidePinsBox.IsChecked == true,
         };
 
         SettingsApplyResult result;
@@ -2327,7 +2820,7 @@ internal sealed class SettingsWindow : Window
 
         if (!result.Success)
         {
-            ValidateHotkey();
+            ValidateAllHotkeys();
             ShowError(result.Message);
             return;
         }

@@ -354,6 +354,31 @@ internal sealed class CaptureSession
             }
         }
 
+        // v0.14 选择工具：Enter 重编辑选中文字标注；Delete / Backspace 删除选中标注（进统一撤销栈）。
+        if (owner is not null && owner.HasSelectedTextAnnotation && key == Key.Enter)
+        {
+            if (AnyPointerBusy())
+            {
+                return;
+            }
+
+            e.Handled = true;
+            owner.EditSelectedText();
+            return;
+        }
+
+        if (owner is not null && owner.HasSelectedAnnotation && key is Key.Delete or Key.Back)
+        {
+            if (AnyPointerBusy())
+            {
+                return;
+            }
+
+            e.Handled = true;
+            owner.DeleteSelectedAnnotation();
+            return;
+        }
+
         // 取色：按 C 把当前光标像素色值（冻结帧原图）以 #RRGGBB 复制到剪贴板文本；不退出截图、不产生图片。
         if (!ctrl && !alt && key == Key.C)
         {

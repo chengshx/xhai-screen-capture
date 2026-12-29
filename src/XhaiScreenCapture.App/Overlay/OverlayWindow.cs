@@ -102,6 +102,19 @@ internal sealed class OverlayWindow : Window
     private SelectionHandle _resizeHandle;
     private PixelRect _resizeOriginal;
 
+    // v0.14 选区整体拖动（选择工具内空白处拖动，或任意工具下空格+拖动；仅矩形选区）
+    private bool _isDraggingSelection;
+    private PixelRect _selectionDragOriginal;
+    private PixelPoint _selectionDragAnchor;
+
+    // v0.14 标注选择/编辑（选择工具）
+    private int _selectedAnnotationIndex = -1;
+    private bool _isMovingAnnotation;
+    private int _moveAnnotationIndex = -1;
+    private Annotation? _moveAnnotationOriginal;
+    private PixelPoint _moveAnnotationAnchor;
+    private Annotation? _annotationMovePreview;
+
     private bool _isDrawing;
     private PixelPoint _drawStart;
     private Annotation? _draft;
@@ -118,6 +131,7 @@ internal sealed class OverlayWindow : Window
     private StrokeWidthTier _activeWidth = StrokeWidthTier.Medium;
 
     private bool _isEditingText;
+    private int _editingTextIndex = -1;
     private PixelPoint _textAnchor;
     private TextBox? _textBox;
 
@@ -254,7 +268,13 @@ internal sealed class OverlayWindow : Window
 
     public int PolygonVertexCount => _polygon.VertexCount;
 
-    public bool IsPointerBusy => _isSelecting || _isResizing || _isDrawing || _isDraggingPolygonVertex;
+    public bool HasSelectedAnnotation => _selectedAnnotationIndex >= 0 && _selectedAnnotationIndex < _history.AppliedCount;
+
+    public int SelectedAnnotationIndex => HasSelectedAnnotation ? _selectedAnnotationIndex : -1;
+
+    public bool HasSelectedTextAnnotation => TryGetSelectedAnnotation(out Annotation? selected) && selected is TextAnnotation;
+
+    public bool IsPointerBusy => _isSelecting || _isResizing || _isDrawing || _isDraggingPolygonVertex || _isDraggingSelection || _isMovingAnnotation;
 
     private double ScaleX => _scaleX > 0 ? _scaleX : 1.0;
 
@@ -536,6 +556,12 @@ internal sealed class OverlayWindow : Window
 
         _textBox = null;
         _isEditingText = false;
+        _editingTextIndex = -1;
+        _isMovingAnnotation = false;
+        _isDraggingSelection = false;
+        _moveAnnotationOriginal = null;
+        _annotationMovePreview = null;
+        _moveAnnotationIndex = -1;
         if (_feedbackTimer is not null)
         {
             _feedbackTimer.Stop();
@@ -722,6 +748,7 @@ internal sealed class OverlayWindow : Window
         _hasSelection = false;
         _selection = default;
         _history.Clear();
+        ClearAnnotationSelectionState();
         _draft = null;
         _draftPoints = null;
         _isDrawing = false;
@@ -748,6 +775,7 @@ internal sealed class OverlayWindow : Window
         _polygonDragIndex = -1;
         _hasSelection = false;
         _selection = default;
+        ClearAnnotationSelectionState();
         _toolbar.Visibility = Visibility.Collapsed;
         RefreshHint();
         _view.InvalidateVisual();
@@ -839,7 +867,8 @@ internal sealed class OverlayWindow : Window
 
         if (_history.Undo())
         {
-            AppLog.Info($"action=undo applied={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount}");
+            NormalizeAnnotationSelectionAfterHistory("undo");
+            AppLog.Info($"action=undo applied={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount} selected={SelectedAnnotationIndex}");
             UpdateToolbarState();
             _view.InvalidateVisual();
         }
@@ -854,9 +883,119 @@ internal sealed class OverlayWindow : Window
 
         if (_history.Redo())
         {
-            AppLog.Info($"action=redo applied={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount}");
+            NormalizeAnnotationSelectionAfterHistory("redo");
+            AppLog.Info($"action=redo applied={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount} selected={SelectedAnnotationIndex}");
             UpdateToolbarState();
             _view.InvalidateVisual();
+        }
+    }
+
+    private bool TryGetSelectedAnnotation(out Annotation annotation)
+    {
+        if (_selectedAnnotationIndex >= 0 && _selectedAnnotationIndex < _history.AppliedCount)
+        {
+            annotation = _history[_selectedAnnotationIndex];
+            return true;
+        }
+
+        annotation = null!;
+        return false;
+    }
+
+    private void ClearAnnotationSelectionState()
+    {
+        _selectedAnnotationIndex = -1;
+        _isMovingAnnotation = false;
+        _moveAnnotationOriginal = null;
+        _moveAnnotationAnchor = default;
+        _annotationMovePreview = null;
+        _moveAnnotationIndex = -1;
+    }
+
+    private void NormalizeAnnotationSelectionAfterHistory(string action)
+    {
+        if (_selectedAnnotationIndex < 0)
+        {
+            return;
+        }
+
+        if (_selectedAnnotationIndex >= _history.AppliedCount)
+        {
+            AppLog.Info($"annotation-deselect reason={action} index={_selectedAnnotationIndex} applied={_history.AppliedCount}");
+            _selectedAnnotationIndex = -1;
+        }
+    }
+
+    private void SelectAnnotation(int index)
+    {
+        if (index < 0 || index >= _history.AppliedCount)
+        {
+            return;
+        }
+
+        _selectedAnnotationIndex = index;
+        Annotation annotation = _history[index];
+        PixelRect bounds = AnnotationEditing.GetBounds(annotation, RenderScale);
+        AppLog.Info($"annotation-select index={index} tool={annotation.Tool} color={annotation.Color.ToHex()} width={annotation.Width} bounds=({bounds.X},{bounds.Y},{bounds.Width},{bounds.Height})");
+        UpdateToolbarState();
+        _view.InvalidateVisual();
+    }
+
+    private void ClearAnnotationSelection(string reason)
+    {
+        if (_selectedAnnotationIndex < 0)
+        {
+            return;
+        }
+
+        AppLog.Info($"annotation-deselect reason={reason} index={_selectedAnnotationIndex}");
+        _selectedAnnotationIndex = -1;
+        UpdateToolbarState();
+        _view.InvalidateVisual();
+    }
+
+    /// <summary>v0.14 选择工具：方向键 / Shift+方向键移动选中标注（1 / 10 物理像素），进统一撤销栈。</summary>
+    public void MoveSelectedAnnotationBy(int dx, int dy)
+    {
+        if ((dx == 0 && dy == 0) || !TryGetSelectedAnnotation(out Annotation selected) || IsPointerBusy || _isEditingText)
+        {
+            return;
+        }
+
+        Annotation moved = AnnotationEditing.Translate(selected, dx, dy);
+        int index = _selectedAnnotationIndex;
+        if (_history.Replace(index, moved))
+        {
+            AppLog.Info($"annotation-move source=keys index={index} tool={moved.Tool} dx={dx} dy={dy} applied={_history.AppliedCount} undo={_history.UndoCount}");
+            UpdateToolbarState();
+            _view.InvalidateVisual();
+        }
+    }
+
+    /// <summary>v0.14 选择工具：Delete / Backspace 删除选中标注（进撤销栈，Ctrl+Z 可恢复）。</summary>
+    public void DeleteSelectedAnnotation()
+    {
+        if (!TryGetSelectedAnnotation(out Annotation selected) || IsPointerBusy || _isEditingText)
+        {
+            return;
+        }
+
+        int index = _selectedAnnotationIndex;
+        ToolKind tool = selected.Tool;
+        _history.RemoveAt(index);
+        _selectedAnnotationIndex = -1;
+        AppLog.Info($"annotation-delete index={index} tool={tool} applied={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount}");
+        UpdateToolbarState();
+        _view.InvalidateVisual();
+    }
+
+    /// <summary>v0.14 选择工具：Enter 或双击文字标注重新编辑文字，确认后更新（进撤销栈）。</summary>
+    public void EditSelectedText()
+    {
+        if (TryGetSelectedAnnotation(out Annotation selected) && selected is TextAnnotation text && !_isEditingText)
+        {
+            AppLog.Info($"annotation-edit-text begin index={_selectedAnnotationIndex} text=\"{text.Text}\"");
+            BeginTextEdit(text.Position, text, _selectedAnnotationIndex);
         }
     }
 
@@ -864,6 +1003,13 @@ internal sealed class OverlayWindow : Window
     {
         if (!_hasSelection || IsPointerBusy || _isEditingText || _polygon.IsEditing)
         {
+            return;
+        }
+
+        // v0.14：选中标注时方向键移动标注；未选中时保持原有选区微移行为。
+        if (TryGetSelectedAnnotation(out _))
+        {
+            MoveSelectedAnnotationBy(dx, dy);
             return;
         }
 
@@ -987,7 +1133,17 @@ internal sealed class OverlayWindow : Window
             }
 
             CommitTextEditIfAny();
+            if (_activeTool == ToolKind.Select && tool != ToolKind.Select)
+            {
+                ClearAnnotationSelection("tool-change");
+            }
+            else if (_activeTool != ToolKind.Select && tool == ToolKind.Select)
+            {
+                ClearAnnotationSelectionState();
+            }
+
             _activeTool = tool;
+            AppLog.Info($"tool={tool} selected={_activeTool == ToolKind.Select}");
             UpdateToolbarState();
             FocusView();
             _view.InvalidateVisual();
@@ -1002,7 +1158,18 @@ internal sealed class OverlayWindow : Window
 
             CommitTextEditIfAny();
             _activeColor = color;
+            if (TryGetSelectedAnnotation(out Annotation selected))
+            {
+                int index = _selectedAnnotationIndex;
+                Annotation updated = AnnotationEditing.Recolor(selected, color);
+                if (_history.Replace(index, updated))
+                {
+                    AppLog.Info($"annotation-edit-color index={index} tool={updated.Tool} color={color.ToHex()} applied={_history.AppliedCount} undo={_history.UndoCount}");
+                }
+            }
+
             UpdateToolbarState();
+            _view.InvalidateVisual();
             FocusView();
         };
 
@@ -1015,7 +1182,18 @@ internal sealed class OverlayWindow : Window
 
             CommitTextEditIfAny();
             _activeWidth = width;
+            if (TryGetSelectedAnnotation(out Annotation selected))
+            {
+                int index = _selectedAnnotationIndex;
+                Annotation updated = AnnotationEditing.Restyle(selected, width);
+                if (_history.Replace(index, updated))
+                {
+                    AppLog.Info($"annotation-edit-width index={index} tool={updated.Tool} width={width} applied={_history.AppliedCount} undo={_history.UndoCount}");
+                }
+            }
+
             UpdateToolbarState();
+            _view.InvalidateVisual();
             FocusView();
         };
 
@@ -1104,7 +1282,16 @@ internal sealed class OverlayWindow : Window
 
     private void UpdateToolbarState()
     {
-        _toolbar.UpdateState(_activeTool, _activeColor, _activeWidth, _history.UndoCount > 0, _history.RedoCount > 0);
+        RgbColor displayColor = _activeColor;
+        StrokeWidthTier displayWidth = _activeWidth;
+        if (TryGetSelectedAnnotation(out Annotation selected))
+        {
+            // 选中标注时工具栏高亮该标注的实际颜色/线宽。
+            displayColor = selected.Color;
+            displayWidth = selected.Width;
+        }
+
+        _toolbar.UpdateState(_activeTool, displayColor, displayWidth, _history.UndoCount > 0, _history.RedoCount > 0);
     }
 
     private void RepositionToolbar()
@@ -1352,6 +1539,43 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
+        if (_isDraggingSelection)
+        {
+            PixelRect moved = SelectionInteraction.Move(
+                _selectionDragOriginal,
+                pInclusive.X - _selectionDragAnchor.X,
+                pInclusive.Y - _selectionDragAnchor.Y,
+                Monitor.Bounds);
+            if (moved != _selection)
+            {
+                _selection = moved;
+                RepositionToolbar();
+            }
+
+            UpdateCursor(pInclusive);
+            _view.InvalidateVisual();
+            return;
+        }
+
+        if (_isMovingAnnotation)
+        {
+            if (_moveAnnotationOriginal is not null)
+            {
+                Annotation preview = AnnotationEditing.Translate(
+                    _moveAnnotationOriginal,
+                    pInclusive.X - _moveAnnotationAnchor.X,
+                    pInclusive.Y - _moveAnnotationAnchor.Y);
+                if (!Equals(preview, _annotationMovePreview))
+                {
+                    _annotationMovePreview = preview;
+                }
+            }
+
+            UpdateCursor(pInclusive);
+            _view.InvalidateVisual();
+            return;
+        }
+
         if (_isSelecting)
         {
             _dragCurrent = ApplyDragSnap(pInclusive);
@@ -1508,8 +1732,87 @@ internal sealed class OverlayWindow : Window
             }
         }
 
-        if (!IsPointInSelection(p))
+        bool insideSelection = IsPointInSelection(p);
+
+        // v0.14 选择工具：点标注选中/拖动，点空白取消选中并拖动整体选区（多边形不支持整体拖动）。
+        if (_activeTool == ToolKind.Select)
         {
+            if (!insideSelection)
+            {
+                ClearAnnotationSelection("outside-click");
+                e.Handled = true;
+                return;
+            }
+
+            int hitIndex = AnnotationEditing.HitTest(_history.Snapshot(), p, RenderScale);
+            if (hitIndex >= 0)
+            {
+                if (hitIndex != _selectedAnnotationIndex)
+                {
+                    SelectAnnotation(hitIndex);
+                }
+
+                Annotation hit = _history[hitIndex];
+                if (e.ClickCount >= 2)
+                {
+                    if (hit is TextAnnotation textAnnotation)
+                    {
+                        _isMovingAnnotation = false;
+                        _moveAnnotationOriginal = null;
+                        _annotationMovePreview = null;
+                        _moveAnnotationIndex = -1;
+                        AppLog.Info($"annotation-edit-text begin index={hitIndex} source=double-click text=\"{textAnnotation.Text}\"");
+                        BeginTextEdit(textAnnotation.Position, textAnnotation, hitIndex);
+                    }
+
+                    e.Handled = true;
+                    return;
+                }
+
+                _isMovingAnnotation = true;
+                _moveAnnotationIndex = hitIndex;
+                _moveAnnotationOriginal = hit;
+                _moveAnnotationAnchor = pInclusive;
+                _annotationMovePreview = null;
+                _view.CaptureMouse();
+                UpdateCursor(pInclusive);
+                e.Handled = true;
+                return;
+            }
+
+            ClearAnnotationSelection("blank-click");
+            if (!_polygon.IsClosed)
+            {
+                _isDraggingSelection = true;
+                _selectionDragOriginal = _selection;
+                _selectionDragAnchor = pInclusive;
+                _view.CaptureMouse();
+                UpdateCursor(pInclusive);
+                AppLog.Info("selection-move begin source=select-blank");
+                e.Handled = true;
+                return;
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        if (!insideSelection)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        // v0.14 可选：任意工具下按住空格在选区内拖动 → 整体移动选区（仅矩形；多边形不支持）。
+        if (Keyboard.IsKeyDown(Key.Space) && !_polygon.IsClosed)
+        {
+            ClearAnnotationSelection("space-drag");
+            _isDraggingSelection = true;
+            _selectionDragOriginal = _selection;
+            _selectionDragAnchor = pInclusive;
+            _view.CaptureMouse();
+            UpdateCursor(pInclusive);
+            AppLog.Info("selection-move begin source=space-drag");
             e.Handled = true;
             return;
         }
@@ -1554,6 +1857,71 @@ internal sealed class OverlayWindow : Window
         Point position = e.GetPosition(_view);
         PixelPoint pInclusive = DipToGlobal(position, inclusive: true);
         PixelPoint p = MonitorLayout.ClampPointExclusive(Monitor, pInclusive);
+
+        if (_isDraggingSelection)
+        {
+            _isDraggingSelection = false;
+            if (_view.IsMouseCaptured)
+            {
+                _view.ReleaseMouseCapture();
+            }
+
+            PixelRect final = SelectionInteraction.Move(
+                _selectionDragOriginal,
+                pInclusive.X - _selectionDragAnchor.X,
+                pInclusive.Y - _selectionDragAnchor.Y,
+                Monitor.Bounds);
+            if (final != _selection)
+            {
+                _selection = final;
+            }
+
+            if (final != _selectionDragOriginal)
+            {
+                PixelRect localDragged = MonitorLayout.ToLocal(Monitor, _selection);
+                PixelRect rawDragged = _selectionDragOriginal.Translate(pInclusive.X - _selectionDragAnchor.X, pInclusive.Y - _selectionDragAnchor.Y);
+                AppLog.Info($"selection-moved source=drag local=({localDragged.X},{localDragged.Y},{_selection.Width},{_selection.Height}) clamped={final != rawDragged}");
+            }
+
+            RepositionToolbar();
+            UpdateCursor(pInclusive);
+            _view.InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        if (_isMovingAnnotation)
+        {
+            _isMovingAnnotation = false;
+            if (_view.IsMouseCaptured)
+            {
+                _view.ReleaseMouseCapture();
+            }
+
+            Annotation? original = _moveAnnotationOriginal;
+            Annotation? preview = _annotationMovePreview;
+            int index = _moveAnnotationIndex;
+            _moveAnnotationOriginal = null;
+            _annotationMovePreview = null;
+            _moveAnnotationIndex = -1;
+            if (original is not null && preview is not null && index >= 0 && index < _history.AppliedCount && !Equals(original, preview))
+            {
+                Annotation moved = AnnotationEditing.Translate(
+                    original,
+                    pInclusive.X - _moveAnnotationAnchor.X,
+                    pInclusive.Y - _moveAnnotationAnchor.Y);
+                if (_history.Replace(index, moved))
+                {
+                    AppLog.Info($"annotation-move source=drag index={index} tool={moved.Tool} dx={pInclusive.X - _moveAnnotationAnchor.X} dy={pInclusive.Y - _moveAnnotationAnchor.Y} applied={_history.AppliedCount} undo={_history.UndoCount}");
+                }
+            }
+
+            UpdateToolbarState();
+            UpdateCursor(pInclusive);
+            _view.InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
 
         if (_isDraggingPolygonVertex)
         {
@@ -1726,7 +2094,7 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
-        if ((_isSelecting || _isResizing || _isDrawing || _isDraggingPolygonVertex) && !_view.IsMouseCaptured)
+        if ((_isSelecting || _isResizing || _isDrawing || _isDraggingPolygonVertex || _isDraggingSelection || _isMovingAnnotation) && !_view.IsMouseCaptured)
         {
             // 异常丢失鼠标捕获时复位，避免停在拖拽状态。
             _isSelecting = false;
@@ -1736,6 +2104,11 @@ internal sealed class OverlayWindow : Window
             _draftPoints = null;
             _isDraggingPolygonVertex = false;
             _polygonDragIndex = -1;
+            _isDraggingSelection = false;
+            _isMovingAnnotation = false;
+            _moveAnnotationOriginal = null;
+            _annotationMovePreview = null;
+            _moveAnnotationIndex = -1;
             _activeSnapX = null;
             _activeSnapY = null;
             _cursorOverToolbar = false;
@@ -1755,7 +2128,7 @@ internal sealed class OverlayWindow : Window
         {
             cursor = Cursors.Cross;
         }
-        else if (_isDraggingPolygonVertex)
+        else if (_isDraggingPolygonVertex || _isDraggingSelection || _isMovingAnnotation)
         {
             cursor = Cursors.SizeAll;
         }
@@ -1767,16 +2140,38 @@ internal sealed class OverlayWindow : Window
         {
             if (_polygon.IsClosed)
             {
-                cursor = _polygon.HitTestVertex(pInclusive, HandleTolerancePx) >= 0
-                    ? Cursors.SizeAll
-                    : PolygonGeometry.Contains(_polygon.Vertices, pInclusive) ? Cursors.Cross : Cursors.Arrow;
+                if (_polygon.HitTestVertex(pInclusive, HandleTolerancePx) >= 0)
+                {
+                    cursor = Cursors.SizeAll;
+                }
+                else if (PolygonGeometry.Contains(_polygon.Vertices, pInclusive))
+                {
+                    cursor = _activeTool == ToolKind.Select
+                        ? (AnnotationEditing.HitTest(_history.Snapshot(), pInclusive, RenderScale) >= 0 ? Cursors.SizeAll : Cursors.Arrow)
+                        : Cursors.Cross;
+                }
+                else
+                {
+                    cursor = Cursors.Arrow;
+                }
             }
             else
             {
                 SelectionHandle handle = SelectionInteraction.HitTestHandle(_selection, pInclusive, HandleTolerancePx);
-                cursor = handle != SelectionHandle.None
-                    ? CursorForHandle(handle)
-                    : _selection.Contains(pInclusive) ? Cursors.Cross : Cursors.Arrow;
+                if (handle != SelectionHandle.None)
+                {
+                    cursor = CursorForHandle(handle);
+                }
+                else if (_selection.Contains(pInclusive))
+                {
+                    cursor = _activeTool == ToolKind.Select
+                        ? Cursors.SizeAll
+                        : Cursors.Cross;
+                }
+                else
+                {
+                    cursor = Cursors.Arrow;
+                }
             }
         }
         else
@@ -2036,7 +2431,7 @@ internal sealed class OverlayWindow : Window
 
     // ------------------------------------------------------------------ 文字输入
 
-    private void BeginTextEdit(PixelPoint anchor)
+    private void BeginTextEdit(PixelPoint anchor, TextAnnotation? existing = null, int existingIndex = -1)
     {
         if (_isEditingText)
         {
@@ -2044,16 +2439,18 @@ internal sealed class OverlayWindow : Window
         }
 
         _isEditingText = true;
-        _textAnchor = anchor;
+        _editingTextIndex = existing is not null && existingIndex >= 0 ? existingIndex : -1;
+        _textAnchor = existing?.Position ?? anchor;
         RestoreImeForTextInput();
 
-        Color color = Color.FromRgb(_activeColor.R, _activeColor.G, _activeColor.B);
+        RgbColor editColorValue = existing?.Color ?? _activeColor;
+        Color color = Color.FromRgb(editColorValue.R, editColorValue.G, editColorValue.B);
         var colorBrush = new SolidColorBrush(color);
         colorBrush.Freeze();
 
         var textBox = new TextBox
         {
-            Text = string.Empty,
+            Text = existing?.Text ?? string.Empty,
             FontSize = AnnotationMetrics.TextFontDip,
             FontWeight = FontWeights.SemiBold,
             Foreground = colorBrush,
@@ -2083,7 +2480,7 @@ internal sealed class OverlayWindow : Window
         SpellCheck.SetIsEnabled(textBox, false);
         textBox.PreviewKeyDown += TextBox_PreviewKeyDown;
 
-        Point anchorDip = GlobalToDip(anchor);
+        Point anchorDip = GlobalToDip(_textAnchor);
         double left = Math.Clamp(anchorDip.X - 3, 0, Math.Max(0, _view.ActualWidth - 130));
         double top = Math.Clamp(anchorDip.Y - 3, 0, Math.Max(0, _view.ActualHeight - 44));
         Canvas.SetLeft(textBox, left);
@@ -2095,12 +2492,14 @@ internal sealed class OverlayWindow : Window
 
         textBox.Focus();
         Keyboard.Focus(textBox);
+        textBox.CaretIndex = textBox.Text.Length;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
             if (ReferenceEquals(_textBox, textBox) && _isEditingText)
             {
                 textBox.Focus();
                 Keyboard.Focus(textBox);
+                textBox.CaretIndex = textBox.Text.Length;
             }
         }));
     }
@@ -2140,12 +2539,35 @@ internal sealed class OverlayWindow : Window
         TextBox textBox = _textBox;
         _textBox = null;
         _isEditingText = false;
+        int editingIndex = _editingTextIndex;
+        _editingTextIndex = -1;
         _chrome.Children.Remove(textBox);
         textBox.PreviewKeyDown -= TextBox_PreviewKeyDown;
         SuppressIme();
 
         string text = textBox.Text.Trim();
-        if (text.Length > 0)
+        if (editingIndex >= 0)
+        {
+            // v0.14：双击/Enter 重新编辑已有文字标注 → 更新（进统一撤销栈），空文本视为取消保留原文。
+            if (editingIndex < _history.AppliedCount && _history[editingIndex] is TextAnnotation existing)
+            {
+                if (text.Length > 0 && !string.Equals(text, existing.Text, StringComparison.Ordinal))
+                {
+                    TextAnnotation updated = AnnotationEditing.WithText(existing, text);
+                    if (_history.Replace(editingIndex, updated))
+                    {
+                        AppLog.Info($"annotation-edit-text index={editingIndex} text=\"{text.Replace('\n', ' ')}\" applied={_history.AppliedCount} undo={_history.UndoCount} redo={_history.RedoCount}");
+                    }
+                }
+                else
+                {
+                    AppLog.Info($"annotation-edit-text index={editingIndex} ignored reason={(text.Length == 0 ? "empty" : "unchanged")}");
+                }
+
+                UpdateToolbarState();
+            }
+        }
+        else if (text.Length > 0)
         {
             var annotation = new TextAnnotation(_textAnchor, text)
             {
@@ -2171,6 +2593,7 @@ internal sealed class OverlayWindow : Window
         TextBox textBox = _textBox;
         _textBox = null;
         _isEditingText = false;
+        _editingTextIndex = -1;
         _chrome.Children.Remove(textBox);
         textBox.PreviewKeyDown -= TextBox_PreviewKeyDown;
         SuppressIme();
@@ -2278,10 +2701,7 @@ internal sealed class OverlayWindow : Window
             if (_hasSelection)
             {
                 dc.PushClip(new RectangleGeometry(new Rect(_selection.X, _selection.Y, _selection.Width, _selection.Height)));
-                for (int i = 0; i < _history.AppliedCount; i++)
-                {
-                    AnnotationRenderer.DrawOne(dc, _history[i], renderScale, _frame.GetPixelated, mon);
-                }
+                DrawAppliedAnnotations(dc, renderScale, mon);
 
                 if (_draft is not null)
                 {
@@ -2305,6 +2725,9 @@ internal sealed class OverlayWindow : Window
             {
                 DrawHandles(dc, _selection, renderScale);
             }
+
+            // v0.14 选中标注高亮选框（虚线框 + 四角控制点，仅界面提示，不进入最终输出）。
+            DrawAnnotationSelection(dc, renderScale);
 
             // 吸附参考线（仅拖拽/调整时显示，不进入最终输出）。
             DrawSnapGuides(dc, mon, renderScale);
@@ -2344,6 +2767,71 @@ internal sealed class OverlayWindow : Window
         }
     }
 
+    private void DrawAppliedAnnotations(DrawingContext dc, double renderScale, PixelRect mon)
+    {
+        for (int i = 0; i < _history.AppliedCount; i++)
+        {
+            Annotation annotation = i == _moveAnnotationIndex && _annotationMovePreview is not null
+                ? _annotationMovePreview
+                : _history[i];
+            AnnotationRenderer.DrawOne(dc, annotation, renderScale, _frame.GetPixelated, mon);
+        }
+    }
+
+    /// <summary>v0.14 选中标注的明显高亮选框：青色虚线框 + 阴影 + 四角白色方形控制点（界面提示，不进入输出）。</summary>
+    private void DrawAnnotationSelection(DrawingContext dc, double renderScale)
+    {
+        if (_selectedAnnotationIndex < 0 || _selectedAnnotationIndex >= _history.AppliedCount || _isEditingText)
+        {
+            return;
+        }
+
+        Annotation annotation = _moveAnnotationIndex == _selectedAnnotationIndex && _annotationMovePreview is not null
+            ? _annotationMovePreview
+            : _history[_selectedAnnotationIndex];
+        PixelRect bounds = AnnotationEditing.GetBounds(annotation, renderScale);
+        if (bounds.IsEmpty)
+        {
+            return;
+        }
+
+        var rect = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        double thickness = Math.Max(1.5, 1.8 * renderScale);
+        var dash = new DashStyle(new[] { 4.0, 3.0 }, 0);
+        dash.Freeze();
+        var shadowPen = new Pen(BorderShadowBrush, Math.Max(3.0, thickness * 2.2))
+        {
+            DashStyle = dash,
+        };
+        shadowPen.Freeze();
+        var highlightPen = new Pen(AccentBrush, thickness)
+        {
+            DashStyle = dash,
+        };
+        highlightPen.Freeze();
+        dc.DrawRectangle(null, shadowPen, rect);
+        dc.DrawRectangle(null, highlightPen, rect);
+
+        double handleSize = 7.0 * renderScale;
+        var handlePen = new Pen(AccentBrush, Math.Max(1.0, 1.4 * renderScale));
+        handlePen.Freeze();
+        foreach (Point corner in new[]
+        {
+            new Point(bounds.Left, bounds.Top),
+            new Point(bounds.Right, bounds.Top),
+            new Point(bounds.Right, bounds.Bottom),
+            new Point(bounds.Left, bounds.Bottom),
+        })
+        {
+            dc.DrawRoundedRectangle(
+                Brushes.White,
+                handlePen,
+                new Rect(corner.X - handleSize / 2.0, corner.Y - handleSize / 2.0, handleSize, handleSize),
+                1.5,
+                1.5);
+        }
+    }
+
     private void DrawPolygonPhysical(DrawingContext dc, PixelRect mon, double renderScale)
     {
         dc.DrawRectangle(DimBrush, null, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
@@ -2358,10 +2846,7 @@ internal sealed class OverlayWindow : Window
             Geometry polygon = BuildPolygonGeometry(vertices, closed: true, filled: true);
             dc.PushClip(polygon);
             dc.DrawImage(_frame.Original, new Rect(mon.X, mon.Y, mon.Width, mon.Height));
-            for (int i = 0; i < _history.AppliedCount; i++)
-            {
-                AnnotationRenderer.DrawOne(dc, _history[i], renderScale, _frame.GetPixelated, mon);
-            }
+            DrawAppliedAnnotations(dc, renderScale, mon);
 
             if (_draft is not null)
             {
@@ -2376,6 +2861,7 @@ internal sealed class OverlayWindow : Window
                 DrawPolygonVertexHandles(dc, vertices, renderScale, activeIndex: _isDraggingPolygonVertex ? _polygonDragIndex : -1);
             }
 
+            DrawAnnotationSelection(dc, renderScale);
             return;
         }
 

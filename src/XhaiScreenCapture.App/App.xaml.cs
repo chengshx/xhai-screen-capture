@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using System.Windows.Media.Imaging;
 using XhaiScreenCapture.App.Autostart;
 using XhaiScreenCapture.App.Capture;
 using XhaiScreenCapture.App.Diagnostics;
@@ -31,8 +33,15 @@ namespace XhaiScreenCapture;
 /// </summary>
 public partial class XhaiApp : System.Windows.Application
 {
-    private const int HotkeyId = 0x5848; // 'XH'
+    private const int HotkeyId = 0x5848; // 'XH' 截图（选区/延时）
+    private const int FullscreenHotkeyId = 0x5849; // 'XH' + 1 全屏截图（v0.14）
     private const string InstanceMutexName = @"Local\XhaiScreenCapture.SingleInstance";
+
+    private enum CaptureKind
+    {
+        Region,
+        Fullscreen,
+    }
 
     private Mutex? _instanceMutex;
     private bool _ownsMutex;
@@ -47,6 +56,12 @@ public partial class XhaiApp : System.Windows.Application
     private bool _hotkeyRegistered;
     private HotkeyGesture _hotkey = HotkeyGesture.Default;
     private int _lastHotkeyError;
+    private bool _fullscreenHotkeyRegistered;
+    private HotkeyGesture? _fullscreenHotkey;
+    private int _lastFullscreenHotkeyError;
+    private CaptureCountdownWindow? _countdown;
+    private bool _pinsHiddenForCapture;
+    private bool _fullscreenCaptureBusy;
     private bool _silentStartup;
     private bool _exiting;
 
@@ -140,13 +155,22 @@ public partial class XhaiApp : System.Windows.Application
         _hotkey = gesture;
         AppLog.Info($"hotkey configured={gesture.ToDisplayString()} mods=0x{gesture.ToWin32Modifiers():X} vk=0x{gesture.VirtualKey:X2} source={hotkeySource}");
 
+        (HotkeyGesture? fullscreenGesture, string? fullscreenWarning) = ResolveFullscreenHotkey(_settings.FullscreenHotkey);
+        warning = CombineWarnings(warning, fullscreenWarning);
+        _fullscreenHotkey = fullscreenGesture;
+        AppLog.Info(fullscreenGesture is HotkeyGesture fs
+            ? $"fullscreen-hotkey configured={fs.ToDisplayString()} mods=0x{fs.ToWin32Modifiers():X} vk=0x{fs.VirtualKey:X2} source=settings"
+            : "fullscreen-hotkey configured=disabled source=settings");
+
         _tray = new TrayIcon(
             _messageSource.Handle,
-            onCapture: () => Dispatcher.BeginInvoke(new Action(() => TriggerCapture("tray", startTimestamp: null)), DispatcherPriority.Input),
+            onCapture: () => Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.Region, "tray", startTimestamp: null)), DispatcherPriority.Input),
+            onDelayedCapture: () => Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.Region, "tray-delay", startTimestamp: null)), DispatcherPriority.Input),
             onSettings: () => Dispatcher.BeginInvoke(new Action(OpenSettingsWindow)),
             onExit: () => Dispatcher.BeginInvoke(new Action(ExitApplication)));
 
         _tray.Install(AppBrand.TrayTooltip(gesture.ToDisplayString()), gesture.ToDisplayString());
+        _tray.SetDelaySeconds(_settings.CaptureDelaySeconds);
 
         if (TryRegisterHotkey(gesture))
         {
@@ -168,6 +192,20 @@ public partial class XhaiApp : System.Windows.Application
                 _hotkey = gesture;
                 UpdateTrayHotkeyUi();
                 warning = CombineWarnings(warning, $"热键 {attempted} 注册失败（{DescribeHotkeyError(firstError)}），可能已被其他程序占用。\n请使用托盘菜单“截图”，或在托盘菜单“设置…”中更换热键。");
+            }
+        }
+
+        // v0.14 全屏截图热键：主热键注册完成后独立注册/失败提示，不崩且不影响主热键。
+        if (_fullscreenHotkey is HotkeyGesture fsGesture)
+        {
+            if (TryRegisterFullscreenHotkey(fsGesture))
+            {
+                AppLog.Info($"fullscreen-hotkey ready gesture={fsGesture.ToDisplayString()}");
+            }
+            else
+            {
+                _fullscreenHotkeyRegistered = false;
+                warning = CombineWarnings(warning, $"全屏截图热键 {fsGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastFullscreenHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换全屏热键或留空禁用。");
             }
         }
 
@@ -201,6 +239,8 @@ public partial class XhaiApp : System.Windows.Application
             _tray.SetTooltip(AppBrand.TrayTooltipUnavailable);
             _tray.SetHotkeyLabel(null);
         }
+
+        _tray.SetDelaySeconds(_settings.CaptureDelaySeconds);
     }
 
     private bool TryRegisterHotkey(HotkeyGesture gesture)
@@ -222,6 +262,43 @@ public partial class XhaiApp : System.Windows.Application
         _hotkeyRegistered = ok;
         AppLog.Info($"hotkey register gesture={gesture.ToDisplayString()} ok={ok} err={_lastHotkeyError}");
         return ok;
+    }
+
+    private bool TryRegisterFullscreenHotkey(HotkeyGesture gesture)
+    {
+        if (_messageSource is null)
+        {
+            return false;
+        }
+
+        if (_fullscreenHotkeyRegistered)
+        {
+            NativeMethods.UnregisterHotKey(_messageSource.Handle, FullscreenHotkeyId);
+            _fullscreenHotkeyRegistered = false;
+        }
+
+        Marshal.SetLastPInvokeError(0);
+        bool ok = NativeMethods.RegisterHotKey(_messageSource.Handle, FullscreenHotkeyId, gesture.ToWin32Modifiers(), (uint)gesture.VirtualKey);
+        _lastFullscreenHotkeyError = ok ? 0 : Marshal.GetLastWin32Error();
+        _fullscreenHotkeyRegistered = ok;
+        AppLog.Info($"fullscreen-hotkey register gesture={gesture.ToDisplayString()} ok={ok} err={_lastFullscreenHotkeyError}");
+        return ok;
+    }
+
+    private static (HotkeyGesture? Gesture, string? Warning) ResolveFullscreenHotkey(string? settingsValue)
+    {
+        if (string.IsNullOrWhiteSpace(settingsValue))
+        {
+            return (null, null);
+        }
+
+        if (HotkeyGesture.TryParse(settingsValue, out HotkeyGesture parsed, out _))
+        {
+            return (parsed, null);
+        }
+
+        HotkeyGesture.TryParse(AppSettings.DefaultFullscreenHotkey, out HotkeyGesture fallback, out _);
+        return (fallback, $"全屏截图热键配置无效，已回退默认 {AppSettings.DefaultFullscreenHotkey}。");
     }
 
     private static string DescribeHotkeyError(int error) => error == 1409
@@ -283,7 +360,14 @@ public partial class XhaiApp : System.Windows.Application
             long timestamp = Stopwatch.GetTimestamp();
             AppLog.Info("event=hotkey");
             // 先让消息钩子返回，再在 UI 线程立即开始捕获与展示，尽量压低延迟。
-            Dispatcher.BeginInvoke(new Action(() => TriggerCapture("hotkey", timestamp)), DispatcherPriority.Input);
+            Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.Region, "hotkey", timestamp)), DispatcherPriority.Input);
+        }
+        else if (msg == NativeMethods.WM_HOTKEY && wParam.ToInt32() == FullscreenHotkeyId)
+        {
+            handled = true;
+            long timestamp = Stopwatch.GetTimestamp();
+            AppLog.Info("event=fullscreen-hotkey");
+            Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.Fullscreen, "fullscreen-hotkey", timestamp)), DispatcherPriority.Input);
         }
         else if (msg == NativeMethods.WM_TRAYICON)
         {
@@ -299,7 +383,102 @@ public partial class XhaiApp : System.Windows.Application
         return IntPtr.Zero;
     }
 
-    private void TriggerCapture(string trigger, long? startTimestamp)
+    /// <summary>
+    /// 捕获入口（v0.14）：热键/托盘触发后先检查延时截图设置；延时 &gt; 0 时显示不抢焦点的倒计时胶囊，
+    /// 倒计时结束才冻结画面，Esc/右键取消不截图。
+    /// </summary>
+    private void BeginCaptureRequest(CaptureKind kind, string trigger, long? startTimestamp)
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        if (_countdown is not null)
+        {
+            AppLog.Info($"event=capture-ignored trigger={trigger} reason=countdown-active");
+            return;
+        }
+
+        if (_session is not null)
+        {
+            AppLog.Info($"event=capture-ignored trigger={trigger} reason=session-active");
+            return;
+        }
+
+        if (_fullscreenCaptureBusy)
+        {
+            AppLog.Info($"event=capture-ignored trigger={trigger} reason=fullscreen-busy");
+            return;
+        }
+
+        int delay = _settings.CaptureDelaySeconds;
+        if (delay <= 0)
+        {
+            StartCaptureRequest(kind, trigger, startTimestamp ?? Stopwatch.GetTimestamp());
+            return;
+        }
+
+        MonitorInfo monitor;
+        try
+        {
+            PixelPoint cursor = GetCursorGlobalPoint();
+            List<MonitorInfo> monitors = MonitorEnumerator.Enumerate();
+            var layout = new MonitorLayout(monitors);
+            int index = Math.Clamp(layout.FindMonitorIndex(cursor), 0, monitors.Count - 1);
+            monitor = monitors[index];
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("countdown monitor resolve failed", ex);
+            StartCaptureRequest(kind, trigger, Stopwatch.GetTimestamp());
+            return;
+        }
+
+        CaptureCountdownWindow? countdown = null;
+        countdown = new CaptureCountdownWindow(
+            delay,
+            monitor,
+            onFinished: _ =>
+            {
+                if (!ReferenceEquals(_countdown, countdown))
+                {
+                    return;
+                }
+
+                _countdown = null;
+                AppLog.Info($"event=countdown-finished kind={kind} trigger={trigger} delay={delay}");
+                // 倒计时窗口已关闭并 DwmFlush；再让消息队列空闲一轮，确保浮层完全从屏幕消失再冻结画面。
+                Dispatcher.BeginInvoke(
+                    new Action(() => StartCaptureRequest(kind, trigger, Stopwatch.GetTimestamp())),
+                    DispatcherPriority.ApplicationIdle);
+            },
+            onCanceled: reason =>
+            {
+                if (!ReferenceEquals(_countdown, countdown))
+                {
+                    return;
+                }
+
+                _countdown = null;
+                AppLog.Info($"event=countdown-canceled kind={kind} trigger={trigger} delay={delay} reason={reason}");
+            });
+        _countdown = countdown;
+        AppLog.Info($"event=countdown-begin kind={kind} trigger={trigger} delay={delay} monitor={monitor.DeviceName}");
+        try
+        {
+            countdown.Start();
+        }
+        catch (Exception ex)
+        {
+            _countdown = null;
+            AppLog.Error("countdown start failed", ex);
+            countdown.Cancel("start-failed");
+            _tray?.ShowBalloon(AppBrand.Name, "无法显示延时倒计时，已取消本次截图。", warning: true);
+        }
+    }
+
+    private void StartCaptureRequest(CaptureKind kind, string trigger, long startTimestamp)
     {
         if (_exiting)
         {
@@ -312,36 +491,56 @@ public partial class XhaiApp : System.Windows.Application
             return;
         }
 
-        long start = startTimestamp ?? Stopwatch.GetTimestamp();
+        if (_fullscreenCaptureBusy)
+        {
+            AppLog.Info($"event=capture-ignored trigger={trigger} reason=fullscreen-busy");
+            return;
+        }
+
+        if (kind == CaptureKind.Fullscreen)
+        {
+            CaptureFullscreenNow(trigger, startTimestamp);
+            return;
+        }
+
+        StartRegionCapture(trigger, startTimestamp);
+    }
+
+    private void StartRegionCapture(string trigger, long startTimestamp)
+    {
         CaptureSession? session = null;
 
         try
         {
-            AppLog.Info($"event=capture-start trigger={trigger}");
+            AppLog.Info($"event=capture-start trigger={trigger} delay={_settings.CaptureDelaySeconds} includeCursor={_settings.IncludeCursor} hidePins={_settings.HidePinsOnCapture}");
             List<MonitorInfo> monitors = MonitorEnumerator.Enumerate();
             MonitorEnumerator.LogMonitors(monitors);
             var layout = new MonitorLayout(monitors);
-            List<FrozenFrame> frames = ScreenCapturer.CaptureAll(monitors);
+
+            // v0.14：开启“截图时隐藏贴图”时，在冻结前临时隐藏所有贴图（不进入冻结画面），会话结束后恢复。
+            HidePinsIfEnabled("capture");
+
+            List<FrozenFrame> frames = ScreenCapturer.CaptureAll(monitors, _settings.IncludeCursor);
             if (frames.Any(f => !f.Captured))
             {
                 AppLog.Error("部分显示器截屏失败，已使用黑色占位。");
             }
 
-            AppLog.Info($"latency captured_ms={ElapsedMs(start):0.0}");
+            AppLog.Info($"latency captured_ms={ElapsedMs(startTimestamp):0.0}");
 
             CaptureOptions options = CaptureOptions.FromSettings(_settings);
             session = new CaptureSession(
                 layout,
                 frames,
                 options,
-                start,
+                startTimestamp,
                 OnSessionCompleted,
                 OnSessionCanceled,
                 message => _tray?.ShowBalloon(AppBrand.Name, message, warning: true));
 
             _session = session;
             session.Show();
-            AppLog.Info($"latency shown_ms={ElapsedMs(start):0.0} windows={layout.Count} options(magnifier={options.MagnifierEnabled},snap={options.SnapEnabled},threshold={options.SnapThresholdPx},saveDir={(options.SaveDirectory is null ? "<default>" : options.SaveDirectory)},toolbarLabels={options.ToolbarLabels},uiFont=\"{UiFontService.Current.EffectiveSource}\" fallback={UiFontService.Current.IsFallback})");
+            AppLog.Info($"latency shown_ms={ElapsedMs(startTimestamp):0.0} windows={layout.Count} options(magnifier={options.MagnifierEnabled},snap={options.SnapEnabled},threshold={options.SnapThresholdPx},saveDir={(options.SaveDirectory is null ? "<default>" : options.SaveDirectory)},toolbarLabels={options.ToolbarLabels},includeCursor={options.IncludeCursor},hidePins={options.HidePinsOnCapture},uiFont=\"{UiFontService.Current.EffectiveSource}\" fallback={UiFontService.Current.IsFallback})");
         }
         catch (Exception ex)
         {
@@ -363,7 +562,106 @@ public partial class XhaiApp : System.Windows.Application
                 _session = null;
             }
 
+            RestorePinsIfHidden("capture-failed");
             _tray?.ShowBalloon("截图失败", "无法启动截图：" + ex.Message, warning: true);
+        }
+    }
+
+    /// <summary>
+    /// v0.14 全屏截图热键：立即捕获光标所在显示器整屏（含按设置的指针/隐藏贴图），不打开覆盖层，
+    /// 直接复制到剪贴板并记录 fullscreen-copy WxH 日志 + 轻提示。
+    /// </summary>
+    private void CaptureFullscreenNow(string trigger, long startTimestamp)
+    {
+        if (_exiting || _session is not null || _fullscreenCaptureBusy)
+        {
+            return;
+        }
+
+        _fullscreenCaptureBusy = true;
+        try
+        {
+            PixelPoint cursor = GetCursorGlobalPoint();
+            List<MonitorInfo> monitors = MonitorEnumerator.Enumerate();
+            var layout = new MonitorLayout(monitors);
+            int index = Math.Clamp(layout.FindMonitorIndex(cursor), 0, monitors.Count - 1);
+            MonitorInfo target = monitors[index];
+            AppLog.Info($"event=fullscreen-capture-start trigger={trigger} monitor={target.DeviceName} bounds=({target.Bounds.X},{target.Bounds.Y},{target.Bounds.Width},{target.Bounds.Height}) includeCursor={_settings.IncludeCursor} hidePins={_settings.HidePinsOnCapture}");
+
+            HidePinsIfEnabled("fullscreen");
+            List<FrozenFrame> frames = ScreenCapturer.CaptureAll(new[] { target }, _settings.IncludeCursor);
+            RestorePinsIfHidden("fullscreen-captured");
+
+            FrozenFrame frame = frames[0];
+            BitmapSource image = frame.Original;
+            // 后续若启用自动保存/历史，可在此对统一合成后的 image 继续处理。
+            ClipboardWriter.Copy(image);
+
+            AppLog.Info($"event=fullscreen-copy {image.PixelWidth}x{image.PixelHeight} monitor={target.DeviceName} trigger={trigger} captured={frame.Captured} elapsed_ms={ElapsedMs(startTimestamp):0.0}");
+            AppLog.Info($"fullscreen-copy {image.PixelWidth}x{image.PixelHeight}");
+            _tray?.ShowBalloon(AppBrand.Name, $"全屏截图已复制到剪贴板（{image.PixelWidth}×{image.PixelHeight}）", warning: false);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("fullscreen capture failed", ex);
+            _tray?.ShowBalloon("全屏截图失败", "无法完成全屏截图：" + ex.Message, warning: true);
+        }
+        finally
+        {
+            RestorePinsIfHidden("fullscreen-finally");
+            _fullscreenCaptureBusy = false;
+        }
+    }
+
+    private static PixelPoint GetCursorGlobalPoint() =>
+        NativeMethods.GetCursorPos(out NativeMethods.POINT pt) ? new PixelPoint(pt.X, pt.Y) : new PixelPoint(0, 0);
+
+    private void HidePinsIfEnabled(string reason)
+    {
+        if (!_settings.HidePinsOnCapture || _pinsHiddenForCapture)
+        {
+            return;
+        }
+
+        try
+        {
+            _pinManager ??= new PinManager(() => _settings.SaveDirectory, () => _settings.FileNameTemplate);
+            int hidden = _pinManager.HideAllForCapture();
+            _pinsHiddenForCapture = true;
+            AppLog.Info($"event=pins-hidden-for-capture reason={reason} hidden={hidden} total={_pinManager.Count}");
+            if (hidden > 0)
+            {
+                // 等待桌面合成刷新，确保隐藏后的贴图不残留在冻结画面中。
+                NativeMethods.DwmFlush();
+                Thread.Sleep(45);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("hide pins for capture failed", ex);
+        }
+    }
+
+    private void RestorePinsIfHidden(string reason)
+    {
+        if (!_pinsHiddenForCapture)
+        {
+            return;
+        }
+
+        _pinsHiddenForCapture = false;
+        try
+        {
+            int restored = _pinManager?.RestoreAfterCapture() ?? 0;
+            AppLog.Info($"event=pins-restored reason={reason} restored={restored}");
+            if (restored > 0)
+            {
+                NativeMethods.DwmFlush();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("restore pins after capture failed", ex);
         }
     }
 
@@ -395,12 +693,16 @@ public partial class XhaiApp : System.Windows.Application
         }
 
         // 显示当前生效热键（可能是 --hotkey 覆盖或启动回退后的结果）；开机自启以注册表真实值为准。
-        AppSettings current = _settings with { Hotkey = _hotkey.ToDisplayString() };
+        AppSettings current = _settings with
+        {
+            Hotkey = _hotkey.ToDisplayString(),
+            FullscreenHotkey = _fullscreenHotkey?.ToDisplayString() ?? string.Empty,
+        };
         bool autostartActual = AutostartManager.IsEnabled();
-        var window = new SettingsWindow(current, autostartActual, _hotkeyRegistered, ApplySettingsFromWindow);
+        var window = new SettingsWindow(current, autostartActual, _hotkeyRegistered, _fullscreenHotkeyRegistered, ApplySettingsFromWindow);
         _settingsWindow = window;
         _lastSettingsApplyResult = null;
-        AppLog.Info($"settings-window open hotkey={current.Hotkey} registered={_hotkeyRegistered} autostartRegistry={autostartActual}");
+        AppLog.Info($"settings-window open hotkey={current.Hotkey} registered={_hotkeyRegistered} fullscreenHotkey={(current.FullscreenHotkey.Length == 0 ? "<disabled>" : current.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} delay={current.CaptureDelaySeconds} autostartRegistry={autostartActual}");
 
         try
         {
@@ -454,6 +756,27 @@ public partial class XhaiApp : System.Windows.Application
             return SettingsApplyResult.Fail($"热键无效：{hotkeyError} 未保存任何更改，原热键保持不变。");
         }
 
+        HotkeyGesture? newFullscreenGesture = null;
+        if (!string.IsNullOrWhiteSpace(requested.FullscreenHotkey))
+        {
+            if (!HotkeyGesture.TryParse(requested.FullscreenHotkey, out HotkeyGesture parsedFullscreen, out string fullscreenError))
+            {
+                return SettingsApplyResult.Fail($"全屏截图热键无效：{fullscreenError} 未保存任何更改，原热键保持不变。");
+            }
+
+            newFullscreenGesture = parsedFullscreen;
+        }
+
+        if (newFullscreenGesture is HotkeyGesture duplicate && duplicate == newGesture)
+        {
+            return SettingsApplyResult.Fail($"全屏截图热键不能与截图热键相同（{newGesture.ToDisplayString()}）。未保存任何更改。");
+        }
+
+        if (!AppSettings.IsValidCaptureDelay(requested.CaptureDelaySeconds))
+        {
+            return SettingsApplyResult.Fail("延时截图仅支持 0（无延时）/ 3 / 5 / 10 秒。未保存任何更改。");
+        }
+
         if (requested.SnapThresholdPx < AppSettings.MinSnapThresholdPx || requested.SnapThresholdPx > AppSettings.MaxSnapThresholdPx)
         {
             return SettingsApplyResult.Fail($"吸附阈值需为 {AppSettings.MinSnapThresholdPx}–{AppSettings.MaxSnapThresholdPx} 的整数（物理像素）。");
@@ -480,12 +803,26 @@ public partial class XhaiApp : System.Windows.Application
 
         HotkeyGesture oldGesture = _hotkey;
         bool oldRegistered = _hotkeyRegistered;
+        HotkeyGesture? oldFullscreen = _fullscreenHotkey;
+        bool oldFullscreenRegistered = _fullscreenHotkeyRegistered;
         bool hotkeyChanged = false;
+        bool fullscreenChanged = false;
         string? warning = null;
 
         try
         {
-            // 1) 热键：新热键与当前不同 → 先注销旧热键再注册新热键；失败回滚并保留原热键。
+            // 1) 主截图热键：新热键与当前不同 → 先注销旧热键再注册新热键；失败回滚并保留原热键。
+            // 若新主热键恰好占用旧全屏热键的组合且本次全屏热键也会变更/禁用，先释放旧全屏热键以便主热键接管。
+            if (newGesture != oldGesture &&
+                oldFullscreenRegistered &&
+                oldFullscreen is HotkeyGesture conflictingOldFullscreen &&
+                conflictingOldFullscreen == newGesture &&
+                newFullscreenGesture != oldFullscreen)
+            {
+                NativeMethods.UnregisterHotKey(_messageSource.Handle, FullscreenHotkeyId);
+                _fullscreenHotkeyRegistered = false;
+            }
+
             if (newGesture != oldGesture)
             {
                 if (oldRegistered)
@@ -528,6 +865,43 @@ public partial class XhaiApp : System.Windows.Application
                 }
             }
 
+            // 1b) v0.14 全屏截图热键：独立注册/注销；与主热键互不干扰；失败回滚两个热键并保留原值。
+            if (newFullscreenGesture != oldFullscreen)
+            {
+                if (oldFullscreenRegistered)
+                {
+                    NativeMethods.UnregisterHotKey(_messageSource.Handle, FullscreenHotkeyId);
+                    _fullscreenHotkeyRegistered = false;
+                }
+
+                if (newFullscreenGesture is HotkeyGesture newFullscreen)
+                {
+                    if (!TryRegisterFullscreenHotkey(newFullscreen))
+                    {
+                        int error = _lastFullscreenHotkeyError;
+                        RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered);
+                        string keepMessage = oldFullscreen is HotkeyGesture oldFs ? $"已保留原热键 {oldFs.ToDisplayString()}" : "全屏截图热键保持禁用";
+                        AppLog.Info($"settings apply failed reason=fullscreen-hotkey-occupied attempted={newFullscreen.ToDisplayString()} old={(oldFullscreen is HotkeyGesture ofs ? ofs.ToDisplayString() : "<disabled>")} err={error}");
+                        return SettingsApplyResult.Fail($"全屏截图热键 {newFullscreen.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{keepMessage}，未保存任何更改。");
+                    }
+                }
+
+                _fullscreenHotkey = newFullscreenGesture;
+                fullscreenChanged = true;
+            }
+            else if (oldFullscreen is HotkeyGesture sameFullscreen && !oldFullscreenRegistered)
+            {
+                if (TryRegisterFullscreenHotkey(sameFullscreen))
+                {
+                    fullscreenChanged = true;
+                }
+                else
+                {
+                    _fullscreenHotkeyRegistered = false;
+                    warning = CombineWarnings(warning, $"设置已保存，但全屏截图热键 {sameFullscreen.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastFullscreenHotkeyError)}），请更换全屏热键或留空禁用。");
+                }
+            }
+
             // 2) 开机自启：按设置页目标同步注册表真实值。
             bool oldAutostart = AutostartManager.IsEnabled();
             bool autostartChanged = false;
@@ -541,7 +915,7 @@ public partial class XhaiApp : System.Windows.Application
                 catch (Exception ex)
                 {
                     AppLog.Error("apply autostart failed", ex);
-                    RollbackHotkey(oldGesture, oldRegistered, hotkeyChanged);
+                    RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered);
                     return SettingsApplyResult.Fail("设置开机自启失败：" + ex.Message + " 未保存任何更改。");
                 }
             }
@@ -550,10 +924,14 @@ public partial class XhaiApp : System.Windows.Application
             var final = requested with
             {
                 Hotkey = _hotkey.ToDisplayString(),
+                FullscreenHotkey = _fullscreenHotkey?.ToDisplayString() ?? string.Empty,
                 SaveDirectory = newDirectory,
                 Autostart = autostartDesired,
                 SnapThresholdPx = requested.SnapThresholdPx,
                 FileNameTemplate = normalizedFileNameTemplate,
+                CaptureDelaySeconds = requested.CaptureDelaySeconds,
+                IncludeCursor = requested.IncludeCursor,
+                HidePinsOnCapture = requested.HidePinsOnCapture,
             };
 
             try
@@ -563,7 +941,7 @@ public partial class XhaiApp : System.Windows.Application
             catch (Exception ex)
             {
                 AppLog.Error("save settings.json failed", ex);
-                RollbackHotkey(oldGesture, oldRegistered, hotkeyChanged);
+                RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered);
                 if (autostartChanged)
                 {
                     try
@@ -590,38 +968,50 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             UpdateTrayHotkeyUi();
-            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" warning={(warning is null ? "none" : warning)}");
+            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged}");
             return SettingsApplyResult.Ok("设置已保存", warning);
         }
         catch (Exception ex)
         {
             AppLog.Error("apply settings failed", ex);
-            RollbackHotkey(oldGesture, oldRegistered, hotkeyChanged);
-            UpdateTrayHotkeyUi();
+            RollbackHotkeys(oldGesture, oldRegistered, oldFullscreen, oldFullscreenRegistered);
             return SettingsApplyResult.Fail("保存设置失败：" + ex.Message + " 未保存任何更改。");
         }
     }
 
-    private void RollbackHotkey(HotkeyGesture oldGesture, bool oldRegistered, bool hotkeyChanged)
+    /// <summary>v0.14：回滚主热键与全屏热键到保存前状态（注销当前，按原状态恢复注册）。</summary>
+    private void RollbackHotkeys(HotkeyGesture oldGesture, bool oldRegistered, HotkeyGesture? oldFullscreen, bool oldFullscreenRegistered)
     {
-        if (!hotkeyChanged || _messageSource is null)
+        if (_messageSource is not null)
+        {
+            if (_hotkeyRegistered)
+            {
+                NativeMethods.UnregisterHotKey(_messageSource.Handle, HotkeyId);
+                _hotkeyRegistered = false;
+            }
+
+            if (_fullscreenHotkeyRegistered)
+            {
+                NativeMethods.UnregisterHotKey(_messageSource.Handle, FullscreenHotkeyId);
+                _fullscreenHotkeyRegistered = false;
+            }
+
+            _hotkey = oldGesture;
+            _fullscreenHotkey = oldFullscreen;
+            if (oldRegistered)
+            {
+                TryRegisterHotkey(oldGesture);
+            }
+
+            if (oldFullscreenRegistered && oldFullscreen is HotkeyGesture oldFs)
+            {
+                TryRegisterFullscreenHotkey(oldFs);
+            }
+        }
+        else
         {
             _hotkey = oldGesture;
-            UpdateTrayHotkeyUi();
-            return;
-        }
-
-        if (_hotkeyRegistered)
-        {
-            NativeMethods.UnregisterHotKey(_messageSource.Handle, HotkeyId);
-            _hotkeyRegistered = false;
-        }
-
-        _hotkey = oldGesture;
-        // 仅当旧热键原本已注册时恢复注册。
-        if (oldRegistered)
-        {
-            TryRegisterHotkey(oldGesture);
+            _fullscreenHotkey = oldFullscreen;
         }
 
         UpdateTrayHotkeyUi();
@@ -635,6 +1025,9 @@ public partial class XhaiApp : System.Windows.Application
         {
             _session = null;
         }
+
+        // 会话结束（复制/保存/贴图/长截图）：先恢复被临时隐藏的贴图，再处理本次输出（贴图结果在恢复后创建）。
+        RestorePinsIfHidden("session-completed");
 
         try
         {
@@ -670,6 +1063,7 @@ public partial class XhaiApp : System.Windows.Application
             _session = null;
         }
 
+        RestorePinsIfHidden("session-canceled");
         AppLog.Info("event=session-closed");
     }
 
@@ -700,6 +1094,16 @@ public partial class XhaiApp : System.Windows.Application
             AppLog.Error("cancel before exit failed", ex);
         }
 
+        try
+        {
+            _countdown?.Cancel("exit");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("cancel countdown before exit failed", ex);
+        }
+
+        _countdown = null;
         _session = null;
         Shutdown(0);
     }
@@ -719,6 +1123,20 @@ public partial class XhaiApp : System.Windows.Application
 
         _settingsWindow = null;
 
+        if (_countdown is not null)
+        {
+            try
+            {
+                _countdown.Cancel("on-exit");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("cancel countdown in OnExit failed", ex);
+            }
+
+            _countdown = null;
+        }
+
         if (_session is not null)
         {
             try
@@ -733,10 +1151,18 @@ public partial class XhaiApp : System.Windows.Application
             _session = null;
         }
 
+        RestorePinsIfHidden("exit");
+
         if (_hotkeyRegistered && _messageSource is not null)
         {
             NativeMethods.UnregisterHotKey(_messageSource.Handle, HotkeyId);
             _hotkeyRegistered = false;
+        }
+
+        if (_fullscreenHotkeyRegistered && _messageSource is not null)
+        {
+            NativeMethods.UnregisterHotKey(_messageSource.Handle, FullscreenHotkeyId);
+            _fullscreenHotkeyRegistered = false;
         }
 
         _pinManager?.CloseAll();

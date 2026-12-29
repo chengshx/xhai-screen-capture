@@ -48,6 +48,7 @@ internal sealed class PinWindow : Window
     private PixelPoint _dragStartCursor;
     private PixelRect _dragStartBounds;
     private bool _closing;
+    private bool _hiddenForCapture;
     private DispatcherTimer? _flashTimer;
 
     public PinWindow(int id, BitmapSource image, PixelRect originRect, Func<string?> saveDirectoryProvider, Func<string?>? fileNameTemplateProvider = null)
@@ -172,6 +173,34 @@ internal sealed class PinWindow : Window
 
         return menu;
     }
+
+    /// <summary>v0.14 截图时隐藏贴图：用 ShowWindow 隐藏/恢复（不激活、不关闭，保持位置/缩放/透明度状态）。</summary>
+    public bool SetHiddenForCapture(bool hidden)
+    {
+        if (_closing || _hwnd == IntPtr.Zero || _hiddenForCapture == hidden)
+        {
+            return false;
+        }
+
+        NativeMethods.ShowWindow(_hwnd, hidden ? NativeMethods.SW_HIDE : NativeMethods.SW_SHOWNOACTIVATE);
+        if (!hidden)
+        {
+            // 恢复显示时保持置顶且不激活（不抢覆盖层/目标窗口焦点）。
+            NativeMethods.SetWindowPos(
+                _hwnd,
+                NativeMethods.HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+        }
+
+        _hiddenForCapture = hidden;
+        return true;
+    }
+
+    public bool IsHiddenForCapture => _hiddenForCapture;
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {

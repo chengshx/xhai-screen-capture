@@ -13,8 +13,14 @@ namespace XhaiScreenCapture.App.Capture;
 /// </summary>
 internal static class ScreenCapturer
 {
-    public static List<FrozenFrame> CaptureAll(IReadOnlyList<MonitorInfo> monitors)
+    public static List<FrozenFrame> CaptureAll(IReadOnlyList<MonitorInfo> monitors, bool includeCursor = false)
     {
+        CursorSnapshot? cursor = includeCursor ? CursorSnapshot.Capture() : null;
+        if (includeCursor && cursor is null)
+        {
+            AppLog.Info("cursor-included=false reason=snapshot-unavailable");
+        }
+
         var frames = new List<FrozenFrame>(monitors.Count);
         IntPtr screenDc = NativeMethods.GetDC(IntPtr.Zero);
         if (screenDc == IntPtr.Zero)
@@ -32,7 +38,7 @@ internal static class ScreenCapturer
         {
             foreach (var monitor in monitors)
             {
-                frames.Add(CaptureMonitor(screenDc, monitor));
+                frames.Add(CaptureMonitor(screenDc, monitor, cursor));
             }
         }
         finally
@@ -43,7 +49,7 @@ internal static class ScreenCapturer
         return frames;
     }
 
-    private static FrozenFrame CaptureMonitor(IntPtr screenDc, MonitorInfo monitor)
+    private static FrozenFrame CaptureMonitor(IntPtr screenDc, MonitorInfo monitor, CursorSnapshot? cursor)
     {
         int width = monitor.Bounds.Width;
         int height = monitor.Bounds.Height;
@@ -103,6 +109,12 @@ internal static class ScreenCapturer
             {
                 AppLog.Error($"BitBlt 失败 monitor={monitor.DeviceName} err={Marshal.GetLastWin32Error()}");
                 return CreateEmptyFrame(monitor);
+            }
+
+            // v0.14：冻结帧包含指针（在当前显示器 DIB 上绘制当前光标形状/热点；失败不影响截图）。
+            if (cursor is not null)
+            {
+                cursor.TryDraw(memDc, monitor.Bounds);
             }
 
             Marshal.Copy(bits, buffer, 0, buffer.Length);

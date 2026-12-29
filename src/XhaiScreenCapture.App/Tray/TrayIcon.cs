@@ -14,10 +14,12 @@ internal sealed class TrayIcon : IDisposable
     private const uint MenuCommandCapture = 1;
     private const uint MenuCommandExit = 2;
     private const uint MenuCommandSettings = 3;
+    private const uint MenuCommandDelayedCapture = 4;
     private const int DefaultIconResourceId = 32512; // IDI_APPLICATION
 
     private readonly IntPtr _hwnd;
     private readonly Action _onCapture;
+    private readonly Action _onDelayedCapture;
     private readonly Action _onSettings;
     private readonly Action _onExit;
 
@@ -26,13 +28,21 @@ internal sealed class TrayIcon : IDisposable
     private bool _installed;
     private string _tooltip = AppBrand.Name;
     private string? _hotkeyLabel;
+    private int _delaySeconds;
 
-    public TrayIcon(IntPtr hwnd, Action onCapture, Action onSettings, Action onExit)
+    public TrayIcon(IntPtr hwnd, Action onCapture, Action onDelayedCapture, Action onSettings, Action onExit)
     {
         _hwnd = hwnd;
         _onCapture = onCapture;
+        _onDelayedCapture = onDelayedCapture;
         _onSettings = onSettings;
         _onExit = onExit;
+    }
+
+    /// <summary>v0.14：更新托盘菜单「延时截图（N 秒）」项；0 时隐藏该菜单项。</summary>
+    public void SetDelaySeconds(int seconds)
+    {
+        _delaySeconds = seconds > 0 ? seconds : 0;
     }
 
     public bool Install(string tooltip, string? hotkeyLabel)
@@ -136,6 +146,12 @@ internal sealed class TrayIcon : IDisposable
         {
             string captureLabel = string.IsNullOrEmpty(_hotkeyLabel) ? "截图" : $"截图 ({_hotkeyLabel})";
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandCapture), captureLabel);
+            if (_delaySeconds > 0)
+            {
+                // v0.14：设置延时截图后提供独立菜单项；无延时（0）时不显示。
+                NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandDelayedCapture), $"延时截图（{_delaySeconds} 秒）");
+            }
+
             NativeMethods.AppendMenu(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandSettings), "设置…");
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandExit), "退出");
@@ -158,6 +174,11 @@ internal sealed class TrayIcon : IDisposable
             {
                 AppLog.Info("tray-menu capture");
                 _onCapture();
+            }
+            else if (command == (int)MenuCommandDelayedCapture)
+            {
+                AppLog.Info($"tray-menu delayed-capture delay={_delaySeconds}");
+                _onDelayedCapture();
             }
             else if (command == (int)MenuCommandSettings)
             {

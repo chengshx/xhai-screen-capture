@@ -98,6 +98,54 @@ public static class SettingsCodec
                 }
             }
 
+            // fullscreenHotkey（v0.14）：缺失 → 默认 Ctrl+Alt+A；空字符串 → 明确禁用；非法 → 回退默认并警告。
+            if (TryGetProperty(root, "fullscreenHotkey", out JsonElement fullscreenHotkeyElement))
+            {
+                if (fullscreenHotkeyElement.ValueKind == JsonValueKind.String)
+                {
+                    string rawFullscreen = (fullscreenHotkeyElement.GetString() ?? string.Empty).Trim();
+                    if (rawFullscreen.Length == 0)
+                    {
+                        settings = settings with { FullscreenHotkey = string.Empty };
+                    }
+                    else if (HotkeyGesture.TryParse(rawFullscreen, out HotkeyGesture fullscreenGesture, out _))
+                    {
+                        settings = settings with { FullscreenHotkey = fullscreenGesture.ToDisplayString() };
+                    }
+                    else
+                    {
+                        HotkeyGesture.TryParse(rawFullscreen, out _, out string fullscreenError);
+                        warnings.Add($"fullscreenHotkey 配置无效（{fullscreenError}），已使用默认全屏热键 {AppSettings.DefaultFullscreenHotkey}");
+                        settings = settings with { FullscreenHotkey = AppSettings.DefaultFullscreenHotkey };
+                    }
+                }
+                else
+                {
+                    warnings.Add($"fullscreenHotkey 字段类型无效，已使用默认全屏热键 {AppSettings.DefaultFullscreenHotkey}");
+                    settings = settings with { FullscreenHotkey = AppSettings.DefaultFullscreenHotkey };
+                }
+            }
+
+            // captureDelaySeconds（v0.14）：仅支持 0/3/5/10 秒；缺失默认 0，非法回退 0 并警告。
+            if (TryGetProperty(root, "captureDelaySeconds", out JsonElement delayElement))
+            {
+                if (delayElement.ValueKind == JsonValueKind.Number &&
+                    delayElement.TryGetInt32(out int delaySeconds) &&
+                    AppSettings.IsValidCaptureDelay(delaySeconds))
+                {
+                    settings = settings with { CaptureDelaySeconds = delaySeconds };
+                }
+                else
+                {
+                    warnings.Add("captureDelaySeconds 无效（仅支持 0/3/5/10 秒），已回退默认值 0");
+                    settings = settings with { CaptureDelaySeconds = AppSettings.DefaultCaptureDelaySeconds };
+                }
+            }
+
+            // includeCursor / hidePinsOnCapture（v0.14，默认关）
+            settings = ParseBoolean(root, "includeCursor", defaultValue: false, warnings, settings, static (s, v) => s with { IncludeCursor = v });
+            settings = ParseBoolean(root, "hidePinsOnCapture", defaultValue: false, warnings, settings, static (s, v) => s with { HidePinsOnCapture = v });
+
             // saveDirectory
             if (TryGetProperty(root, "saveDirectory", out JsonElement directoryElement))
             {
@@ -207,6 +255,10 @@ public static class SettingsCodec
         string fileNameTemplate = CaptureNaming.TryNormalizeFileNameTemplate(settings.FileNameTemplate, out string normalizedTemplate, out _)
             ? normalizedTemplate
             : AppSettings.DefaultFileNameTemplate;
+        int captureDelay = AppSettings.IsValidCaptureDelay(settings.CaptureDelaySeconds)
+            ? settings.CaptureDelaySeconds
+            : AppSettings.DefaultCaptureDelaySeconds;
+        string fullscreenHotkey = NormalizeFullscreenHotkey(settings.FullscreenHotkey);
 
         var options = new JsonWriterOptions
         {
@@ -236,10 +288,30 @@ public static class SettingsCodec
             writer.WriteBoolean("toolbarLabels", settings.ToolbarLabels);
             writer.WriteString("uiFont", uiFont);
             writer.WriteString("fileNameTemplate", fileNameTemplate);
+            writer.WriteNumber("captureDelaySeconds", captureDelay);
+            writer.WriteString("fullscreenHotkey", fullscreenHotkey);
+            writer.WriteBoolean("includeCursor", settings.IncludeCursor);
+            writer.WriteBoolean("hidePinsOnCapture", settings.HidePinsOnCapture);
             writer.WriteEndObject();
         }
 
         return Encoding.UTF8.GetString(stream.ToArray()) + "\n";
+    }
+
+    /// <summary>
+    /// 规范化全屏热键字符串：空白 → 空字符串（禁用）；合法 → 标准显示形式；非法 → 默认全屏热键。
+    /// </summary>
+    public static string NormalizeFullscreenHotkey(string? value)
+    {
+        string raw = (value ?? string.Empty).Trim();
+        if (raw.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        return HotkeyGesture.TryParse(raw, out HotkeyGesture parsed, out _)
+            ? parsed.ToDisplayString()
+            : AppSettings.DefaultFullscreenHotkey;
     }
 
     private static AppSettings ParseBoolean(

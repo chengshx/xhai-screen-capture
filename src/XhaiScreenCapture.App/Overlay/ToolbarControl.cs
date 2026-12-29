@@ -422,6 +422,7 @@ internal sealed class ToolbarControl : Border
 
         (ToolKind Tool, string Label, string PathData, string Tooltip, StackPanel Group)[] tools =
         {
+            (ToolKind.Select, "选择", "M5 2.5 L13 9 L8.8 9.8 L7.2 14.5 Z", "选择 / 移动", shapes),
             (ToolKind.Rectangle, "矩形", "M3.5 4.5 H14.5 V13.5 H3.5 Z", "矩形", shapes),
             (ToolKind.Ellipse, "椭圆", "M9 4 C11.8 4 14 6.2 14 9 C14 11.8 11.8 14 9 14 C6.2 14 4 11.8 4 9 C4 6.2 6.2 4 9 4 Z", "椭圆", shapes),
             (ToolKind.Arrow, "箭头", "M4 4 L14 14 M14 8.5 V14 H8.5", "箭头", shapes),

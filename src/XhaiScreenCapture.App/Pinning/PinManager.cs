@@ -38,6 +38,52 @@ internal sealed class PinManager
         return window;
     }
 
+    /// <summary>v0.14：截图冻结前临时隐藏全部贴图窗口（返回本次实际由显示变为隐藏的数量）。</summary>
+    public int HideAllForCapture()
+    {
+        int changed = 0;
+        foreach (PinWindow pin in _pins)
+        {
+            try
+            {
+                if (pin.SetHiddenForCapture(true))
+                {
+                    changed++;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error($"pin hide failed id={pin.PinId}", ex);
+            }
+        }
+
+        AppLog.Info($"pins hidden count={changed} total={_pins.Count}");
+        return changed;
+    }
+
+    /// <summary>v0.14：截图会话结束/全屏截图完成后恢复显示此前隐藏的贴图窗口（不激活）。</summary>
+    public int RestoreAfterCapture()
+    {
+        int changed = 0;
+        foreach (PinWindow pin in _pins)
+        {
+            try
+            {
+                if (pin.SetHiddenForCapture(false))
+                {
+                    changed++;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error($"pin restore failed id={pin.PinId}", ex);
+            }
+        }
+
+        AppLog.Info($"pins restored count={changed} total={_pins.Count}");
+        return changed;
+    }
+
     public void CloseAll()
     {
         foreach (PinWindow pin in _pins.ToArray())

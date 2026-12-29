@@ -14,6 +14,9 @@ public enum ToolKind
     Highlighter,
     Counter,
     RegionMosaic,
+
+    /// <summary>v0.14 选择工具：点击选中已有标注，拖动移动，方向键微移，Delete 删除，改色/改线宽/重编辑文字。</summary>
+    Select,
 }
 
 /// <summary>

@@ -3,17 +3,27 @@ using XhaiScreenCapture.Core.Settings;
 
 namespace XhaiScreenCapture.App.Overlay;
 
-/// <summary>一次截图会话开始时从持久化设置生成的选项快照。</summary>
+/// <summary>一次截图会话开始时从持久化设置生成的选项快照（v0.14 增加包含鼠标指针/隐藏贴图）。</summary>
 internal sealed record CaptureOptions(
     bool MagnifierEnabled,
     bool SnapEnabled,
     int SnapThresholdPx,
     string? SaveDirectory,
     bool ToolbarLabels = true,
-    string FileNameTemplate = CaptureNaming.DefaultFileNameTemplate)
+    string FileNameTemplate = CaptureNaming.DefaultFileNameTemplate,
+    bool IncludeCursor = false,
+    bool HidePinsOnCapture = false)
 {
-    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate);
+    public static CaptureOptions Default { get; } = new(true, true, AppSettings.DefaultSnapThresholdPx, null, true, CaptureNaming.DefaultFileNameTemplate, false, false);
 
     public static CaptureOptions FromSettings(AppSettings settings) =>
-        new(settings.Magnifier, settings.Snap, settings.SnapThresholdPx, settings.SaveDirectory, settings.ToolbarLabels, settings.FileNameTemplate);
+        new(
+            settings.Magnifier,
+            settings.Snap,
+            settings.SnapThresholdPx,
+            settings.SaveDirectory,
+            settings.ToolbarLabels,
+            settings.FileNameTemplate,
+            settings.IncludeCursor,
+            settings.HidePinsOnCapture);
 }

@@ -10,7 +10,7 @@ namespace XhaiScreenCapture.Tests;
 /// <summary>
 /// v0.10–v0.12 真实 ToolbarControl（WPF 布局）回归：不依赖可见桌面，验证默认标签两行按内容收缩宽度、
 /// 第 1 行工具与捕获扩展仅正常分隔线间距、第 2 行四组 space-between 均布、5 色同处一行、操作组右下、
-/// 纯图标单行不变、窄 1184 回退与 26 按钮 UIA 名。
+/// 纯图标单行不变、窄 1184 回退与 27 按钮 UIA 名（v0.14 含「选择」工具）。
 /// </summary>
 [Collection("WpfSta")]
 public class V10ToolbarControlLayoutTests
@@ -126,14 +126,14 @@ public class V10ToolbarControlLayoutTests
         LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: true, maxWidth: 1460));
         ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1460, showLabels: true);
 
-        // 26 个按钮全部存在，UIA 名称不变；v0.11 两行锚定布局总高 112 DIP（与 Core 模型一致）。
-        Assert.Equal(26, snapshot.ButtonCount);
+        // v0.14：11 个工具 + 其余按钮共 27 个按钮全部存在；两行锚定布局总高 112 DIP（与 Core 模型一致）。
+        Assert.Equal(27, snapshot.ButtonCount);
         Assert.Equal(ToolbarLayout.ButtonCount, snapshot.ButtonCount);
         Assert.Equal(model.HeightDip, snapshot.Height, 0.1);
         Assert.Equal(112, snapshot.Height, 0.1);
-        // v0.12 工具栏宽度按内容收缩（不再固定 1460）：实测约 1306 DIP（模型 1266，差异来自实际文本宽度）。
+        // 工具栏宽度按内容收缩（不再固定 1460）：v0.14 新增选择工具后实测约 1394 DIP（模型 1354，差异来自实际文本宽度）。
         Assert.True(snapshot.Width < 1460);
-        Assert.InRange(snapshot.Width, 1250, 1360);
+        Assert.InRange(snapshot.Width, 1340, 1440);
         Assert.Equal(9, snapshot.GroupRects.Count);
 
         // 5 种颜色严格同一行（Y 坐标一致），且为第 2 行（模型 Row=1）。
@@ -151,10 +151,10 @@ public class V10ToolbarControlLayoutTests
         Assert.Equal(52, secondRow - toolRow, 1);
         Assert.True(toolRow >= 8 - 0.5);
 
-        // 工具 10 个按钮全部位于第 1 行（模型 Row=0），四个不可拆子组的相对顺序保持。
+        // 工具 11 个按钮全部位于第 1 行（模型 Row=0），四个不可拆子组的相对顺序保持；v0.14 选择工具位于最前。
         string[] toolNames =
         {
-            "工具 矩形", "工具 椭圆", "工具 箭头", "工具 直线",
+            "工具 选择", "工具 矩形", "工具 椭圆", "工具 箭头", "工具 直线",
             "工具 画笔", "工具 高亮",
             "工具 序号", "工具 文字",
             "工具 马赛克", "工具 区域马赛克",
@@ -194,11 +194,11 @@ public class V10ToolbarControlLayoutTests
         // UseLayoutRounding 会按整像素取整，组间距允许 ≤1 px 舍入差。
         Assert.True(Math.Abs(groupGap1 - groupGap2) <= 1.01);
         Assert.True(Math.Abs(groupGap1 - groupGap3) <= 1.01);
-        Assert.InRange(groupGap1, 20, 65);
-        Assert.InRange(groupGap2, 20, 65);
-        Assert.InRange(groupGap3, 20, 65);
-        Assert.True(groupGap1 <= 65);
-        Assert.True(groupGap1 < 100); // 不再有 v0.11 的 350 DIP 大空洞
+        Assert.InRange(groupGap1, 20, 95);
+        Assert.InRange(groupGap2, 20, 95);
+        Assert.InRange(groupGap3, 20, 95);
+        Assert.True(groupGap1 <= 95);
+        Assert.True(groupGap1 < 100); // 无大空洞（远小于 v0.11 的 350 DIP）
 
         // 线宽 / 撤销重做位于第 2 行（模型 Row=1），颜色组整组不拆。
         foreach (string name in new[] { "线宽 细", "线宽 中", "线宽 粗", "撤销 (Ctrl+Z)", "重做 (Ctrl+Y)" })
@@ -242,10 +242,10 @@ public class V10ToolbarControlLayoutTests
             groups[6].Left - groups[5].Right,
             groups[8].Left - groups[6].Right,
         };
-        Assert.All(gaps, gap => Assert.InRange(gap, 20, 65));
+        Assert.All(gaps, gap => Assert.InRange(gap, 20, 95));
         Assert.True(Math.Abs(gaps[0] - gaps[1]) <= 1.01);
         Assert.True(Math.Abs(gaps[0] - gaps[2]) <= 1.01);
-        Assert.True(gaps.Max() <= 65);
+        Assert.True(gaps.Max() <= 95);
         Assert.Equal(snapshot.Width - 11, groups[8].Right, 1);
     }
 
@@ -255,7 +255,7 @@ public class V10ToolbarControlLayoutTests
         LayoutSnapshot snapshot = _wpf.Run(() => MeasureToolbar(showLabels: false, maxWidth: 1460));
         ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1460, showLabels: false);
 
-        Assert.Equal(26, snapshot.ButtonCount);
+        Assert.Equal(27, snapshot.ButtonCount);
         Assert.Equal(model.HeightDip, snapshot.Height, 0.1);
         Assert.Equal(60, snapshot.Height, 0.1);
         Assert.Equal(1460, snapshot.Width, 0.5); // v0.12 纯图标单行宽度/布局保持 v0.11 不变
@@ -282,7 +282,7 @@ public class V10ToolbarControlLayoutTests
         ToolbarWrapResult model = ToolbarLayout.ComputeLayout(1184, showLabels: true);
         Assert.False(model.IsTwoRowLayout);
 
-        Assert.Equal(26, snapshot.ButtonCount);
+        Assert.Equal(27, snapshot.ButtonCount);
         Assert.Equal(1, snapshot.ColorGroupRowCount);
         Assert.Equal(1184, snapshot.Width, 0.5); // 窄宽回退保持最大可用宽，不强求均布
         Assert.True(snapshot.Height > 112);

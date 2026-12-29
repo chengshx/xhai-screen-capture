@@ -37,11 +37,11 @@ public class V11ToolbarLayoutTests
         Assert.Equal(2, layout.RowCount);
         Assert.Equal(112, layout.HeightDip, 6);
         Assert.Equal(1460, layout.ToolbarMaxWidthDip, 6);
-        Assert.Equal(1266, layout.ToolbarWidthDip, 6);   // v0.12 收缩宽度 = 1244 内容 + 22 边框/内边距
-        Assert.Equal(1244, layout.InnerWidthDip, 6);
+        Assert.Equal(1354, layout.ToolbarWidthDip, 6);   // v0.14 收缩宽度 = 1332 内容 + 22 边框/内边距
+        Assert.Equal(1332, layout.InnerWidthDip, 6);
         Assert.Equal(ToolbarLayout.MainGroups.Count + 1, layout.Groups.Count);
 
-        // 第一行：10 个工具（4 个不可拆子组）左对齐：形状 0..352、画笔高亮 352..528、序号文字 528..704、马赛克 704..938。
+        // 第一行：11 个工具（4 个不可拆子组，v0.14 形状组含选择工具）左对齐：形状 0..440、画笔高亮 440..616、序号文字 616..792、马赛克 792..1026。
         ToolbarGroupPlacement shapes = layout.GetGroup(ToolbarGroupId.ToolShapes);
         ToolbarGroupPlacement brush = layout.GetGroup(ToolbarGroupId.ToolBrush);
         ToolbarGroupPlacement text = layout.GetGroup(ToolbarGroupId.ToolText);
@@ -53,22 +53,22 @@ public class V11ToolbarLayoutTests
         Assert.Equal(0, mosaic.Row);
         Assert.Equal(0, capture.Row);
         Assert.Equal(0, shapes.XDip, 6);
-        Assert.Equal(352, brush.XDip, 6);
-        Assert.Equal(528, text.XDip, 6);
-        Assert.Equal(704, mosaic.XDip, 6);
-        Assert.Equal(938, mosaic.XDip + mosaic.WidthDip, 6);
+        Assert.Equal(440, brush.XDip, 6);
+        Assert.Equal(616, text.XDip, 6);
+        Assert.Equal(792, mosaic.XDip, 6);
+        Assert.Equal(1026, mosaic.XDip + mosaic.WidthDip, 6);
 
-        // v0.12 第一行：工具栏收缩后捕获扩展组（306 DIP）紧接工具组末尾（仅隔工具组尾随分隔线 16 DIP，无大空洞），
-        // 仍位于第一行右端（右边界 = 内容宽 1244）。
+        // 第一行：工具栏收缩后捕获扩展组（306 DIP）紧接工具组末尾（仅隔工具组尾随分隔线 16 DIP，无大空洞），
+        // 仍位于第一行右端（右边界 = 内容宽 1332）。
         Assert.Equal(306, capture.WidthDip, 6);
         Assert.Equal(mosaic.XDip + mosaic.WidthDip, capture.XDip, 6);
-        Assert.Equal(938, capture.XDip, 6);
+        Assert.Equal(1026, capture.XDip, 6);
         Assert.Equal(layout.InnerWidthDip, capture.XDip + capture.WidthDip, 6);
         double toolButtonToCaptureGap = capture.XDip - (mosaic.XDip + mosaic.WidthDip - ToolbarLayout.SeparatorSlotWidthDip);
         Assert.Equal(ToolbarLayout.SeparatorSlotWidthDip, toolButtonToCaptureGap, 6);
         Assert.InRange(toolButtonToCaptureGap, 12, 20);
 
-        // 第二行：4 组 space-between 均布（剩余 1244 - 1096 = 148 平均分摊为 3 个等间距 148/3 ≈ 49.33）。
+        // 第二行：4 组 space-between 均布（剩余 1332 - 1096 = 236 平均分摊为 3 个等间距 236/3 ≈ 78.67）。
         ToolbarGroupPlacement colors = layout.GetGroup(ToolbarGroupId.Colors);
         ToolbarGroupPlacement widths = layout.GetGroup(ToolbarGroupId.Widths);
         ToolbarGroupPlacement history = layout.GetGroup(ToolbarGroupId.History);
@@ -80,7 +80,7 @@ public class V11ToolbarLayoutTests
         Assert.Equal(0, colors.XDip, 6);
         Assert.Equal(386, colors.WidthDip, 6);
         double gap = (layout.InnerWidthDip - 1096) / 3.0;
-        Assert.Equal(148.0 / 3.0, gap, 6);
+        Assert.Equal(236.0 / 3.0, gap, 6);
         Assert.Equal(386 + gap, widths.XDip, 4);
         Assert.Equal(386 + gap + 238 + gap, history.XDip, 4);
         Assert.Equal(layout.InnerWidthDip - 280, actions.XDip, 4);
@@ -91,7 +91,7 @@ public class V11ToolbarLayoutTests
         Assert.Equal(gap, gapColorsWidths, 4);
         Assert.Equal(gap, gapWidthsHistory, 4);
         Assert.Equal(gap, gapHistoryActions, 4);
-        Assert.True(gap <= 60);
+        Assert.True(gap <= 90);
         Assert.True(actions.XDip > history.XDip + history.WidthDip);
 
         // 所有分组在内容区内且组宽不变；行宽 = 行内分组宽之和（含右侧锚定组）。
@@ -100,7 +100,7 @@ public class V11ToolbarLayoutTests
             Assert.True(group.XDip >= -0.001);
             Assert.True(group.XDip + group.WidthDip <= layout.InnerWidthDip + 0.001);
         });
-        Assert.Equal(1244, layout.RowWidthsDip[0], 6); // 938 工具 + 306 捕获扩展
+        Assert.Equal(1332, layout.RowWidthsDip[0], 6); // 1026 工具 + 306 捕获扩展
         Assert.Equal(1096, layout.RowWidthsDip[1], 6); // 816 左 + 280 操作组
         Assert.Equal(layout.FullContentWidthDip, layout.RowWidthsDip.Sum(), 6);
         for (int row = 0; row < layout.RowCount; row++)
@@ -196,17 +196,17 @@ public class V11ToolbarLayoutTests
 
         // 纯图标保持 v0.10 顺序：工具 → 颜色 → 线宽 → 撤销重做 → 捕获扩展（每按钮 50，分隔线 16），操作组最右。
         Assert.Equal(0, layout.GetGroup(ToolbarGroupId.ToolShapes).XDip, 6);
-        Assert.Equal(200, layout.GetGroup(ToolbarGroupId.ToolBrush).XDip, 6);
-        Assert.Equal(300, layout.GetGroup(ToolbarGroupId.ToolText).XDip, 6);
-        Assert.Equal(400, layout.GetGroup(ToolbarGroupId.ToolMosaic).XDip, 6);
-        Assert.Equal(516, layout.GetGroup(ToolbarGroupId.Colors).XDip, 6);
-        Assert.Equal(782, layout.GetGroup(ToolbarGroupId.Widths).XDip, 6);
-        Assert.Equal(948, layout.GetGroup(ToolbarGroupId.History).XDip, 6);
-        Assert.Equal(1064, layout.GetGroup(ToolbarGroupId.Capture).XDip, 6);
-        Assert.Equal(1214, layout.GetGroup(ToolbarGroupId.Capture).XDip + 150, 6);
+        Assert.Equal(250, layout.GetGroup(ToolbarGroupId.ToolBrush).XDip, 6);
+        Assert.Equal(350, layout.GetGroup(ToolbarGroupId.ToolText).XDip, 6);
+        Assert.Equal(450, layout.GetGroup(ToolbarGroupId.ToolMosaic).XDip, 6);
+        Assert.Equal(566, layout.GetGroup(ToolbarGroupId.Colors).XDip, 6);
+        Assert.Equal(832, layout.GetGroup(ToolbarGroupId.Widths).XDip, 6);
+        Assert.Equal(998, layout.GetGroup(ToolbarGroupId.History).XDip, 6);
+        Assert.Equal(1114, layout.GetGroup(ToolbarGroupId.Capture).XDip, 6);
+        Assert.Equal(1264, layout.GetGroup(ToolbarGroupId.Capture).XDip + 150, 6);
         Assert.Equal(1272, layout.GetGroup(ToolbarGroupId.Actions).XDip, 6);
         Assert.Equal(1438, layout.GetGroup(ToolbarGroupId.Actions).XDip + 166, 6);
-        Assert.Equal(1380, layout.RowWidthsDip[0], 6);
+        Assert.Equal(1430, layout.RowWidthsDip[0], 6);
         Assert.Equal(ToolbarLayout.EstimatedIconsOnlyWidthDip, layout.FullContentWidthDip + 22, 6);
     }
 
@@ -277,7 +277,7 @@ public class V11ToolbarLayoutTests
         Assert.Equal(2, layout1184.RowOf(ToolbarGroupId.History));
         Assert.Equal(2, layout1184.RowOf(ToolbarGroupId.Actions));
         Assert.Equal(882, layout1184.GetGroup(ToolbarGroupId.Actions).XDip, 6);
-        Assert.Equal(new[] { 704d, 540d, 1096d }, layout1184.RowWidthsDip.ToArray());
+        Assert.Equal(new[] { 792d, 540d, 1096d }, layout1184.RowWidthsDip.ToArray());
 
         // 125% 物理 1400 -> 工具栏 1104：内宽 1082、左侧流 802 → 4 行，颜色组仍整组同行。
         ToolbarWrapResult layout1104 = ToolbarLayout.ComputeLayout(1104, showLabels: true);
@@ -294,14 +294,14 @@ public class V11ToolbarLayoutTests
     [Fact]
     public void TwoRow_Threshold_IsToolPlusCaptureWidth()
     {
-        // 内宽 >= 工具 938 + 捕获扩展 306 = 1244 ⇔ 工具栏宽 >= 1266 时使用两行锚定；1265 起回退流式（组不拆）。
-        ToolbarWrapResult exact = ToolbarLayout.ComputeLayout(1266, showLabels: true);
-        Assert.Equal(1244, exact.InnerWidthDip, 6);
+        // 内宽 >= 工具 1026 + 捕获扩展 306 = 1332 ⇔ 工具栏宽 >= 1354 时使用两行锚定；1353 起回退流式（组不拆）。
+        ToolbarWrapResult exact = ToolbarLayout.ComputeLayout(1354, showLabels: true);
+        Assert.Equal(1332, exact.InnerWidthDip, 6);
         Assert.True(exact.IsTwoRowLayout);
         Assert.Equal(2, exact.RowCount);
-        Assert.Equal(938, exact.GetGroup(ToolbarGroupId.Capture).XDip, 6);
+        Assert.Equal(1026, exact.GetGroup(ToolbarGroupId.Capture).XDip, 6);
 
-        ToolbarWrapResult below = ToolbarLayout.ComputeLayout(1265, showLabels: true);
+        ToolbarWrapResult below = ToolbarLayout.ComputeLayout(1353, showLabels: true);
         Assert.False(below.IsTwoRowLayout);
         Assert.True(below.RowCount >= 2);
         Assert.Equal(386, below.GetGroup(ToolbarGroupId.Colors).WidthDip, 6);
