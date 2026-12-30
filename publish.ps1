@@ -1,21 +1,31 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  发布 便捷截屏小工具（xhai-screen-capture）v0.22.0 的 Windows x64 自包含单文件版本到 dist\win-x64\XhaiScreenCapture.exe，
-  并生成便携版 zip（dist\XhaiScreenCapture-<版本>-portable-win-x64.zip：exe + portable.txt + 便携版说明.txt）。
+  发布 便捷截屏小工具（xhai-screen-capture）v0.23.0 的 Windows x64 自包含单文件版本到 dist\win-x64\XhaiScreenCapture.exe，
+  生成便携版 zip（dist\XhaiScreenCapture-<版本>-portable-win-x64.zip：exe + portable.txt + 便携版说明.txt）、
+  编译 Inno Setup 安装包（dist\XhaiScreenCapture-Setup-<版本>.exe）并生成在线更新清单 dist\latest.json（version/url/sha256/size/notes/minVersion/force/publishedAt）。
 .DESCRIPTION
   - Release + win-x64 + self-contained（目标机器无需安装 .NET 运行时）；
   - 单文件、压缩、原生库随包自解压（WPF/WinForms 单文件必需 IncludeNativeLibrariesForSelfExtract）；
-  - 不生成调试符号，输出目录仅保留 XhaiScreenCapture.exe。
+  - 不生成调试符号，输出目录仅保留 XhaiScreenCapture.exe；
+  - 使用 Inno Setup 6（ISCC.exe）编译安装包后，以最终安装包计算 sha256/size 并写入 dist\latest.json。
 #>
 param(
-    [switch]$SkipVerify
+    [switch]$SkipVerify,
+    [string]$Notes = '',
+    [string]$MinVersion = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $project = Join-Path $root 'src\XhaiScreenCapture.App\XhaiScreenCapture.App.csproj'
 $outputDir = Join-Path $root 'dist\win-x64'
+
+function Get-Sha256Hex([string]$path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($path)
+    try { return ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '') } finally { $stream.Dispose(); $sha.Dispose() }
+}
 
 function Resolve-Dotnet {
     $cmd = Get-Command dotnet -ErrorAction SilentlyContinue
@@ -147,6 +157,54 @@ Write-Host ("[publish] 便携版 zip: {0}" -f $portableZip)
 Write-Host ("[publish] 便携版 zip 大小: {0:N2} MB ({1} bytes)" -f ($zipItem.Length / 1MB), $zipItem.Length)
 Write-Host ("[publish] 便携版 zip 文件清单: {0}" -f (($expectedNames | Sort-Object) -join ', '))
 Write-Host "[publish] 便携版 zip SHA256: $zipHash"
+
+# ---- v0.23：编译 Inno Setup 安装包并生成 dist\latest.json（sha256/size 取最终 Setup exe） ----
+$issPath = Join-Path $root 'installer\xhai-screen-capture.iss'
+$iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+if (-not (Test-Path -LiteralPath $iscc)) {
+    $isccCmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    if (-not $isccCmd) {
+        throw '未找到 Inno Setup 6 的 ISCC.exe（C:\Program Files (x86)\Inno Setup 6\ISCC.exe 或 PATH）。'
+    }
+    $iscc = $isccCmd.Source
+}
+if (-not (Test-Path -LiteralPath $issPath)) {
+    throw "缺少安装脚本 $issPath"
+}
+Write-Host "[publish] ISCC: $iscc"
+& $iscc $issPath
+if ($LASTEXITCODE -ne 0) {
+    throw "Inno Setup 编译失败，退出码 $LASTEXITCODE"
+}
+$setupExe = Join-Path $distDir ("XhaiScreenCapture-Setup-{0}.exe" -f $version)
+if (-not (Test-Path -LiteralPath $setupExe)) {
+    throw "未生成安装包 $setupExe"
+}
+$setupItem = Get-Item -LiteralPath $setupExe
+$setupSha = Get-Sha256Hex $setupExe
+Write-Host ("[publish] 安装包: {0}  大小: {1:N2} MB ({2} bytes)  SHA256: {3}" -f $setupExe, ($setupItem.Length / 1MB), $setupItem.Length, $setupSha)
+
+if ([string]::IsNullOrWhiteSpace($Notes)) {
+    $Notes = "便捷截屏小工具 v$version 更新：新增在线自动更新（GitHub Releases latest.json 检查、手动/自动检查、自定义更新源、跳过版本、强制更新）、下载大小与 SHA-256 校验、静默升级并自动重启，以及便携版手动下载提示；保持 v0.1–v0.22 全部功能。"
+}
+$publishedAt = (Get-Date).ToString('yyyy-MM-dd')
+$downloadUrl = "https://github.com/chengshx/xhai-screen-capture/releases/download/v$version/XhaiScreenCapture-Setup-$version.exe"
+$latestObject = [ordered]@{
+    version = $version
+    url = $downloadUrl
+    sha256 = $setupSha.ToLowerInvariant()
+    size = [long]$setupItem.Length
+    notes = $Notes
+    minVersion = $MinVersion.Trim()
+    force = $false
+    publishedAt = $publishedAt
+}
+$latestJson = $latestObject | ConvertTo-Json -Depth 4
+$latestPath = Join-Path $distDir 'latest.json'
+[System.IO.File]::WriteAllText($latestPath, $latestJson + "`n", (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "[publish] latest.json: $latestPath"
+Write-Host ("[publish] latest.json version={0} size={1} force=False publishedAt={2} minVersion={3} sha256={4}" -f $version, $setupItem.Length, $publishedAt, $MinVersion.Trim(), $setupSha.ToLowerInvariant())
+Write-Host ("[publish] latest.json url: {0}" -f $downloadUrl)
 
 if (-not $SkipVerify) {
     # 干净环境启动冒烟：清空 DOTNET_ROOT 并把 PATH 缩到最小，确认自包含单文件可直接运行。

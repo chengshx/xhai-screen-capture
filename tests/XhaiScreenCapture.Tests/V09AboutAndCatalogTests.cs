@@ -7,9 +7,9 @@ public class V09AboutAndCatalogTests
     [Fact]
     public void Brand_CurrentVersion_ExposesAuthorAndVersion()
     {
-        Assert.Equal("0.22.0", AppBrand.Version);
+        Assert.Equal("0.23.0", AppBrand.Version);
         Assert.Equal("chengshx", AppBrand.Author);
-        Assert.Equal("便捷截屏小工具 v0.22.0", AppBrand.AboutTitle);
+        Assert.Equal("便捷截屏小工具 v0.23.0", AppBrand.AboutTitle);
         Assert.Equal("便捷截屏小工具", AppBrand.Name);
     }
 
@@ -91,6 +91,11 @@ public class V09AboutAndCatalogTests
     [InlineData("界面主题")]
     [InlineData("界面语言")]
     [InlineData("GIF 录屏")]
+    [InlineData("在线自动更新")]
+    [InlineData("GitHub Releases")]
+    [InlineData("latest.json")]
+    [InlineData("SHA-256")]
+    [InlineData("静默升级")]
     [InlineData("自定义动作")]
     [InlineData("图床上传")]
     [InlineData("上传到图床")]

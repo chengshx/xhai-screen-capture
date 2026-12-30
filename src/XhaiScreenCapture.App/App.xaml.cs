@@ -40,6 +40,7 @@ using XhaiScreenCapture.Core.Ocr;
 using XhaiScreenCapture.Core.Pinning;
 using XhaiScreenCapture.Core.Settings;
 using XhaiScreenCapture.Core.Ui;
+using XhaiScreenCapture.Core.Upgrade;
 
 namespace XhaiScreenCapture;
 
@@ -129,6 +130,7 @@ public partial class XhaiApp : System.Windows.Application
         UiFontService.EnsureDefault();
 
         _silentStartup = AutostartCommand.HasAutostartArgument(e.Args);
+        CaptureUpdateLaunchArgs(e.Args);
         AppLog.Info($"startup silent={_silentStartup} args={e.Args.Length}");
 
         _instanceMutex = new Mutex(initiallyOwned: true, InstanceMutexName, out bool createdNew);
@@ -288,7 +290,8 @@ public partial class XhaiApp : System.Windows.Application
             onSettings: () => Dispatcher.BeginInvoke(new Action(OpenSettingsWindow)),
             onExit: () => Dispatcher.BeginInvoke(new Action(ExitApplication)),
             onCancelPinClickThrough: () => Dispatcher.BeginInvoke(new Action(CancelPinClickThrough)),
-            onGif: () => Dispatcher.BeginInvoke(new Action(HandleGifRequestFromTray), DispatcherPriority.Input));
+            onGif: () => Dispatcher.BeginInvoke(new Action(HandleGifRequestFromTray), DispatcherPriority.Input),
+            onCheckUpdate: () => Dispatcher.BeginInvoke(new Action(() => _ = CheckForUpdatesFromTrayAsync()), DispatcherPriority.Input));
 
         _tray.Install(AppBrand.TrayTooltip(gesture.ToDisplayString()), gesture.ToDisplayString());
         _tray.SetGifHotkeyLabel(_gifHotkey?.ToDisplayString());
@@ -484,6 +487,9 @@ public partial class XhaiApp : System.Windows.Application
         AppLog.Info($"v0.20 settings themeMode={CoreThemeModes.ToSettingsValue(_settings.ThemeMode)}");
         AppLog.Info($"v0.21 settings uiLanguage={UiLanguages.ToSettingsValue(Enum.IsDefined(_settings.UiLanguage) ? _settings.UiLanguage : UiLanguage.ZhCn)}");
         AppLog.Info($"v0.22 settings gifHotkey={(string.IsNullOrEmpty(_settings.GifHotkey) ? "<disabled>" : _settings.GifHotkey)} gifFps={_settings.GifFps} gifMaxSeconds={_settings.GifMaxSeconds} gifScale={_settings.GifScalePercent}");
+        AppLog.Info($"v0.23 settings autoUpdateCheck={_settings.AutoUpdateCheck} updateFeedSource={(string.IsNullOrEmpty(_settings.UpdateFeedUrl) ? "default" : "custom")} updateFeedUrlChars={_settings.UpdateFeedUrl.Length} updateSkippedVersion=\"{(string.IsNullOrEmpty(_settings.UpdateSkippedVersion) ? "<none>" : _settings.UpdateSkippedVersion)}\" lastUpdateCheck=\"{(string.IsNullOrEmpty(_settings.LastUpdateCheck) ? "<never>" : _settings.LastUpdateCheck)}\"");
+
+        InitializeUpdateFeature();
         AppLog.Info($"v0.19 settings customCommandEnabled={_settings.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(_settings.CustomCommandTrigger)} {ActionLogFields.CommandSummary(_settings.CustomCommand)} imageHostEnabled={_settings.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(_settings.ImageHostTrigger)} imageHostField={_settings.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(_settings.ImageHostLinkPath) ? "<body>" : _settings.ImageHostLinkPath)} {ActionLogFields.UrlSummary(_settings.ImageHostUrl)} {ActionLogFields.HeadersSummary(_settings.ImageHostHeaders)}");
 
         // 空闲时在屏幕外预热一次，消除首次热键的 JIT / 模板 / 字体冷启动开销。
@@ -1842,7 +1848,8 @@ public partial class XhaiApp : System.Windows.Application
             _captureOcrHotkeyRegistered,
             PickFixedRegionForSettings,
             ApplySettingsFromWindow,
-            gifHotkeyRegistered: _gifHotkeyRegistered);
+            gifHotkeyRegistered: _gifHotkeyRegistered,
+            checkUpdateNow: CheckForUpdatesFromSettingsAsync);
         _settingsWindow = window;
         _lastSettingsApplyResult = null;
         AppLog.Info($"settings-window open hotkey={current.Hotkey} registered={_hotkeyRegistered} fullscreenHotkey={(current.FullscreenHotkey.Length == 0 ? "<disabled>" : current.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(current.FixedRegionHotkey.Length == 0 ? "<disabled>" : current.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} quickSaveHotkey={(current.CaptureSaveHotkey.Length == 0 ? "<disabled>" : current.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(current.CapturePinHotkey.Length == 0 ? "<disabled>" : current.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(current.CaptureOcrHotkey.Length == 0 ? "<disabled>" : current.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} gifHotkey={(current.GifHotkey.Length == 0 ? "<disabled>" : current.GifHotkey)} gifRegistered={_gifHotkeyRegistered} gifFps={current.GifFps} gifMaxSeconds={current.GifMaxSeconds} gifScale={current.GifScalePercent} delay={current.CaptureDelaySeconds} autostartRegistry={autostartActual}");
@@ -2054,6 +2061,21 @@ public partial class XhaiApp : System.Windows.Application
             return SettingsApplyResult.Fail(Loc.F($"图床响应链接字段无效：{imageHostLinkPathError} 未保存任何更改。"));
         }
 
+        if (!UpdateFeedRules.TryNormalizeFeedUrl(requested.UpdateFeedUrl, out string normalizedUpdateFeedUrl, out string? updateFeedUrlError))
+        {
+            return SettingsApplyResult.Fail(Loc.F($"更新源地址无效：{updateFeedUrlError} 未保存任何更改。"));
+        }
+
+        if (!SettingsCodec.TryNormalizeUpdateSkippedVersion(requested.UpdateSkippedVersion, out string normalizedUpdateSkippedVersion))
+        {
+            return SettingsApplyResult.Fail(Loc.T("跳过版本无效，未保存任何更改。"));
+        }
+
+        if (!SettingsCodec.TryNormalizeLastUpdateCheck(requested.LastUpdateCheck, out string normalizedLastUpdateCheck))
+        {
+            return SettingsApplyResult.Fail(Loc.T("上次检查时间无效，未保存任何更改。"));
+        }
+
         string? newDirectory = string.IsNullOrWhiteSpace(requested.SaveDirectory) ? null : requested.SaveDirectory.Trim();
         if (newDirectory is not null)
         {
@@ -2068,6 +2090,7 @@ public partial class XhaiApp : System.Windows.Application
             }
         }
 
+        bool oldAutoUpdateCheck = _settings.AutoUpdateCheck;
         HotkeySnapshot oldHotkeys = CaptureHotkeySnapshot();
         HotkeyGesture oldGesture = oldHotkeys.Primary;
         bool oldRegistered = oldHotkeys.PrimaryRegistered;
@@ -2356,6 +2379,10 @@ public partial class XhaiApp : System.Windows.Application
                 GifFps = AppSettings.IsValidGifFps(requested.GifFps) ? requested.GifFps : AppSettings.DefaultGifFps,
                 GifMaxSeconds = AppSettings.IsValidGifMaxSeconds(requested.GifMaxSeconds) ? requested.GifMaxSeconds : AppSettings.DefaultGifMaxSeconds,
                 GifScalePercent = AppSettings.IsValidGifScalePercent(requested.GifScalePercent) ? requested.GifScalePercent : AppSettings.DefaultGifScalePercent,
+                AutoUpdateCheck = requested.AutoUpdateCheck,
+                UpdateFeedUrl = normalizedUpdateFeedUrl,
+                UpdateSkippedVersion = normalizedUpdateSkippedVersion,
+                LastUpdateCheck = normalizedLastUpdateCheck,
             };
 
             try
@@ -2402,7 +2429,8 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             UpdateTrayHotkeyUi();
-            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} ocrLanguage={OcrLanguageModes.ToSettingsValue(final.OcrLanguage)} restorePinsOnStartup={final.RestorePinsOnStartup} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" saveFormat={SaveFormats.ToSettingsValue(final.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(final.ImageQuality)} quickSaveHotkey={(string.IsNullOrEmpty(final.CaptureSaveHotkey) ? "<disabled>" : final.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(string.IsNullOrEmpty(final.CapturePinHotkey) ? "<disabled>" : final.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(string.IsNullOrEmpty(final.CaptureOcrHotkey) ? "<disabled>" : final.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} customCommandEnabled={final.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(final.CustomCommandTrigger)} customCommandChars={final.CustomCommand.Length} imageHostEnabled={final.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(final.ImageHostTrigger)} imageHostField={final.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(final.ImageHostLinkPath) ? "<body>" : final.ImageHostLinkPath)} imageHostUrlChars={final.ImageHostUrl.Length} imageHostHeaderLines={(string.IsNullOrEmpty(final.ImageHostHeaders) ? 0 : final.ImageHostHeaders.Count(c => c == '\n') + 1)} themeMode={CoreThemeModes.ToSettingsValue(final.ThemeMode)} uiLanguage={UiLanguages.ToSettingsValue(final.UiLanguage)} gifHotkey={(string.IsNullOrEmpty(final.GifHotkey) ? "<disabled>" : final.GifHotkey)} gifRegistered={_gifHotkeyRegistered} gifFps={final.GifFps} gifMaxSeconds={final.GifMaxSeconds} gifScale={final.GifScalePercent} warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged} quickSaveChanged={quickSaveChanged} quickPinChanged={quickPinChanged} quickOcrChanged={quickOcrChanged} gifChanged={gifChanged}");
+            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} ocrLanguage={OcrLanguageModes.ToSettingsValue(final.OcrLanguage)} restorePinsOnStartup={final.RestorePinsOnStartup} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" saveFormat={SaveFormats.ToSettingsValue(final.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(final.ImageQuality)} quickSaveHotkey={(string.IsNullOrEmpty(final.CaptureSaveHotkey) ? "<disabled>" : final.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(string.IsNullOrEmpty(final.CapturePinHotkey) ? "<disabled>" : final.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(string.IsNullOrEmpty(final.CaptureOcrHotkey) ? "<disabled>" : final.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} customCommandEnabled={final.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(final.CustomCommandTrigger)} customCommandChars={final.CustomCommand.Length} imageHostEnabled={final.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(final.ImageHostTrigger)} imageHostField={final.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(final.ImageHostLinkPath) ? "<body>" : final.ImageHostLinkPath)} imageHostUrlChars={final.ImageHostUrl.Length} imageHostHeaderLines={(string.IsNullOrEmpty(final.ImageHostHeaders) ? 0 : final.ImageHostHeaders.Count(c => c == '\n') + 1)} themeMode={CoreThemeModes.ToSettingsValue(final.ThemeMode)} uiLanguage={UiLanguages.ToSettingsValue(final.UiLanguage)} gifHotkey={(string.IsNullOrEmpty(final.GifHotkey) ? "<disabled>" : final.GifHotkey)} gifRegistered={_gifHotkeyRegistered} gifFps={final.GifFps} gifMaxSeconds={final.GifMaxSeconds} gifScale={final.GifScalePercent} autoUpdateCheck={final.AutoUpdateCheck} updateFeedSource={(string.IsNullOrEmpty(final.UpdateFeedUrl) ? "default" : "custom")} updateFeedUrlChars={final.UpdateFeedUrl.Length} updateSkippedVersion=\"{(string.IsNullOrEmpty(final.UpdateSkippedVersion) ? "<none>" : final.UpdateSkippedVersion)}\" lastUpdateCheck=\"{(string.IsNullOrEmpty(final.LastUpdateCheck) ? "<never>" : final.LastUpdateCheck)}\" warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged} quickSaveChanged={quickSaveChanged} quickPinChanged={quickPinChanged} quickOcrChanged={quickOcrChanged} gifChanged={gifChanged}");
+            OnUpdateSettingsApplied(oldAutoUpdateCheck, "settings");
             return SettingsApplyResult.Ok(Loc.T("设置已保存"), warning);
         }
         catch (Exception ex)
@@ -2802,6 +2830,7 @@ public partial class XhaiApp : System.Windows.Application
 
         _exiting = true;
         AppLog.Info("event=exit-requested");
+        CancelUpdateOperations("exit");
         try
         {
             _gifRecorder?.Cancel("exit");
@@ -2879,6 +2908,8 @@ public partial class XhaiApp : System.Windows.Application
     {
         _exiting = true;
         StopThemeWatchTimer();
+        CancelUpdateOperations("on-exit");
+        DisposeUpdateService();
         try
         {
             _gifRecorder?.Cancel("on-exit");

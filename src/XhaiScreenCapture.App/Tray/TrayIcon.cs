@@ -19,6 +19,7 @@ internal sealed class TrayIcon : IDisposable
     private const uint MenuCommandHistory = 5;
     private const uint MenuCommandCancelPinClickThrough = 6;
     private const uint MenuCommandGif = 7;
+    private const uint MenuCommandCheckUpdate = 8;
     private const int DefaultIconResourceId = 32512; // IDI_APPLICATION
 
     private readonly IntPtr _hwnd;
@@ -29,6 +30,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly Action? _onCancelPinClickThrough;
     private readonly Action _onExit;
     private readonly Action? _onGif;
+    private readonly Action? _onCheckUpdate;
 
     private IntPtr _hIcon;
     private bool _ownsIcon;
@@ -38,7 +40,7 @@ internal sealed class TrayIcon : IDisposable
     private string? _gifHotkeyLabel;
     private int _delaySeconds;
 
-    public TrayIcon(IntPtr hwnd, Action onCapture, Action onDelayedCapture, Action onHistory, Action onSettings, Action onExit, Action? onCancelPinClickThrough = null, Action? onGif = null)
+    public TrayIcon(IntPtr hwnd, Action onCapture, Action onDelayedCapture, Action onHistory, Action onSettings, Action onExit, Action? onCancelPinClickThrough = null, Action? onGif = null, Action? onCheckUpdate = null)
     {
         _hwnd = hwnd;
         _onCapture = onCapture;
@@ -47,6 +49,7 @@ internal sealed class TrayIcon : IDisposable
         _onSettings = onSettings;
         _onCancelPinClickThrough = onCancelPinClickThrough;
         _onGif = onGif;
+        _onCheckUpdate = onCheckUpdate;
         _onExit = onExit;
     }
 
@@ -175,6 +178,8 @@ internal sealed class TrayIcon : IDisposable
             NativeMethods.AppendMenu(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandHistory), Loc.T("截图历史…"));
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandSettings), Loc.T("设置…"));
+            // v0.23：手动检查在线更新（独立于自动检查开关）。
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandCheckUpdate), Loc.T("检查更新…"));
             // v0.17：贴图鼠标穿透后唯一恢复入口（穿透状态不持久化）。
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandCancelPinClickThrough), Loc.T("取消贴图鼠标穿透"));
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandExit), Loc.T("退出"));
@@ -217,6 +222,11 @@ internal sealed class TrayIcon : IDisposable
             {
                 AppLog.Info("tray-menu settings");
                 _onSettings();
+            }
+            else if (command == (int)MenuCommandCheckUpdate)
+            {
+                AppLog.Info("tray-menu check-update");
+                _onCheckUpdate?.Invoke();
             }
             else if (command == (int)MenuCommandCancelPinClickThrough)
             {

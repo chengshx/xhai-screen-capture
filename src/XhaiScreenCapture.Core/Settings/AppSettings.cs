@@ -54,6 +54,9 @@ public sealed record AppSettings
     public const int DefaultGifMaxSeconds = 30;
     public const int DefaultGifScalePercent = 100;
 
+    /// <summary>v0.23 在线更新默认值。</summary>
+    public const bool DefaultAutoUpdateCheck = true;
+
     /// <summary>设置 schema 版本：v0.8 起为 2（旧文件无此字段，读取时迁移 toolbarLabels 默认值）。</summary>
     public const int CurrentSettingsVersion = 2;
 
@@ -198,6 +201,18 @@ public sealed record AppSettings
 
     /// <summary>v0.22：GIF 输出缩放百分比（100 默认 / 75 / 50）。</summary>
     public int GifScalePercent { get; init; } = DefaultGifScalePercent;
+
+    /// <summary>v0.23：是否自动检查更新（默认开；启动后约 30 秒查一次，之后每 24 小时查一次；关闭后仍可手动检查）。</summary>
+    public bool AutoUpdateCheck { get; init; } = DefaultAutoUpdateCheck;
+
+    /// <summary>v0.23：自定义更新源地址（http/https 绝对地址）；空字符串表示使用内置 GitHub Releases 默认源。</summary>
+    public string UpdateFeedUrl { get; init; } = string.Empty;
+
+    /// <summary>v0.23：已跳过的版本（如 0.23.1；空字符串表示未跳过）。</summary>
+    public string UpdateSkippedVersion { get; init; } = string.Empty;
+
+    /// <summary>v0.23：上次检查更新时间（ISO-8601 UTC 字符串，如 2026-12-30T10:00:00Z；空字符串表示从未检查）。</summary>
+    public string LastUpdateCheck { get; init; } = string.Empty;
 
     public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
 

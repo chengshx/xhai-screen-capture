@@ -60,7 +60,7 @@ public static class FeatureCatalog
         }),
         new FeatureGroup(AppKey, Loc.T("应用与外观"), new[]
         {
-            Loc.T("自定义全局热键（主 / 全屏 / 固定区域 / 截图并保存 / 截图并贴图 / 截图并 OCR 六热键两两防冲突与原子回滚）"),
+            Loc.T("自定义全局热键（主 / 全屏 / 固定区域 / 截图并保存 / 截图并贴图 / 截图并 OCR / GIF 录屏 七热键两两防冲突与原子回滚）"),
             Loc.T("开机自启（静默常驻托盘）"),
             Loc.T("托盘双击打开设置"),
             Loc.T("界面字体（默认等线）"),
@@ -73,6 +73,7 @@ public static class FeatureCatalog
             Loc.T("便携版（exe 同目录存在 portable.txt 时，设置/日志/历史/贴图/临时动作数据保存到 XhaiScreenCapture-data，不写 AppData）"),
             Loc.T("自定义动作与图床上传设置（默认关闭；触发时机、请求头与链接字段可配置）"),
             Loc.T("界面语言（简体中文 / English，保存后立即生效、重启保持；中文模式 UIA 与文案保持不变）"),
+            Loc.T("在线自动更新：GitHub Releases latest.json 清单检查（启动后约 30 秒自动检查、之后每 24 小时；托盘/设置可手动检查，自定义更新源、跳过版本、强制更新），下载大小与 SHA-256 校验，静默升级并自动重启（便携版提示手动下载新版 zip）"),
         }),
     });
 

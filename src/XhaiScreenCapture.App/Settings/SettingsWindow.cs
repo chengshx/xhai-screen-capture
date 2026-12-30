@@ -21,6 +21,7 @@ using XhaiScreenCapture.Core.Input;
 using XhaiScreenCapture.Core.Ocr;
 using XhaiScreenCapture.Core.Settings;
 using XhaiScreenCapture.Core.Ui;
+using XhaiScreenCapture.Core.Upgrade;
 using AppThemeMode = XhaiScreenCapture.Core.Ui.ThemeMode;
 using AppThemeModes = XhaiScreenCapture.Core.Ui.ThemeModes;
 
@@ -212,6 +213,19 @@ internal sealed class SettingsWindow : Window
     private int _gifScalePercent = AppSettings.DefaultGifScalePercent;
     private readonly Dictionary<int, Button> _gifScaleButtons = new();
 
+    // v0.23 在线自动更新（关于页更新卡）
+    private CheckBox _autoUpdateCheckBox = null!;
+    private TextBox _updateFeedUrlBox = null!;
+    private Button _updateRestoreDefaultButton = null!;
+    private Button _updateCheckButton = null!;
+    private Button _updateClearSkippedButton = null!;
+    private TextBlock _updateStatusText = null!;
+    private string _updateLastCheck = string.Empty;
+    private string _updateSkippedVersion = string.Empty;
+    private string _updateStatusMessage = string.Empty;
+    private bool _updateChecking;
+    private readonly Func<string, Task>? _checkUpdateNow;
+
     // v0.18 快捷动作热键（截图并保存 / 截图并贴图 / 截图并 OCR）
     private readonly QuickHotkeyRow[] _quickRows = new QuickHotkeyRow[3];
 
@@ -323,12 +337,16 @@ internal sealed class SettingsWindow : Window
         bool captureOcrHotkeyRegistered,
         Func<PixelRect?>? pickFixedRegion,
         Func<AppSettings, bool, SettingsApplyResult> apply,
-        bool gifHotkeyRegistered = false)
+        bool gifHotkeyRegistered = false,
+        Func<string, Task>? checkUpdateNow = null)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(apply);
         _apply = apply;
         _pickFixedRegion = pickFixedRegion ?? (() => null);
+        _checkUpdateNow = checkUpdateNow;
+        _updateLastCheck = SettingsCodec.TryNormalizeLastUpdateCheck(current.LastUpdateCheck, out string normalizedLastCheck) ? normalizedLastCheck : string.Empty;
+        _updateSkippedVersion = SettingsCodec.TryNormalizeUpdateSkippedVersion(current.UpdateSkippedVersion, out string normalizedSkipped) ? normalizedSkipped : string.Empty;
 
         _initialHotkeyGesture = HotkeyGesture.TryParse(current.Hotkey, out HotkeyGesture parsedInitial, out _)
             ? parsedInitial
@@ -1390,6 +1408,55 @@ internal sealed class SettingsWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             SnapsToDevicePixels = true,
         };
+
+        // ---- v0.23 在线自动更新控件（关于页更新卡） ----
+        _autoUpdateCheckBox = CreateCheckBox(Loc.T("自动检查更新"), current.AutoUpdateCheck);
+        _autoUpdateCheckBox.Checked += (_, _) => RefreshUpdateStatusText();
+        _autoUpdateCheckBox.Unchecked += (_, _) => RefreshUpdateStatusText();
+        _updateFeedUrlBox = CreateTextBox(Loc.T("更新源输入框"));
+        _updateFeedUrlBox.Height = 36;
+        _updateFeedUrlBox.MaxLength = UpdateFeedRules.MaxUrlLength;
+        _updateFeedUrlBox.Padding = new Thickness(10, 0, 10, 0);
+        _updateFeedUrlBox.FontFamily = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI");
+        _updateFeedUrlBox.FontSize = 12.5;
+        _updateFeedUrlBox.Text = UpdateFeedRules.ResolveFeedUrl(current.UpdateFeedUrl);
+        AppTheme.SetToolTip(_updateFeedUrlBox, Loc.T("默认更新源为 GitHub Releases latest.json；留空或与默认地址一致时使用内置默认源，也可填写自定义 http/https 绝对地址"));
+        _updateRestoreDefaultButton = AppTheme.CreateButton(Loc.T("恢复默认"), AppButtonKind.Secondary, Loc.IsEnglish ? 118 : 88, 36);
+        _updateRestoreDefaultButton.Padding = new Thickness(8, 0, 8, 0);
+        AutomationProperties.SetName(_updateRestoreDefaultButton, Loc.T("恢复默认更新源"));
+        AppTheme.SetToolTip(_updateRestoreDefaultButton, Loc.T("恢复内置默认更新源（GitHub Releases latest.json）"));
+        _updateRestoreDefaultButton.Click += (_, _) =>
+        {
+            _updateFeedUrlBox.Text = UpdateFeedRules.DefaultFeedUrl;
+            _updateFeedUrlBox.CaretIndex = _updateFeedUrlBox.Text.Length;
+            ShowError(string.Empty);
+            _updateFeedUrlBox.Focus();
+        };
+        _updateCheckButton = AppTheme.CreateButton(Loc.T("立即检查更新"), AppButtonKind.Primary, Loc.IsEnglish ? 170 : 124, 36);
+        AutomationProperties.SetName(_updateCheckButton, Loc.T("立即检查更新"));
+        _updateCheckButton.IsEnabled = _checkUpdateNow is not null;
+        _updateCheckButton.Click += async (_, _) => await CheckUpdateNowFromSettingsAsync();
+        _updateClearSkippedButton = AppTheme.CreateButton(Loc.T("清除跳过版本"), AppButtonKind.Ghost, Loc.IsEnglish ? 142 : 108, 36);
+        _updateClearSkippedButton.Padding = new Thickness(8, 0, 8, 0);
+        AutomationProperties.SetName(_updateClearSkippedButton, Loc.T("清除跳过版本"));
+        _updateClearSkippedButton.Click += (_, _) =>
+        {
+            _updateSkippedVersion = string.Empty;
+            _updateStatusMessage = string.Empty;
+            RefreshUpdateStatusText();
+            ShowError(string.Empty);
+        };
+        _updateStatusText = new TextBlock
+        {
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12,
+            Foreground = AppTheme.TextSecondaryBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 18,
+            Margin = new Thickness(0, 7, 0, 0),
+        };
+        AutomationProperties.SetAutomationId(_updateStatusText, "UpdateStatusText");
+        RefreshUpdateStatusText();
 
         BuildLayout(current);
         Win11Window.Prepare(this, _backdropRoot, mica: false, resizeBorderThickness: 0);
@@ -2969,8 +3036,184 @@ internal sealed class SettingsWindow : Window
         // 页面在 ScrollViewer 内滚动；900×600 窗口与底部取消/保存固定，功能一览用 2×2 分组卡片完整展示。
         var page = new StackPanel();
         page.Children.Add(card);
+        page.Children.Add(BuildUpdateCard());
         page.Children.Add(BuildFeatureOverviewCard());
         return page;
+    }
+
+    /// <summary>v0.23 关于页「更新」卡：当前版本、自动检查开关、更新源（默认/自定义/恢复默认）、立即检查、上次检查时间与状态。</summary>
+    private UIElement BuildUpdateCard()
+    {
+        string version = GetVersion();
+        var stack = new StackPanel();
+
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var title = CreateCardTitle(Loc.P("更新", "Updates"));
+        AutomationProperties.SetName(title, Loc.P("设置项标题 更新", "Updates section title"));
+        Grid.SetColumn(title, 0);
+        header.Children.Add(title);
+        var versionBadge = new Border
+        {
+            Background = AppTheme.ChipBackgroundBrush,
+            CornerRadius = new CornerRadius(999),
+            Padding = new Thickness(9, 2, 9, 3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = Loc.F($"当前版本 v{version}"),
+                FontFamily = AppTheme.FontFamily,
+                FontSize = 11.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = AppTheme.ChipForegroundBrush,
+            },
+        };
+        AutomationProperties.SetName(versionBadge, Loc.F($"当前版本 v{version}"));
+        Grid.SetColumn(versionBadge, 1);
+        header.Children.Add(versionBadge);
+        stack.Children.Add(header);
+
+        AddSwitchRow(stack, "M8 2 V10 M4.8 7 L8 10.2 L11.2 7 M3 12.8 H13", Loc.P("自动检查更新", "Automatically check for updates"), null,
+            Loc.P(
+                "启动后约 30 秒自动检查一次，之后每 24 小时检查一次；正在截图、录制或打开对话框时跳过并稍后再试，失败静默记日志；关闭后仍可手动检查。",
+                "Checks about 30 seconds after startup, then every 24 hours; skipped while capturing, recording or a dialog is open (retried later); failures are logged silently; manual checks remain available when off."),
+            _autoUpdateCheckBox);
+
+        var feedLabel = new TextBlock
+        {
+            Text = Loc.P("更新源地址", "Update feed URL"),
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.TextBrush,
+            Margin = new Thickness(0, 6, 0, 5),
+        };
+        stack.Children.Add(feedLabel);
+        var feedRow = new Grid();
+        feedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        feedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_updateFeedUrlBox, 0);
+        feedRow.Children.Add(_updateFeedUrlBox);
+        _updateRestoreDefaultButton.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(_updateRestoreDefaultButton, 1);
+        feedRow.Children.Add(_updateRestoreDefaultButton);
+        stack.Children.Add(feedRow);
+        stack.Children.Add(CreateHint(
+            Loc.F($"默认更新源：{UpdateFeedRules.DefaultFeedUrl}；留空或与默认地址一致时使用内置默认源，也可填写自定义 http/https 绝对地址。"),
+            marginTop: 6, marginBottom: 2));
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        actions.Children.Add(_updateCheckButton);
+        _updateClearSkippedButton.Margin = new Thickness(8, 0, 0, 0);
+        actions.Children.Add(_updateClearSkippedButton);
+        stack.Children.Add(actions);
+        stack.Children.Add(_updateStatusText);
+
+        var updateCard = AppTheme.CreateCard(stack, padding: 16, marginBottom: 11);
+        AutomationProperties.SetName(updateCard, Loc.T("更新卡片"));
+        return updateCard;
+    }
+
+    private async Task CheckUpdateNowFromSettingsAsync()
+    {
+        if (_updateChecking || _checkUpdateNow is null)
+        {
+            return;
+        }
+
+        ShowError(string.Empty);
+        string raw = _updateFeedUrlBox.Text.Trim();
+        if (!UpdateFeedRules.TryNormalizeFeedUrl(raw, out string normalized, out string? error))
+        {
+            SelectPage(SettingsPage.About, focusPrimary: false);
+            ShowError(Loc.F($"更新源地址无效：{error} 未保存任何更改。"));
+            _updateFeedUrlBox.Focus();
+            return;
+        }
+
+        string effectiveUrl = UpdateFeedRules.ResolveFeedUrl(normalized);
+        _updateChecking = true;
+        _updateCheckButton.IsEnabled = false;
+        _updateStatusMessage = Loc.T("正在检查更新…");
+        RefreshUpdateStatusText();
+        try
+        {
+            await _checkUpdateNow(effectiveUrl);
+        }
+        catch (Exception ex)
+        {
+            _updateStatusMessage = Loc.F($"检查更新失败：{ex.Message}");
+            RefreshUpdateStatusText();
+        }
+        finally
+        {
+            _updateChecking = false;
+            _updateCheckButton.IsEnabled = _checkUpdateNow is not null;
+        }
+    }
+
+    /// <summary>v0.23：由 App 在检查/跳过/清除/下载完成后刷新更新卡的上次检查时间、跳过版本与状态；不修改未保存的其它输入。</summary>
+    public void RefreshUpdateState(string lastUpdateCheck, string skippedVersion, string? statusMessage)
+    {
+        if (SettingsCodec.TryNormalizeLastUpdateCheck(lastUpdateCheck, out string normalizedLast))
+        {
+            _updateLastCheck = normalizedLast;
+        }
+
+        if (SettingsCodec.TryNormalizeUpdateSkippedVersion(skippedVersion, out string normalizedSkipped))
+        {
+            _updateSkippedVersion = normalizedSkipped;
+        }
+
+        if (statusMessage is not null)
+        {
+            _updateStatusMessage = statusMessage;
+        }
+
+        RefreshUpdateStatusText();
+    }
+
+    private void RefreshUpdateStatusText()
+    {
+        if (_updateStatusText is null)
+        {
+            return;
+        }
+
+        string lastDisplay = FormatLastCheckLocal(_updateLastCheck);
+        string skipSuffix = string.IsNullOrEmpty(_updateSkippedVersion) ? string.Empty : Loc.F($" · 已跳过版本 {_updateSkippedVersion}");
+        string text;
+        if (string.IsNullOrEmpty(_updateLastCheck))
+        {
+            string baseText = string.IsNullOrEmpty(_updateStatusMessage) ? Loc.T("尚未检查更新") : _updateStatusMessage!;
+            text = baseText + skipSuffix;
+        }
+        else
+        {
+            string status = string.IsNullOrEmpty(_updateStatusMessage)
+                ? (_autoUpdateCheckBox?.IsChecked == true ? Loc.T("自动检查已开启") : Loc.T("自动检查已关闭"))
+                : _updateStatusMessage!;
+            text = Loc.F($"上次检查：{lastDisplay} · {status}") + skipSuffix;
+        }
+
+        _updateStatusText.Text = text;
+        AutomationProperties.SetName(_updateStatusText, text);
+        if (_updateClearSkippedButton is not null)
+        {
+            _updateClearSkippedButton.Visibility = string.IsNullOrEmpty(_updateSkippedVersion) ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private static string FormatLastCheckLocal(string utc)
+    {
+        if (string.IsNullOrWhiteSpace(utc)
+            || !DateTimeOffset.TryParse(utc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset parsed))
+        {
+            return Loc.T("尚未检查");
+        }
+
+        return parsed.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     }
 
     private UIElement BuildFeatureOverviewCard()
@@ -5612,6 +5855,20 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        if (!UpdateFeedRules.TryNormalizeFeedUrl(_updateFeedUrlBox.Text, out string normalizedUpdateFeedUrl, out string? updateFeedUrlError))
+        {
+            string message = Loc.F($"更新源地址无效：{updateFeedUrlError} 未保存任何更改。");
+            SelectPage(SettingsPage.About, focusPrimary: false);
+            ShowError(message);
+            _updateFeedUrlBox.Focus();
+            return;
+        }
+
+        if (UpdateFeedRules.IsDefaultFeedUrl(normalizedUpdateFeedUrl))
+        {
+            normalizedUpdateFeedUrl = string.Empty;
+        }
+
         string requestedFontText = _fontBox.Text.Trim();
         string uiFontCandidate = requestedFontText.Length == 0 ? AppBrand.DefaultUiFont : requestedFontText;
         if (!SettingsCodec.TryNormalizeUiFont(uiFontCandidate, out string uiFont))
@@ -5676,6 +5933,10 @@ internal sealed class SettingsWindow : Window
             GifFps = _gifFps,
             GifMaxSeconds = _gifMaxSeconds,
             GifScalePercent = _gifScalePercent,
+            AutoUpdateCheck = _autoUpdateCheckBox.IsChecked == true,
+            UpdateFeedUrl = normalizedUpdateFeedUrl,
+            UpdateSkippedVersion = _updateSkippedVersion,
+            LastUpdateCheck = _updateLastCheck,
         };
 
         SettingsApplyResult result;

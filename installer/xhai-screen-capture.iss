@@ -1,12 +1,12 @@
-﻿; 便捷截屏小工具（项目代号 xhai-screen-capture）v0.22.0 Inno Setup 安装脚本（简体中文）
+; 便捷截屏小工具（项目代号 xhai-screen-capture）v0.23.0 Inno Setup 安装脚本（简体中文）
 ; 编译： "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\xhai-screen-capture.iss
-; 产物： dist\XhaiScreenCapture-Setup-0.22.0.exe
+; 产物： dist\XhaiScreenCapture-Setup-0.23.0.exe
 ; 每用户安装（无需管理员）：%LOCALAPPDATA%\Programs\xhai-screen-capture
 ; v0.5.0 起：启动时从 HKCU/HKLM 32/64 位卸载注册项检测已安装版本；旧版/同版提示升级/重装并就地沿用旧目录；更高版本提示不建议降级；静默模式旧版直接升级。
 ; 测试用 AppId 覆盖：可将 MyAppId/MyAppUninstallKey 中 GUID 替换为测试 GUID 后编译临时安装包。
 
 #define MyAppName "便捷截屏小工具"
-#define MyAppVersion "0.22.0"
+#define MyAppVersion "0.23.0"
 #define MyAppPublisher "xhai"
 #define MyAppExeName "XhaiScreenCapture.exe"
 #define MyAppId "{{7C3E4B0F-5B0A-4A5E-9C2E-3D6F8A1B9C40}"
@@ -19,9 +19,9 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-VersionInfoVersion=0.22.0.0
-VersionInfoTextVersion=0.22.0
-VersionInfoProductVersion=0.22.0.0
+VersionInfoVersion=0.23.0.0
+VersionInfoTextVersion=0.23.0
+VersionInfoProductVersion=0.23.0.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription={#MyAppName} {#MyAppVersion} 安装程序
 VersionInfoCompany={#MyAppPublisher}

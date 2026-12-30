@@ -34,6 +34,8 @@ internal static class AppPaths
 
     public static string ActionsDirectory => Paths.ActionsDirectory;
 
+    public static string UpdateDirectory => Paths.UpdateDirectory;
+
     public static AppStoragePaths Initialize(string? exeDirectory = null)
     {
         string directory = string.IsNullOrWhiteSpace(exeDirectory) ? GetExecutableDirectory() : exeDirectory;

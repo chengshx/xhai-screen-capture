@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -9,6 +10,7 @@ using XhaiScreenCapture.Core.Geometry;
 using XhaiScreenCapture.Core.Input;
 using XhaiScreenCapture.Core.Ocr;
 using XhaiScreenCapture.Core.Ui;
+using XhaiScreenCapture.Core.Upgrade;
 
 namespace XhaiScreenCapture.Core.Settings;
 
@@ -521,6 +523,54 @@ public static class SettingsCodec
                 }
             }
 
+            // v0.23：在线自动更新设置（autoUpdateCheck 默认 true；updateFeedUrl 空=默认源，非空必须 http/https 绝对地址；
+            // updateSkippedVersion 可空版本号；lastUpdateCheck 可空 ISO-8601 UTC 时间；缺失默认、非法回退并警告）
+            settings = ParseBoolean(root, "autoUpdateCheck", defaultValue: AppSettings.DefaultAutoUpdateCheck, warnings, settings, static (s, v) => s with { AutoUpdateCheck = v });
+            if (TryGetProperty(root, "updateFeedUrl", out JsonElement updateFeedUrlElement))
+            {
+                if (updateFeedUrlElement.ValueKind == JsonValueKind.String
+                    && UpdateFeedRules.TryNormalizeFeedUrl(updateFeedUrlElement.GetString(), out string normalizedUpdateFeedUrl, out _))
+                {
+                    settings = settings with { UpdateFeedUrl = normalizedUpdateFeedUrl };
+                }
+                else
+                {
+                    string detail = updateFeedUrlElement.ValueKind == JsonValueKind.String
+                        ? (UpdateFeedRules.TryNormalizeFeedUrl(updateFeedUrlElement.GetString(), out _, out string? parseError) ? string.Empty : parseError ?? "无效")
+                        : "字段类型无效";
+                    warnings.Add($"updateFeedUrl 无效（{detail}），已回退默认更新源");
+                    settings = settings with { UpdateFeedUrl = string.Empty };
+                }
+            }
+
+            if (TryGetProperty(root, "updateSkippedVersion", out JsonElement updateSkippedElement))
+            {
+                if (updateSkippedElement.ValueKind == JsonValueKind.String
+                    && TryNormalizeUpdateSkippedVersion(updateSkippedElement.GetString(), out string normalizedSkipped))
+                {
+                    settings = settings with { UpdateSkippedVersion = normalizedSkipped };
+                }
+                else
+                {
+                    warnings.Add("updateSkippedVersion 无效（需为版本号字符串），已回退为空");
+                    settings = settings with { UpdateSkippedVersion = string.Empty };
+                }
+            }
+
+            if (TryGetProperty(root, "lastUpdateCheck", out JsonElement lastUpdateCheckElement))
+            {
+                if (lastUpdateCheckElement.ValueKind == JsonValueKind.String
+                    && TryNormalizeLastUpdateCheck(lastUpdateCheckElement.GetString(), out string normalizedLastCheck))
+                {
+                    settings = settings with { LastUpdateCheck = normalizedLastCheck };
+                }
+                else
+                {
+                    warnings.Add("lastUpdateCheck 无效（需为 ISO-8601 时间字符串），已回退为空");
+                    settings = settings with { LastUpdateCheck = string.Empty };
+                }
+            }
+
             // saveDirectory
             if (TryGetProperty(root, "saveDirectory", out JsonElement directoryElement))
             {
@@ -664,6 +714,9 @@ public static class SettingsCodec
         int gifFps = AppSettings.IsValidGifFps(settings.GifFps) ? settings.GifFps : AppSettings.DefaultGifFps;
         int gifMaxSeconds = AppSettings.IsValidGifMaxSeconds(settings.GifMaxSeconds) ? settings.GifMaxSeconds : AppSettings.DefaultGifMaxSeconds;
         int gifScale = AppSettings.IsValidGifScalePercent(settings.GifScalePercent) ? settings.GifScalePercent : AppSettings.DefaultGifScalePercent;
+        string updateFeedUrl = UpdateFeedRules.TryNormalizeFeedUrl(settings.UpdateFeedUrl, out string normalizedUpdateFeedUrl, out _) ? normalizedUpdateFeedUrl : string.Empty;
+        string updateSkippedVersion = TryNormalizeUpdateSkippedVersion(settings.UpdateSkippedVersion, out string normalizedUpdateSkippedVersion) ? normalizedUpdateSkippedVersion : string.Empty;
+        string lastUpdateCheck = TryNormalizeLastUpdateCheck(settings.LastUpdateCheck, out string normalizedLastUpdateCheck) ? normalizedLastUpdateCheck : string.Empty;
 
         var options = new JsonWriterOptions
         {
@@ -727,6 +780,10 @@ public static class SettingsCodec
             writer.WriteString("imageHostTrigger", ActionTriggers.ToSettingsValue(imageHostTrigger));
             writer.WriteString("themeMode", ThemeModes.ToSettingsValue(themeMode));
             writer.WriteString("uiLanguage", UiLanguages.ToSettingsValue(uiLanguage));
+            writer.WriteBoolean("autoUpdateCheck", settings.AutoUpdateCheck);
+            writer.WriteString("updateFeedUrl", updateFeedUrl);
+            writer.WriteString("updateSkippedVersion", updateSkippedVersion);
+            writer.WriteString("lastUpdateCheck", lastUpdateCheck);
             writer.WriteString("gifHotkey", gifHotkey);
             writer.WriteNumber("gifFps", gifFps);
             writer.WriteNumber("gifMaxSeconds", gifMaxSeconds);
@@ -800,6 +857,44 @@ public static class SettingsCodec
             "captureOcrHotkey" => settings with { CaptureOcrHotkey = normalized },
             _ => settings with { GifHotkey = normalized },
         };
+    }
+
+    /// <summary>v0.23：规范化跳过版本字段；空白→空串，非空必须为可解析版本号（保留去空白后的原文本，比较时按版本号等价）。</summary>
+    public static bool TryNormalizeUpdateSkippedVersion(string? value, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        string trimmed = value.Trim();
+        if (!AppVersionComparer.TryParse(trimmed, out _))
+        {
+            return false;
+        }
+
+        normalized = trimmed;
+        return true;
+    }
+
+    /// <summary>v0.23：规范化上次检查时间字段；空白→空串，非空解析后统一为 UTC yyyy-MM-ddTHH:mm:ssZ。</summary>
+    public static bool TryNormalizeLastUpdateCheck(string? value, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        string trimmed = value.Trim();
+        if (!DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset parsed))
+        {
+            return false;
+        }
+
+        normalized = parsed.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        return true;
     }
 
     private static AppSettings ParseGifIntOption(

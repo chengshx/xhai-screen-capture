@@ -9,7 +9,13 @@ public sealed record AppStoragePaths(
     string LogPath,
     string HistoryDirectory,
     string PinsDirectory,
-    string ActionsDirectory);
+    string ActionsDirectory)
+{
+    /// <summary>v0.23 更新下载目录：安装版为 %TEMP%\XhaiScreenCapture\update，便携版为数据目录下 update\。</summary>
+    public string UpdateDirectory => IsPortable
+        ? Path.Combine(RootDirectory, "update")
+        : Path.Combine(Path.GetDirectoryName(ActionsDirectory) ?? Path.GetTempPath(), "update");
+}
 
 /// <summary>v0.20 便携模式路径解析（纯逻辑，便于单测）：exe 同目录存在 portable.txt 标记即启用便携存储。</summary>
 public static class PortableStorage
