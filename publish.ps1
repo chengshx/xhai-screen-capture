@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  发布 便捷截屏小工具（xhai-screen-capture）v0.23.0 的 Windows x64 自包含单文件版本到 dist\win-x64\XhaiScreenCapture.exe，
+  发布 便捷截屏小工具（xhai-screen-capture）v0.24.0 的 Windows x64 自包含单文件版本到 dist\win-x64\XhaiScreenCapture.exe，
   生成便携版 zip（dist\XhaiScreenCapture-<版本>-portable-win-x64.zip：exe + portable.txt + 便携版说明.txt）、
   编译 Inno Setup 安装包（dist\XhaiScreenCapture-Setup-<版本>.exe）并生成在线更新清单 dist\latest.json（version/url/sha256/size/notes/minVersion/force/publishedAt）。
 .DESCRIPTION
@@ -185,7 +185,7 @@ $setupSha = Get-Sha256Hex $setupExe
 Write-Host ("[publish] 安装包: {0}  大小: {1:N2} MB ({2} bytes)  SHA256: {3}" -f $setupExe, ($setupItem.Length / 1MB), $setupItem.Length, $setupSha)
 
 if ([string]::IsNullOrWhiteSpace($Notes)) {
-    $Notes = "便捷截屏小工具 v$version 更新：新增在线自动更新（GitHub Releases latest.json 检查、手动/自动检查、自定义更新源、跳过版本、强制更新）、下载大小与 SHA-256 校验、静默升级并自动重启，以及便携版手动下载提示；保持 v0.1–v0.22 全部功能。"
+    $Notes = "便捷截屏小工具 v$version 更新：设置体验修复（切换界面语言 / 外观主题 / 界面字体即时预览，取消或关闭彻底还原不写盘；热键被占用不再阻塞保存，保存时自动留空禁用并提示，可重新录制）；工具栏两行左对齐紧挨排列、保存/完成/取消右对齐贴第二行右端；颜色组新增自定义颜色选择器（HSV / HEX / RGB、最近 5 色、持久化）；全功能 Review 与稳定性改进；保持 v0.1–v0.23 全部功能。"
 }
 $publishedAt = (Get-Date).ToString('yyyy-MM-dd')
 $downloadUrl = "https://github.com/chengshx/xhai-screen-capture/releases/download/v$version/XhaiScreenCapture-Setup-$version.exe"

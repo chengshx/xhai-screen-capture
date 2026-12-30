@@ -71,6 +71,12 @@ public sealed record ToolbarWrapResult(
 ///   （总高 44×2 + 8 + 上下内边距 14 + 边框 2 = 112 DIP）；纯图标模式保持单行（60 DIP，1402 DIP 估算）顺序不变；
 ///   窄于两行所需宽度（工具+捕获扩展超出内容宽度）时回退为按组流式换行（标签模式顺序：工具子组→捕获扩展→颜色→线宽→
 ///   撤销重做，捕获扩展放不下第一行右侧即以整组出现在下一行；操作组固定在最后一行右侧），行间距同样为 8 DIP。
+/// - v0.24（最终版）：修复默认标签两行第二行 space-between 均布造成的组间大留白——不做任何 space-between 均布；
+///   第 1 行 = 11 个工具 + 分隔线 + 长截图/贴图/提取文字/自动打码/识别二维码，从左到右紧挨排列（不贴右端）；
+///   第 2 行左侧 = 红黄绿蓝白 | 细中粗 | 撤销/重做，从左到右紧挨排列；「保存/完成/取消」操作组默认右对齐，
+///   贴第二行右端（与第一行右端对齐）；左侧组与操作组之间的空白保留（供后续功能逐步填充）。
+///   工具栏宽度 = 两行中较宽者（第 1 行）的内容宽 + 边框内边距（模型 1578 + 22 = 1600 DIP / 实测约 1646 DIP）。
+///   纯图标单行顺序/宽度保持 v0.17 不变。
 /// </summary>
 public static class ToolbarLayout
 {
@@ -95,8 +101,8 @@ public static class ToolbarLayout
     public const double DefaultSwatchBorderDip = 1.0;
     public const double ActiveSwatchBorderDip = 2.0;
 
-    /// <summary>工具栏按钮总数（v0.17：工具 11 + 颜色 5 + 线宽 3 + 撤销/重做 2 + 保存/完成 2 + 长截图/贴图/提取文字/自动打码/识别二维码 5 + 取消 1）。</summary>
-    public const int ButtonCount = 29;
+    /// <summary>工具栏按钮总数（v0.24：工具 11 + 颜色 6（5 色 + 自定义）+ 线宽 3 + 撤销/重做 2 + 保存/完成 2 + 长截图/贴图/提取文字/自动打码/识别二维码 5 + 取消 1 = 30）。</summary>
+    public const int ButtonCount = 30;
 
     /// <summary>分隔组数量（主工具栏：工具/颜色/线宽/撤销重做/捕获扩展组之间共 4 个 + 保存/完成/取消操作组左侧 1 个）。</summary>
     public const int SeparatorCount = 5;
@@ -107,8 +113,8 @@ public static class ToolbarLayout
     /// <summary>带标签按钮的基础宽度估算（图标 26 + 标签间距 7 + 左右内边距 10/13，不含文字与左右外边距）。</summary>
     public const double LabelButtonBaseWidthDip = IconSizeDip + LabelMarginDip + LabelPaddingLeftDip + LabelPaddingRightDip;
 
-    /// <summary>全部 29 个按钮的标签字符总数估算（v0.17：v0.16 的 57 + 识别二维码 5 = 62）。</summary>
-    public const int EstimatedLabelCharsTotal = 62;
+    /// <summary>全部 30 个按钮的标签字符总数估算（v0.17 为 62；v0.24 颜色组新增「自定义」3 字 → 65）。</summary>
+    public const int EstimatedLabelCharsTotal = 65;
 
     /// <summary>纯图标单行估算宽度（按钮含左右外边距 + 分隔线含左右间距 + 面板内边距 + 左右 1 DIP 边框）。</summary>
     public const double EstimatedIconsOnlyWidthDip =
@@ -116,7 +122,7 @@ public static class ToolbarLayout
         + SeparatorCount * (SeparatorWidthDip + SeparatorHorizontalMarginDip * 2)
         + PanelPaddingHorizontalDip * 2 + 2;
 
-    /// <summary>带中文标签单行估算宽度（按每字 14 DIP 估算）：v0.17 为 2710 DIP（操作组固定右侧后仍超过 1680 下限，自然换行 2 行）。</summary>
+    /// <summary>带中文标签单行估算宽度（按每字 14 DIP 估算）：v0.24 为 2812 DIP（30 按钮 + 65 字 + 5 分隔线；仍超过 1680 下限，自然换行 2 行）。</summary>
     public const double EstimatedLabelsWidthDip =
         ButtonCount * (LabelButtonBaseWidthDip + ButtonHorizontalMarginDip * 2)
         + EstimatedLabelCharsTotal * LabelFontSizeDip
@@ -124,7 +130,7 @@ public static class ToolbarLayout
         + PanelPaddingHorizontalDip * 2 + 2;
 
     /// <summary>
-    /// 工具栏最大宽度下限（v0.17：1520 → 1680 DIP）：大于纯图标单行估算 1552 DIP（29 按钮 + 5 分隔线），
+    /// 工具栏最大宽度下限（v0.17：1520 → 1680 DIP；v0.24 纯图标单行 30 按钮估算 1602 DIP 仍 <= 1680）：大于纯图标单行估算 1602 DIP（30 按钮 + 5 分隔线），
     /// 也大于标签两行自然内容宽 1578 DIP + 22 边框 = 1600 DIP（含捕获扩展 5 按钮 552）及 WPF 实际文本宽度约 1644 DIP，
     /// 使 658 选区关闭标签时可单行、默认标签模式在 1680 DIP 内自然换行为两行（收纳为约 1644 DIP）且不溢出屏幕。
     /// </summary>
@@ -148,14 +154,14 @@ public static class ToolbarLayout
 
     // ------------------------------------------------------------------ v0.10 分组换行模型
 
-    /// <summary>主工具栏 8 个不可拆分组（按真实创建顺序；操作组单独固定在右下侧）。</summary>
+    /// <summary>主工具栏 8 个不可拆分组（按真实创建顺序；操作组单独位于第二行尾部）。</summary>
     public static IReadOnlyList<ToolbarGroupSpec> MainGroups { get; } = Array.AsReadOnly(new[]
     {
         new ToolbarGroupSpec(ToolbarGroupId.ToolShapes, "tool-shapes", 5, 10, HasSeparator: false),
         new ToolbarGroupSpec(ToolbarGroupId.ToolBrush, "tool-brush", 2, 4, HasSeparator: false),
         new ToolbarGroupSpec(ToolbarGroupId.ToolText, "tool-text", 2, 4, HasSeparator: false),
         new ToolbarGroupSpec(ToolbarGroupId.ToolMosaic, "tool-mosaic", 2, 7, HasSeparator: true),
-        new ToolbarGroupSpec(ToolbarGroupId.Colors, "colors", 5, 5, HasSeparator: true),
+        new ToolbarGroupSpec(ToolbarGroupId.Colors, "colors", 6, 8, HasSeparator: true),
         new ToolbarGroupSpec(ToolbarGroupId.Widths, "widths", 3, 3, HasSeparator: true),
         new ToolbarGroupSpec(ToolbarGroupId.History, "history", 2, 4, HasSeparator: true),
         new ToolbarGroupSpec(ToolbarGroupId.Capture, "capture", 5, 18, HasSeparator: false),
@@ -165,11 +171,11 @@ public static class ToolbarLayout
     public static ToolbarGroupSpec ActionGroup { get; } =
         new(ToolbarGroupId.Actions, "actions", 3, 6, HasSeparator: true);
 
-    /// <summary>主工具栏 8 组标签字符总数（v0.17：v0.16 的 50 + 识别二维码 5 = 55；操作组 6 字，全部共 61）。</summary>
-    public const int MainLabelCharsTotal = 55;
+    /// <summary>主工具栏 8 组标签字符总数（v0.17 为 55；v0.24 颜色组 5→8（新增「自定义」3 字）→ 58；操作组 6 字，全部共 64）。</summary>
+    public const int MainLabelCharsTotal = 58;
 
-    /// <summary>全部 9 组（主工具栏 8 组 + 操作组）标签字符总数：61。</summary>
-    public const int GroupedLabelCharsTotal = 61;
+    /// <summary>全部 9 组（主工具栏 8 组 + 操作组）标签字符总数：64。</summary>
+    public const int GroupedLabelCharsTotal = 64;
 
     /// <summary>工具栏单个按钮在分组估算中的宽度（含左右外边距）：标签模式 60 DIP、纯图标 50 DIP。</summary>
     public static double ButtonSlotWidthDip(bool showLabels) =>
@@ -209,14 +215,14 @@ public static class ToolbarLayout
     }
 
     /// <summary>
-    /// 计算分组布局（v0.12）：
-    /// - 标签模式且最大可用内容宽度足以同时容纳「工具组 + 捕获扩展组」以及「颜色/线宽/撤销重做 + 操作组」时，
-    ///   使用两行布局且工具栏宽度按内容收缩到 max(第 1 行自然宽, 第 2 行自然宽) + 边框内边距：
-    ///   第 1 行工具子组从左依次排列、捕获扩展组紧接在右端（仅隔工具组尾随分隔线，正常组间距）；
-    ///   第 2 行 4 个分组（颜色/线宽/撤销重做/操作组）在一行内 space-between 均匀分布——剩余宽度平均分摊到 3 个组间距，
-    ///   操作组仍位于右端。两行之间间距 RowGapDip=8；分组永不拆开。
+    /// 计算分组布局（v0.24）：
+    /// - 标签模式且最大可用内容宽度足以同时容纳两行时，使用两行布局且工具栏宽度按内容收缩到
+    ///   max(第 1 行自然宽, 第 2 行自然宽) + 边框内边距（模型 1578 + 22 = 1600）：
+    ///   第 1 行：11 个工具子组 + 捕获扩展组（长截图/贴图/提取文字/自动打码/识别二维码）紧挨工具组从左到右排列（不贴右端）；
+    ///   第 2 行左侧：颜色/线宽/撤销重做按正常组间距紧挨着从左到右排列；「保存/完成/取消」操作组默认右对齐贴第二行右端
+    ///   （与第一行右端对齐），左侧组与操作组之间的空白保留。两行之间间距 RowGapDip=8；分组永不拆开。
     /// - 否则（纯图标模式或窄宽度回退）：工具栏保持最大可用宽，按组流式装箱（标签顺序为工具子组→捕获扩展→颜色→
-    ///   线宽→撤销重做；纯图标顺序保持 v0.10：工具→颜色→线宽→撤销重做→捕获扩展），操作组固定最后一行右侧。
+    ///   线宽→撤销重做；纯图标顺序保持 v0.10/v0.17：工具→颜色→线宽→撤销重做→捕获扩展），操作组固定最后一行右侧。
     /// - 高度 = 行数×44 + (行数-1)×8 + 上下内边距 14 + 边框 2（单行 60、两行 112）。
     /// </summary>
     public static ToolbarWrapResult ComputeLayout(double toolbarMaxWidthDip, bool showLabels)
@@ -265,22 +271,21 @@ public static class ToolbarLayout
                 x += width;
             }
 
-            // 第一行右侧：捕获扩展组紧接在工具组之后（内容宽 = 第 1 行自然宽时无额外空白），仍位于行右端。
+            // 第一行：捕获扩展组（长截图/贴图/提取文字/自动打码/识别二维码）紧接工具组从左到右排列（不贴右端）。
             placements.Add(new ToolbarGroupPlacement(
                 ToolbarGroupId.Capture,
                 KeyOf(ToolbarGroupId.Capture),
                 captureWidth,
                 0,
-                Math.Max(0, innerWidth - captureWidth)));
+                toolsWidth));
 
-            // 第二行：4 个分组 space-between 均布（剩余宽度平均分摊到 3 个组间距），操作组仍贴右端。
-            double justifyContentGap = Math.Max(0, innerWidth - row2NaturalWidth) / 3.0;
+            // 第二行左侧：颜色/线宽/撤销重做按正常组间距从左到右紧挨排列（不拉伸）；操作组默认右对齐贴第二行右端。
             x = 0;
             foreach (ToolbarGroupId id in new[] { ToolbarGroupId.Colors, ToolbarGroupId.Widths, ToolbarGroupId.History })
             {
                 double width = WidthOf(id);
                 placements.Add(new ToolbarGroupPlacement(id, KeyOf(id), width, 1, x));
-                x += width + justifyContentGap;
+                x += width;
             }
 
             placements.Add(new ToolbarGroupPlacement(
@@ -288,7 +293,7 @@ public static class ToolbarLayout
                 ActionGroup.Key,
                 actionsWidth,
                 1,
-                Math.Max(0, innerWidth - actionsWidth)));
+                Math.Max(x, innerWidth - actionsWidth)));
 
             rowWidths.Add(row1NaturalWidth);
             rowWidths.Add(row2NaturalWidth);

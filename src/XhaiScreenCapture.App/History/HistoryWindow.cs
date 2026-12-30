@@ -33,6 +33,7 @@ internal sealed class HistoryWindow : Window
     private readonly Func<string?> _saveDirectoryProvider;
     private readonly Func<string?> _fileNameTemplateProvider;
     private readonly Action<HistoryEntry> _onUploadRequested;
+    private readonly string? _initialSelectionId;
 
     private readonly ListBox _list;
     private readonly StackPanel _emptyPanel;
@@ -56,7 +57,8 @@ internal sealed class HistoryWindow : Window
         Action<BitmapSource> onPin,
         Func<string?> saveDirectoryProvider,
         Func<string?> fileNameTemplateProvider,
-        Action<HistoryEntry>? onUploadRequested = null)
+        Action<HistoryEntry>? onUploadRequested = null,
+        string? initialSelectionId = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(onPin);
@@ -67,6 +69,7 @@ internal sealed class HistoryWindow : Window
         _saveDirectoryProvider = saveDirectoryProvider;
         _fileNameTemplateProvider = fileNameTemplateProvider;
         _onUploadRequested = onUploadRequested ?? (_ => { });
+        _initialSelectionId = initialSelectionId;
 
         Title = Loc.F($"截图历史 - {AppBrand.Name}");
         Width = 860;
@@ -314,7 +317,7 @@ internal sealed class HistoryWindow : Window
         };
         Loaded += (_, _) =>
         {
-            Reload(selectId: null);
+            Reload(selectId: _initialSelectionId);
             if (_entries.Count > 0)
             {
                 _list.Focus();
@@ -385,6 +388,9 @@ internal sealed class HistoryWindow : Window
         factory.SetValue(WrapPanel.OrientationProperty, Orientation.Horizontal);
         return new ItemsPanelTemplate(factory);
     }
+
+    /// <summary>当前选中历史条目 Id（v0.24：语言即时预览重开窗口时保持选中条目）。</summary>
+    public string? SelectedId => _selectedId;
 
     /// <summary>供 App 在新增历史记录后刷新已打开面板（保留当前选中条目）。</summary>
     public void Reload() => Reload(_selectedId);

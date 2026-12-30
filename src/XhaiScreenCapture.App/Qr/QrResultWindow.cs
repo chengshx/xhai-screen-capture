@@ -21,8 +21,25 @@ namespace XhaiScreenCapture.App.Qr;
 /// </summary>
 internal sealed class QrResultWindow : Window
 {
+    private enum QrStatusKind
+    {
+        Initial,
+        CopyIndex,
+        CopyAll,
+        OpenUrl,
+        NotHttp,
+        CopyFailed,
+        OpenFailed,
+    }
+
     private readonly IReadOnlyList<string> _contents;
     private readonly IReadOnlyList<string> _formats;
+    private QrStatusKind _statusKind = QrStatusKind.Initial;
+    private int _copyIndex;
+    private int _copyCount;
+    private int _copyChars;
+    private int _openIndex;
+    private string _errorDetail = string.Empty;
     private TextBlock _statusText = null!;
     private Border _statusPill = null!;
     private System.Windows.Shapes.Path _statusIcon = null!;
@@ -36,7 +53,6 @@ internal sealed class QrResultWindow : Window
         _contents = contents;
         _formats = formats ?? Array.Empty<string>();
 
-        Title = AppBrand.WindowTitle(Loc.T("二维码识别结果"));
         Width = 720;
         Height = 560;
         MinWidth = 560;
@@ -52,6 +68,36 @@ internal sealed class QrResultWindow : Window
         SnapsToDevicePixels = true;
         Icon = AppIcon.Get(32);
 
+        Grid backdrop = BuildUi();
+        ApplyStatusForKind();
+        Win11Window.Prepare(this, backdrop, mica: false, resizeBorderThickness: 6);
+
+        Closed += (_, _) => _closed = true;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                Close();
+            }
+        };
+    }
+
+    /// <summary>v0.24：界面语言即时预览时原地刷新全部本地化文案/UIA 名，保留已识别内容与操作状态。</summary>
+    public void RefreshLanguage()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        BuildUi();
+        ApplyStatusForKind();
+    }
+
+    private Grid BuildUi()
+    {
+        Title = AppBrand.WindowTitle(Loc.T("二维码识别结果"));
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(Win11Window.TitleBarHeight) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -136,17 +182,50 @@ internal sealed class QrResultWindow : Window
 
         Grid backdrop = AppTheme.CreateStyleABackdrop(layout);
         Content = backdrop;
-        Win11Window.Prepare(this, backdrop, mica: false, resizeBorderThickness: 6);
+        return backdrop;
+    }
 
-        Closed += (_, _) => _closed = true;
-        PreviewKeyDown += (_, e) =>
+    private void ApplyStatusForKind()
+    {
+        switch (_statusKind)
         {
-            if (e.Key == Key.Escape)
-            {
-                e.Handled = true;
-                Close();
-            }
-        };
+            case QrStatusKind.Initial:
+                if (_contents.Count == 0)
+                {
+                    SetStatus(Loc.T("未识别到二维码或条形码"), error: true);
+                }
+                else
+                {
+                    string formatText = _formats.Count > 0 ? $"（{string.Join(" / ", _formats)}）" : string.Empty;
+                    SetStatus(Loc.F($"识别完成：共 {_contents.Count} 条内容{formatText}"), error: false);
+                }
+
+                break;
+
+            case QrStatusKind.CopyIndex:
+                SetStatus(Loc.F($"已复制第 {_copyIndex} 条（{_copyChars} 个字符）到剪贴板。"), error: false);
+                break;
+
+            case QrStatusKind.CopyAll:
+                SetStatus(Loc.F($"已复制全部 {_copyCount} 条内容（{_copyChars} 个字符）到剪贴板。"), error: false);
+                break;
+
+            case QrStatusKind.OpenUrl:
+                SetStatus(Loc.F($"已用默认浏览器打开第 {_openIndex} 条链接。"), error: false);
+                break;
+
+            case QrStatusKind.NotHttp:
+                SetStatus(Loc.T("该内容不是 http/https 链接，无法打开。"), error: true);
+                break;
+
+            case QrStatusKind.CopyFailed:
+                SetStatus(Loc.T("复制失败：") + _errorDetail, error: true);
+                break;
+
+            case QrStatusKind.OpenFailed:
+                SetStatus(Loc.T("打开链接失败：") + _errorDetail, error: true);
+                break;
+        }
     }
 
     private UIElement BuildCardContent()
@@ -323,13 +402,18 @@ internal sealed class QrResultWindow : Window
         try
         {
             ClipboardWriter.CopyText(content);
-            SetStatus(Loc.F($"已复制第 {index + 1} 条（{content.Length} 个字符）到剪贴板。"), error: false);
+            _copyIndex = index + 1;
+            _copyChars = content.Length;
+            _statusKind = QrStatusKind.CopyIndex;
+            ApplyStatusForKind();
             AppLog.Info($"qr action=copy-index index={index + 1} chars={content.Length}");
             FlashButton(button, Loc.T("已复制"));
         }
         catch (Exception ex)
         {
-            SetStatus(Loc.T("复制失败：") + ex.Message, error: true);
+            _errorDetail = ex.Message;
+            _statusKind = QrStatusKind.CopyFailed;
+            ApplyStatusForKind();
             AppLog.Error("qr copy-index failed", ex);
         }
     }
@@ -344,20 +428,25 @@ internal sealed class QrResultWindow : Window
         string url = _contents[index].Trim();
         if (!QrContents.IsHttpUrl(url))
         {
-            SetStatus(Loc.T("该内容不是 http/https 链接，无法打开。"), error: true);
+            _statusKind = QrStatusKind.NotHttp;
+            ApplyStatusForKind();
             return;
         }
 
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-            SetStatus(Loc.F($"已用默认浏览器打开第 {index + 1} 条链接。"), error: false);
+            _openIndex = index + 1;
+            _statusKind = QrStatusKind.OpenUrl;
+            ApplyStatusForKind();
             AppLog.Info($"qr action=open-url index={index + 1} url=\"{url}\"");
             FlashButton(button, Loc.T("已打开"));
         }
         catch (Exception ex)
         {
-            SetStatus(Loc.T("打开链接失败：") + ex.Message, error: true);
+            _errorDetail = ex.Message;
+            _statusKind = QrStatusKind.OpenFailed;
+            ApplyStatusForKind();
             AppLog.Error("qr open-url failed", ex);
         }
     }
@@ -378,12 +467,17 @@ internal sealed class QrResultWindow : Window
         try
         {
             ClipboardWriter.CopyText(text);
-            SetStatus(Loc.F($"已复制全部 {_contents.Count} 条内容（{text.Length} 个字符）到剪贴板。"), error: false);
+            _copyCount = _contents.Count;
+            _copyChars = text.Length;
+            _statusKind = QrStatusKind.CopyAll;
+            ApplyStatusForKind();
             AppLog.Info($"qr action=copy-all count={_contents.Count} chars={text.Length}");
         }
         catch (Exception ex)
         {
-            SetStatus(Loc.T("复制失败：") + ex.Message, error: true);
+            _errorDetail = ex.Message;
+            _statusKind = QrStatusKind.CopyFailed;
+            ApplyStatusForKind();
             AppLog.Error("qr copy-all failed", ex);
         }
     }

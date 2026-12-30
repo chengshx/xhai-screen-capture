@@ -1073,16 +1073,17 @@ public class V16FixedRegionAndHotkeyTests
     }
 
     [Fact]
-    public void ToolbarLayout_IncludesAutoRedact_InCaptureGroupAndFloor()
+    public void ToolbarLayout_IncludesAutoRedact_InCaptureGroup_AndLeftAlignedRows()
     {
-        Assert.Equal(29, ToolbarLayout.ButtonCount);
+        Assert.Equal(30, ToolbarLayout.ButtonCount);
         Assert.Equal(1680, ToolbarLayout.MaxWidthFloorDip, 6);
-        Assert.Equal(1552, ToolbarLayout.EstimatedIconsOnlyWidthDip, 6);
-        Assert.Equal(62, ToolbarLayout.EstimatedLabelCharsTotal);
-        Assert.Equal(2710, ToolbarLayout.EstimatedLabelsWidthDip, 6);
-        Assert.Equal(61, ToolbarLayout.GroupedLabelCharsTotal);
-        Assert.Equal(55, ToolbarLayout.MainLabelCharsTotal);
+        Assert.Equal(1602, ToolbarLayout.EstimatedIconsOnlyWidthDip, 6);
+        Assert.Equal(65, ToolbarLayout.EstimatedLabelCharsTotal);
+        Assert.Equal(2812, ToolbarLayout.EstimatedLabelsWidthDip, 6);
+        Assert.Equal(64, ToolbarLayout.GroupedLabelCharsTotal);
+        Assert.Equal(58, ToolbarLayout.MainLabelCharsTotal);
 
+        // v0.24：不移动按钮分组；自动打码/识别二维码仍在第一行捕获扩展组内（5 键整组不拆）。
         ToolbarGroupSpec capture = ToolbarLayout.MainGroups.Single(g => g.Id == ToolbarGroupId.Capture);
         Assert.Equal(5, capture.ButtonCount);
         Assert.Equal(18, capture.LabelChars);
@@ -1095,8 +1096,17 @@ public class V16FixedRegionAndHotkeyTests
         Assert.Equal(1600, layout.ToolbarWidthDip, 6);
         Assert.Equal(1578, layout.InnerWidthDip, 6);
         Assert.Equal(1578, layout.RowWidthsDip[0], 6);
+        Assert.Equal(1198, layout.RowWidthsDip[1], 6);
         Assert.Equal(1026, layout.GetGroup(ToolbarGroupId.Capture).XDip, 6);
         Assert.Equal(552, layout.GetGroup(ToolbarGroupId.Capture).WidthDip, 6);
-        Assert.Equal(482.0 / 3.0, layout.GetGroup(ToolbarGroupId.Widths).XDip - (layout.GetGroup(ToolbarGroupId.Colors).XDip + 386), 4);
+        Assert.Equal(0, layout.RowOf(ToolbarGroupId.Capture));
+        // 第二行：左侧颜色（5 色+自定义）0..488、线宽 488..726、撤销重做 726..918 左对齐紧挨；
+        // 操作组右对齐 1298..1578（与第一行右端对齐），左侧组与操作组之间空白 380 保留。
+        Assert.Equal(1298, layout.GetGroup(ToolbarGroupId.Actions).XDip, 6);
+        Assert.Equal(488, layout.GetGroup(ToolbarGroupId.Colors).WidthDip, 6);
+        Assert.Equal(0, layout.GetGroup(ToolbarGroupId.Widths).XDip - (layout.GetGroup(ToolbarGroupId.Colors).XDip + 488), 4);
+        Assert.Equal(0, layout.GetGroup(ToolbarGroupId.History).XDip - (layout.GetGroup(ToolbarGroupId.Widths).XDip + 238), 4);
+        Assert.Equal(380, layout.GetGroup(ToolbarGroupId.Actions).XDip - (layout.GetGroup(ToolbarGroupId.History).XDip + 192), 4);
+        Assert.Equal(layout.InnerWidthDip, layout.GetGroup(ToolbarGroupId.Actions).XDip + 280, 6);
     }
 }

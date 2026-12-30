@@ -41,6 +41,7 @@ public static class FeatureCatalog
             Loc.T("选择工具：点选标注、拖动/方向键/Shift+方向键移动、Delete 删除、改色/改线宽、双击或 Enter 重编辑文字"),
             Loc.T("马赛克增强：像素化/高斯模糊样式 + 小(6)/中(10)/大(16) 强度，每条标注记录创建时样式"),
             Loc.T("5 色 3 档线宽"),
+            Loc.T("自定义颜色选择器：5 色后新增「自定义」，HSV / HEX / RGB 任选、最近 5 色、当前自定义色持久化"),
             Loc.T("撤销 / 重做（绘制、移动、删除、改色、改线宽、改文字统一撤销栈）"),
         }),
         new FeatureGroup(OutputKey, Loc.T("输出与效率"), new[]
@@ -73,6 +74,7 @@ public static class FeatureCatalog
             Loc.T("便携版（exe 同目录存在 portable.txt 时，设置/日志/历史/贴图/临时动作数据保存到 XhaiScreenCapture-data，不写 AppData）"),
             Loc.T("自定义动作与图床上传设置（默认关闭；触发时机、请求头与链接字段可配置）"),
             Loc.T("界面语言（简体中文 / English，保存后立即生效、重启保持；中文模式 UIA 与文案保持不变）"),
+            Loc.T("设置即时预览：界面语言 / 主题 / 字体切换立即生效，取消或关闭彻底还原；热键占用不阻塞保存（保存时自动留空禁用并提示）"),
             Loc.T("在线自动更新：GitHub Releases latest.json 清单检查（启动后约 30 秒自动检查、之后每 24 小时；托盘/设置可手动检查，自定义更新源、跳过版本、强制更新），下载大小与 SHA-256 校验，静默升级并自动重启（便携版提示手动下载新版 zip）"),
         }),
     });

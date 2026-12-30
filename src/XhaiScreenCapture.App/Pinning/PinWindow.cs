@@ -173,6 +173,35 @@ internal sealed class PinWindow : Window
 
     public int PinId => _id;
 
+    /// <summary>v0.24：界面语言即时预览时刷新贴图右键菜单文案/UIA 名（不改变图像、位置、缩放与穿透状态）。</summary>
+    public void RefreshLanguage()
+    {
+        ItemCollection items = _contextMenu.Items;
+        if (items.Count == 12)
+        {
+            SetMenuItemText(items[0], Loc.T("复制图像"), Loc.T("复制图像"));
+            SetMenuItemText(items[1], Loc.T("另存为…"), Loc.T("贴图另存为"));
+            SetMenuItemText(items[2], Loc.T("提取文字"), Loc.T("提取文字"));
+            SetMenuItemText(items[4], Loc.T("向右旋转 90°"), Loc.T("向右旋转 90°"));
+            SetMenuItemText(items[5], Loc.T("向左旋转 90°"), Loc.T("向左旋转 90°"));
+            SetMenuItemText(items[6], Loc.T("水平翻转"), Loc.T("水平翻转"));
+            SetMenuItemText(items[7], Loc.T("垂直翻转"), Loc.T("垂直翻转"));
+            SetMenuItemText(items[9], Loc.T("鼠标穿透"), Loc.T("鼠标穿透"));
+            SetMenuItemText(items[11], Loc.T("关闭"), Loc.T("关闭贴图"));
+        }
+
+        AutomationProperties.SetName(_frameBorder, Loc.F($"贴图 {_id}"));
+    }
+
+    private static void SetMenuItemText(object item, string header, string automationName)
+    {
+        if (item is MenuItem menuItem)
+        {
+            menuItem.Header = header;
+            AutomationProperties.SetName(menuItem, automationName);
+        }
+    }
+
     public PixelRect Bounds => _bounds;
 
     public double Zoom => _zoom;

@@ -591,6 +591,35 @@ public static class SettingsCodec
             }
 
             // autostart / magnifier / snap
+            // v0.24：自定义标注颜色（#RRGGBB 标准化；非法回退默认）与最近使用颜色列表（逗号分隔 #RRGGBB，最多 5 个；非法回退为空）。
+            if (TryGetProperty(root, "customColor", out JsonElement customColorElement))
+            {
+                if (customColorElement.ValueKind == JsonValueKind.String
+                    && CustomColorRules.TryNormalizeCustomColor(customColorElement.GetString(), out string normalizedCustomColor))
+                {
+                    settings = settings with { CustomColor = normalizedCustomColor };
+                }
+                else
+                {
+                    warnings.Add($"customColor 无效（需为 #RRGGBB，如 {CustomColorRules.DefaultCustomColorHex}），已回退默认颜色");
+                    settings = settings with { CustomColor = CustomColorRules.DefaultCustomColorHex };
+                }
+            }
+
+            if (TryGetProperty(root, "recentCustomColors", out JsonElement recentCustomColorsElement))
+            {
+                if (recentCustomColorsElement.ValueKind == JsonValueKind.String
+                    && CustomColorRules.TryNormalizeRecentColors(recentCustomColorsElement.GetString(), out string normalizedRecentColors))
+                {
+                    settings = settings with { RecentCustomColors = normalizedRecentColors };
+                }
+                else
+                {
+                    warnings.Add($"recentCustomColors 无效（需为逗号分隔 #RRGGBB，最多 {CustomColorRules.MaxRecentColors} 个），已回退为空");
+                    settings = settings with { RecentCustomColors = string.Empty };
+                }
+            }
+
             settings = ParseBoolean(root, "autostart", defaultValue: false, warnings, settings, static (s, v) => s with { Autostart = v });
             settings = ParseBoolean(root, "magnifier", defaultValue: true, warnings, settings, static (s, v) => s with { Magnifier = v });
             settings = ParseBoolean(root, "snap", defaultValue: true, warnings, settings, static (s, v) => s with { Snap = v });
@@ -717,6 +746,12 @@ public static class SettingsCodec
         string updateFeedUrl = UpdateFeedRules.TryNormalizeFeedUrl(settings.UpdateFeedUrl, out string normalizedUpdateFeedUrl, out _) ? normalizedUpdateFeedUrl : string.Empty;
         string updateSkippedVersion = TryNormalizeUpdateSkippedVersion(settings.UpdateSkippedVersion, out string normalizedUpdateSkippedVersion) ? normalizedUpdateSkippedVersion : string.Empty;
         string lastUpdateCheck = TryNormalizeLastUpdateCheck(settings.LastUpdateCheck, out string normalizedLastUpdateCheck) ? normalizedLastUpdateCheck : string.Empty;
+        string customColor = CustomColorRules.TryNormalizeCustomColor(settings.CustomColor, out string normalizedCustomColor)
+            ? normalizedCustomColor
+            : CustomColorRules.DefaultCustomColorHex;
+        string recentCustomColors = CustomColorRules.TryNormalizeRecentColors(settings.RecentCustomColors, out string normalizedRecentCustomColors)
+            ? normalizedRecentCustomColors
+            : string.Empty;
 
         var options = new JsonWriterOptions
         {
@@ -784,6 +819,8 @@ public static class SettingsCodec
             writer.WriteString("updateFeedUrl", updateFeedUrl);
             writer.WriteString("updateSkippedVersion", updateSkippedVersion);
             writer.WriteString("lastUpdateCheck", lastUpdateCheck);
+            writer.WriteString("customColor", customColor);
+            writer.WriteString("recentCustomColors", recentCustomColors);
             writer.WriteString("gifHotkey", gifHotkey);
             writer.WriteNumber("gifFps", gifFps);
             writer.WriteNumber("gifMaxSeconds", gifMaxSeconds);

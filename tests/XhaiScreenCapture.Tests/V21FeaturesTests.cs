@@ -161,8 +161,8 @@ public class V21UiLanguageTests
             Loc.SetLanguage(UiLanguage.EnUs);
             Assert.Equal("Xhai Screen Capture failed to start:\n", Loc.F($"{AppBrand.Name}启动失败：\n"));
             Assert.Equal("Recognized: 2 lines, 28 characters · language en-US", Loc.F($"识别完成：{2} 行、{28} 个字符 · 语言 {"en-US"}{""}"));
-            Assert.Equal("v0.23.0 · by chengshx", Loc.F($"v{AppBrand.Version} · 作者 {AppBrand.Author}"));
-            Assert.Equal("Version 0.23.0 · by chengshx", Loc.F($"版本 {AppBrand.Version} · 作者 {AppBrand.Author}"));
+            Assert.Equal("v0.24.0 · by chengshx", Loc.F($"v{AppBrand.Version} · 作者 {AppBrand.Author}"));
+            Assert.Equal("Version 0.24.0 · by chengshx", Loc.F($"版本 {AppBrand.Version} · 作者 {AppBrand.Author}"));
             Assert.Equal("Screenshot (Alt+A)", Loc.F($"截图 ({AppBrand.Name})").Replace("Xhai Screen Capture", "Alt+A"));
         }
         finally
@@ -184,7 +184,7 @@ public class V21UiLanguageTests
             Loc.SetLanguage(UiLanguage.EnUs);
             Assert.Equal("Xhai Screen Capture", AppBrand.Name);
             Assert.Equal("Settings - Xhai Screen Capture", AppBrand.WindowTitle("设置"));
-            Assert.Equal("Xhai Screen Capture v0.23.0", AppBrand.AboutTitle);
+            Assert.Equal("Xhai Screen Capture v0.24.0", AppBrand.AboutTitle);
             Assert.Contains("Xhai Screen Capture", AppBrand.TrayTooltip("Alt+A"));
             Assert.Contains("Settings", AppBrand.TrayTooltip("Alt+A"));
         }

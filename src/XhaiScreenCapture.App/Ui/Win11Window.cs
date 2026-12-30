@@ -24,7 +24,78 @@ internal static class Win11Window
     static Win11Window()
     {
         AppTheme.ThemeChanged += RefreshOpenWindowBorders;
+        AppTheme.FontFamilyChanged += RefreshOpenWindowFonts;
     }
+
+    /// <summary>v0.24：返回当前所有已打开窗口快照（供语言即时预览刷新其它窗口）。</summary>
+    public static IReadOnlyList<Window> GetOpenWindows()
+    {
+        var windows = new List<Window>();
+        lock (OpenWindows)
+        {
+            OpenWindows.RemoveAll(item => !item.TryGetTarget(out _));
+            foreach (WeakReference<Window> item in OpenWindows)
+            {
+                if (item.TryGetTarget(out Window? window))
+                {
+                    windows.Add(window);
+                }
+            }
+        }
+
+        return windows;
+    }
+
+    /// <summary>v0.24：界面字体即时预览/还原时刷新所有已打开窗口：窗口自身 + 可视树中显式使用旧字体的控件 + 工具提示。</summary>
+    private static void RefreshOpenWindowFonts(FontFamily oldFont, FontFamily newFont)
+    {
+        foreach (Window window in GetOpenWindows())
+        {
+            try
+            {
+                ReapplyFontFamily(window, oldFont, newFont);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("win11-window font refresh failed", ex);
+            }
+        }
+    }
+
+    private static void ReapplyFontFamily(DependencyObject node, FontFamily oldFont, FontFamily newFont)
+    {
+        if (node is FrameworkElement element && element.ToolTip is ToolTip tip && FontEquals(tip.FontFamily, oldFont))
+        {
+            tip.FontFamily = newFont;
+        }
+
+        if (node is Control control && FontEquals(control.FontFamily, oldFont))
+        {
+            control.FontFamily = newFont;
+        }
+        else if (node is TextBlock textBlock && FontEquals(textBlock.FontFamily, oldFont))
+        {
+            textBlock.FontFamily = newFont;
+        }
+
+        int count;
+        try
+        {
+            count = VisualTreeHelper.GetChildrenCount(node);
+        }
+        catch
+        {
+            return;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            ReapplyFontFamily(VisualTreeHelper.GetChild(node, i), oldFont, newFont);
+        }
+    }
+
+    private static bool FontEquals(FontFamily? left, FontFamily? right) =>
+        left is not null && right is not null && string.Equals(left.Source, right.Source, StringComparison.OrdinalIgnoreCase);
 
     public static void Prepare(Window window, FrameworkElement backdropRoot, bool mica = false, double resizeBorderThickness = 0)
     {

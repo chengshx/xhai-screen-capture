@@ -15,12 +15,14 @@ using XhaiScreenCapture.App.Capture;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Gif;
 using XhaiScreenCapture.App.History;
+using XhaiScreenCapture.App.Hotkey;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.App.Output;
 using XhaiScreenCapture.App.Rendering;
 using XhaiScreenCapture.App.Ocr;
 using XhaiScreenCapture.App.Overlay;
 using XhaiScreenCapture.App.Pinning;
+using XhaiScreenCapture.App.Qr;
 using XhaiScreenCapture.App.Settings;
 using XhaiScreenCapture.App.Storage;
 using XhaiScreenCapture.App.Tray;
@@ -488,6 +490,7 @@ public partial class XhaiApp : System.Windows.Application
         AppLog.Info($"v0.21 settings uiLanguage={UiLanguages.ToSettingsValue(Enum.IsDefined(_settings.UiLanguage) ? _settings.UiLanguage : UiLanguage.ZhCn)}");
         AppLog.Info($"v0.22 settings gifHotkey={(string.IsNullOrEmpty(_settings.GifHotkey) ? "<disabled>" : _settings.GifHotkey)} gifFps={_settings.GifFps} gifMaxSeconds={_settings.GifMaxSeconds} gifScale={_settings.GifScalePercent}");
         AppLog.Info($"v0.23 settings autoUpdateCheck={_settings.AutoUpdateCheck} updateFeedSource={(string.IsNullOrEmpty(_settings.UpdateFeedUrl) ? "default" : "custom")} updateFeedUrlChars={_settings.UpdateFeedUrl.Length} updateSkippedVersion=\"{(string.IsNullOrEmpty(_settings.UpdateSkippedVersion) ? "<none>" : _settings.UpdateSkippedVersion)}\" lastUpdateCheck=\"{(string.IsNullOrEmpty(_settings.LastUpdateCheck) ? "<never>" : _settings.LastUpdateCheck)}\"");
+        AppLog.Info($"v0.24 settings customColor=\"{_settings.CustomColor}\" recentCustomColors=\"{_settings.RecentCustomColors}\"");
 
         InitializeUpdateFeature();
         AppLog.Info($"v0.19 settings customCommandEnabled={_settings.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(_settings.CustomCommandTrigger)} {ActionLogFields.CommandSummary(_settings.CustomCommand)} imageHostEnabled={_settings.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(_settings.ImageHostTrigger)} imageHostField={_settings.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(_settings.ImageHostLinkPath) ? "<body>" : _settings.ImageHostLinkPath)} {ActionLogFields.UrlSummary(_settings.ImageHostUrl)} {ActionLogFields.HeadersSummary(_settings.ImageHostHeaders)}");
@@ -976,7 +979,7 @@ public partial class XhaiApp : System.Windows.Application
                 AppLog.Error("部分显示器截屏失败，GIF 选区使用黑色占位。");
             }
 
-            CaptureOptions options = CaptureOptions.FromSettings(_settings);
+            CaptureOptions options = CaptureOptions.FromSettings(_settings, OnOverlayCustomColorChanged);
             session = new CaptureSession(
                 layout,
                 frames,
@@ -1430,7 +1433,7 @@ public partial class XhaiApp : System.Windows.Application
 
             AppLog.Info($"latency captured_ms={ElapsedMs(startTimestamp):0.0}");
 
-            CaptureOptions options = CaptureOptions.FromSettings(_settings);
+            CaptureOptions options = CaptureOptions.FromSettings(_settings, OnOverlayCustomColorChanged);
             session = new CaptureSession(
                 layout,
                 frames,
@@ -1826,7 +1829,8 @@ public partial class XhaiApp : System.Windows.Application
         }
 
         // 显示当前生效热键（可能是 --hotkey 覆盖或启动回退后的结果）；开机自启以注册表真实值为准。
-        AppSettings current = _settings with
+        // v0.24：runtimeInitial 保持运行时真实热键，current 为界面草稿（语言即时预览重开时保留未保存编辑）。
+        AppSettings runtimeInitial = _settings with
         {
             Hotkey = _hotkey.ToDisplayString(),
             FullscreenHotkey = _fullscreenHotkey?.ToDisplayString() ?? string.Empty,
@@ -1837,49 +1841,246 @@ public partial class XhaiApp : System.Windows.Application
             GifHotkey = _gifHotkey?.ToDisplayString() ?? string.Empty,
         };
         bool autostartActual = AutostartManager.IsEnabled();
-        var window = new SettingsWindow(
-            current,
-            autostartActual,
-            _hotkeyRegistered,
-            _fullscreenHotkeyRegistered,
-            _fixedRegionHotkeyRegistered,
-            _captureSaveHotkeyRegistered,
-            _capturePinHotkeyRegistered,
-            _captureOcrHotkeyRegistered,
-            PickFixedRegionForSettings,
-            ApplySettingsFromWindow,
-            gifHotkeyRegistered: _gifHotkeyRegistered,
-            checkUpdateNow: CheckForUpdatesFromSettingsAsync);
-        _settingsWindow = window;
-        _lastSettingsApplyResult = null;
-        AppLog.Info($"settings-window open hotkey={current.Hotkey} registered={_hotkeyRegistered} fullscreenHotkey={(current.FullscreenHotkey.Length == 0 ? "<disabled>" : current.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(current.FixedRegionHotkey.Length == 0 ? "<disabled>" : current.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} quickSaveHotkey={(current.CaptureSaveHotkey.Length == 0 ? "<disabled>" : current.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(current.CapturePinHotkey.Length == 0 ? "<disabled>" : current.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(current.CaptureOcrHotkey.Length == 0 ? "<disabled>" : current.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} gifHotkey={(current.GifHotkey.Length == 0 ? "<disabled>" : current.GifHotkey)} gifRegistered={_gifHotkeyRegistered} gifFps={current.GifFps} gifMaxSeconds={current.GifMaxSeconds} gifScale={current.GifScalePercent} delay={current.CaptureDelaySeconds} autostartRegistry={autostartActual}");
+        AppSettings current = runtimeInitial;
+        SettingsWindowRestartState? restart = null;
+        bool previewInvoked = false;
+        Action<CoreThemeMode> previewTheme = mode =>
+        {
+            previewInvoked = true;
+            PreviewSettingsTheme(mode);
+        };
+        Action<string> previewFont = font =>
+        {
+            previewInvoked = true;
+            PreviewSettingsFont(font);
+        };
 
         try
         {
-            bool? saved = window.ShowDialog();
-            AppLog.Info($"settings-window closed saved={saved == true}");
-
-            if (saved == true)
+            while (true)
             {
-                SettingsApplyResult? result = _lastSettingsApplyResult;
-                if (!string.IsNullOrEmpty(result?.Warning))
+                var window = new SettingsWindow(
+                    current,
+                    autostartActual,
+                    _hotkeyRegistered,
+                    _fullscreenHotkeyRegistered,
+                    _fixedRegionHotkeyRegistered,
+                    _captureSaveHotkeyRegistered,
+                    _capturePinHotkeyRegistered,
+                    _captureOcrHotkeyRegistered,
+                    PickFixedRegionForSettings,
+                    ApplySettingsFromWindow,
+                    gifHotkeyRegistered: _gifHotkeyRegistered,
+                    checkUpdateNow: CheckForUpdatesFromSettingsAsync,
+                    previewTheme: previewTheme,
+                    previewFont: previewFont,
+                    runtimeInitial: runtimeInitial,
+                    restart: restart);
+                _settingsWindow = window;
+                _lastSettingsApplyResult = null;
+                if (restart is null)
                 {
-                    _tray?.ShowBalloon(Loc.T("设置已保存"), result!.Warning!, warning: true);
+                    AppLog.Info($"settings-window open hotkey={current.Hotkey} registered={_hotkeyRegistered} fullscreenHotkey={(current.FullscreenHotkey.Length == 0 ? "<disabled>" : current.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(current.FixedRegionHotkey.Length == 0 ? "<disabled>" : current.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} quickSaveHotkey={(current.CaptureSaveHotkey.Length == 0 ? "<disabled>" : current.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(current.CapturePinHotkey.Length == 0 ? "<disabled>" : current.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(current.CaptureOcrHotkey.Length == 0 ? "<disabled>" : current.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} gifHotkey={(current.GifHotkey.Length == 0 ? "<disabled>" : current.GifHotkey)} gifRegistered={_gifHotkeyRegistered} gifFps={current.GifFps} gifMaxSeconds={current.GifMaxSeconds} gifScale={current.GifScalePercent} delay={current.CaptureDelaySeconds} autostartRegistry={autostartActual}");
                 }
                 else
                 {
-                    _tray?.ShowBalloon(AppBrand.Name, Loc.T("设置已保存并立即生效。"), warning: false);
+                    AppLog.Info($"settings-window reopen language={UiLanguages.ToSettingsValue(Loc.Language)} page={restart.PageIndex}");
                 }
+
+                bool? saved = window.ShowDialog();
+                AppLog.Info($"settings-window closed saved={saved == true} previewLanguage={(window.RequestedPreviewLanguage is UiLanguage requestedPreview ? UiLanguages.ToSettingsValue(requestedPreview) : "<none>")}");
+
+                if (window.RequestedPreviewLanguage is UiLanguage previewLanguage && window.PendingRestartState is SettingsWindowRestartState restartState)
+                {
+                    // v0.24：语言即时预览——切换全局语言、刷新已打开窗口，并以草稿/页面/滚动/窗口位置重开设置窗口。
+                    previewInvoked = true;
+                    _settingsWindow = null;
+                    Loc.SetLanguage(previewLanguage);
+                    AppLog.Info($"settings preview ui-language={UiLanguages.ToSettingsValue(previewLanguage)}");
+                    RefreshOpenWindowsForLanguagePreview(window);
+                    current = restartState.Draft;
+                    restart = restartState;
+                    continue;
+                }
+
+                if (saved == true)
+                {
+                    SettingsApplyResult? result = _lastSettingsApplyResult;
+                    if (!string.IsNullOrEmpty(result?.Warning))
+                    {
+                        _tray?.ShowBalloon(Loc.T("设置已保存"), result!.Warning!, warning: true);
+                    }
+                    else
+                    {
+                        _tray?.ShowBalloon(AppBrand.Name, Loc.T("设置已保存并立即生效。"), warning: false);
+                    }
+                }
+                else
+                {
+                    // 取消/关闭窗口：若本次会话做过主题/字体/语言即时预览，恢复已保存设置且不写盘。
+                    RevertSettingsPreview(previewInvoked);
+                }
+
+                break;
             }
         }
         catch (Exception ex)
         {
             AppLog.Error("settings window failed", ex);
+            RevertSettingsPreview(previewInvoked);
             _tray?.ShowBalloon(Loc.T("设置"), Loc.T("打开设置窗口失败：") + ex.Message, warning: true);
         }
         finally
         {
             _settingsWindow = null;
+        }
+    }
+
+    /// <summary>v0.24：设置页切换外观主题时立即预览（不写 settings.json）；取消/关闭由 RevertSettingsPreview 还原。</summary>
+    private void PreviewSettingsTheme(CoreThemeMode mode)
+    {
+        if (!Enum.IsDefined(mode))
+        {
+            return;
+        }
+
+        CoreThemeMode previous = _themeMode;
+        ApplyThemeForMode(mode, "preview");
+        AppLog.Info($"settings preview theme-mode={CoreThemeModes.ToSettingsValue(mode)} effective={(_effectiveDark ? "dark" : "light")} previous={CoreThemeModes.ToSettingsValue(previous)}");
+    }
+
+    /// <summary>v0.24：设置页输入/选择界面字体时立即预览（不写 settings.json）；取消/关闭由 RevertSettingsPreview 还原。</summary>
+    private void PreviewSettingsFont(string? requestedFont)
+    {
+        UiFontResolution resolution = UiFontService.Apply(requestedFont, log: false);
+        AppLog.Info($"settings preview ui-font=\"{resolution.Requested}\" effective=\"{resolution.EffectiveSource}\" display=\"{resolution.EffectiveDisplayName}\" fallback={resolution.IsFallback}");
+    }
+
+    /// <summary>v0.24：取消/关闭设置窗口后，把预览过的主题/字体/语言彻底还原为已保存设置（不写盘）。</summary>
+    private void RevertSettingsPreview(bool previewInvoked)
+    {
+        UiLanguage persistedLanguage = Enum.IsDefined(_settings.UiLanguage) ? _settings.UiLanguage : UiLanguage.ZhCn;
+        CoreThemeMode persistedTheme = Enum.IsDefined(_settings.ThemeMode) ? _settings.ThemeMode : CoreThemeMode.Light;
+        UiFontResolution persistedFont = UiFontCatalog.Resolve(_settings.UiFont);
+        bool languageChanged = Loc.Language != persistedLanguage;
+        bool themeChanged = _themeMode != persistedTheme || _effectiveDark != ResolveEffectiveDark(persistedTheme);
+        bool fontChanged = !string.Equals(AppTheme.FontSource, persistedFont.EffectiveSource, StringComparison.OrdinalIgnoreCase);
+
+        if (languageChanged)
+        {
+            Loc.SetLanguage(persistedLanguage);
+        }
+
+        if (themeChanged)
+        {
+            ApplyThemeForMode(persistedTheme, "preview-reverted", forceLog: true);
+        }
+
+        if (fontChanged)
+        {
+            UiFontService.Apply(_settings.UiFont, log: false);
+        }
+
+        if (languageChanged)
+        {
+            RefreshOpenWindowsForLanguagePreview(null);
+        }
+
+        if (previewInvoked || languageChanged || themeChanged || fontChanged)
+        {
+            AppLog.Info($"settings preview-reverted ui-language={UiLanguages.ToSettingsValue(persistedLanguage)} theme-mode={CoreThemeModes.ToSettingsValue(persistedTheme)} ui-font=\"{persistedFont.Requested}\" effective=\"{persistedFont.EffectiveSource}\" changed={(languageChanged || themeChanged || fontChanged ? "true" : "false")}");
+        }
+    }
+
+    /// <summary>v0.24：界面语言即时预览/还原时刷新其它已打开窗口（历史窗口重开保持选中/位置；OCR/二维码/贴图原地刷新文案）。</summary>
+    private void RefreshOpenWindowsForLanguagePreview(SettingsWindow? exclude)
+    {
+        ReplaceHistoryWindowForLanguagePreview();
+        foreach (Window open in Win11Window.GetOpenWindows())
+        {
+            if (ReferenceEquals(open, exclude) || open is HistoryWindow or SettingsWindow)
+            {
+                continue;
+            }
+
+            try
+            {
+                switch (open)
+                {
+                    case OcrResultWindow ocr:
+                        ocr.RefreshLanguage();
+                        break;
+                    case QrResultWindow qr:
+                        qr.RefreshLanguage();
+                        break;
+                    case PinWindow pin:
+                        pin.RefreshLanguage();
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("refresh open window language failed", ex);
+            }
+        }
+    }
+
+    /// <summary>历史窗口文案在构造时固化：语言切换时按当前选中条目与窗口位置重开一个新窗口。</summary>
+    private void ReplaceHistoryWindowForLanguagePreview()
+    {
+        HistoryWindow? old = _historyWindow;
+        if (old is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _historyStore ??= new ScreenshotHistoryStore(GetHistoryDirectoryPath());
+            WindowState state = old.WindowState;
+            bool wasVisible = old.IsVisible;
+            var window = new HistoryWindow(
+                _historyStore,
+                OnHistoryPinRequested,
+                () => _settings.SaveDirectory,
+                () => _settings.FileNameTemplate,
+                OnHistoryUploadRequested,
+                initialSelectionId: old.SelectedId)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = old.Left,
+                Top = old.Top,
+                ShowActivated = false,
+            };
+            _historyWindow = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_historyWindow, window))
+                {
+                    _historyWindow = null;
+                }
+
+                AppLog.Info("history-window closed");
+            };
+            old.Close();
+            if (wasVisible)
+            {
+                window.Show();
+                if (state == WindowState.Maximized)
+                {
+                    window.WindowState = WindowState.Maximized;
+                }
+                else if (state == WindowState.Minimized)
+                {
+                    window.WindowState = WindowState.Minimized;
+                }
+            }
+
+            AppLog.Info("history-window language-refreshed");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("history window language refresh failed", ex);
         }
     }
 
@@ -2114,6 +2315,63 @@ public partial class XhaiApp : System.Windows.Application
         bool quickOcrChanged = false;
         bool gifChanged = false;
         string? warning = null;
+        var skipRegister = new HashSet<HotkeySlot>();
+
+        // v0.24：打开设置时即已占用/未注册成功的热键槽位，保存时自动留空禁用（主热键保留原值但不注册）并给出警告，
+        // 不再阻塞其它设置保存；用户主动改成的可用热键仍走下方事务式注册并在失败时整体回滚。
+        void AddAutoDisableWarning(string label, HotkeyGesture oldUnavailable)
+        {
+            warning = CombineWarnings(warning, Loc.F($"{label} {oldUnavailable.ToDisplayString()} 被其他程序占用，已禁用该热键，可在设置中重新设置。"));
+        }
+
+        bool HandleOptionalUnavailable(HotkeySlot slot, HotkeyGesture? oldOptional, bool oldOptionalRegistered, ref HotkeyGesture? requestedOptional)
+        {
+            if (oldOptional is not HotkeyGesture oldValue || oldOptionalRegistered)
+            {
+                return false;
+            }
+
+            string label = HotkeySetRules.GetSlotDisplayName(slot);
+            if (requestedOptional == oldValue)
+            {
+                HotkeyProbeResult probe = HotkeyProbe.Probe(oldValue);
+                if (!HotkeyOccupancyRules.ShouldAutoDisableUnavailableUnchanged(oldOptionalRegistered, oldOptional, requestedOptional, probe.Available))
+                {
+                    return false;
+                }
+
+                requestedOptional = null;
+                AddAutoDisableWarning(label, oldValue);
+                AppLog.Info($"settings auto-disable slot={slot.ToString().ToLowerInvariant()} gesture={oldValue.ToDisplayString()} action=cleared-probe err={probe.Error}");
+                return true;
+            }
+
+            if (HotkeyOccupancyRules.ShouldAutoDisableCleared(oldOptionalRegistered, oldOptional, requestedOptional))
+            {
+                AddAutoDisableWarning(label, oldValue);
+                AppLog.Info($"settings auto-disable slot={slot.ToString().ToLowerInvariant()} gesture={oldValue.ToDisplayString()} action=cleared-requested");
+                return true;
+            }
+
+            return false;
+        }
+
+        HandleOptionalUnavailable(HotkeySlot.Fullscreen, oldFullscreen, oldFullscreenRegistered, ref newFullscreenGesture);
+        HandleOptionalUnavailable(HotkeySlot.FixedRegion, oldFixedRegion, oldFixedRegionRegistered, ref newFixedRegionGesture);
+        HandleOptionalUnavailable(HotkeySlot.QuickSave, oldQuickSave, oldQuickSaveRegistered, ref newQuickSaveGesture);
+        HandleOptionalUnavailable(HotkeySlot.QuickPin, oldQuickPin, oldQuickPinRegistered, ref newQuickPinGesture);
+        HandleOptionalUnavailable(HotkeySlot.QuickOcr, oldQuickOcr, oldQuickOcrRegistered, ref newQuickOcrGesture);
+        HandleOptionalUnavailable(HotkeySlot.Gif, oldGif, oldGifRegistered, ref newGifGesture);
+        if (!oldRegistered && newGesture == oldGesture)
+        {
+            HotkeyProbeResult primaryProbe = HotkeyProbe.Probe(newGesture);
+            if (HotkeyOccupancyRules.ShouldSkipPrimaryRegistration(oldRegistered, oldGesture, newGesture, primaryProbe.Available))
+            {
+                skipRegister.Add(HotkeySlot.Primary);
+                warning = CombineWarnings(warning, Loc.F($"截图热键 {newGesture.ToDisplayString()} 被其他程序占用，已保留该热键设置但暂不生效，可在设置中重新设置热键。"));
+                AppLog.Info($"settings auto-disable slot=primary gesture={newGesture.ToDisplayString()} action=kept-probe err={primaryProbe.Error}");
+            }
+        }
 
         try
         {
@@ -2140,7 +2398,8 @@ public partial class XhaiApp : System.Windows.Application
                 newQuickSaveGesture,
                 newQuickPinGesture,
                 newQuickOcrGesture,
-                newGifGesture);
+                newGifGesture,
+                skipRegister);
             if (transition.AnyValueChanged)
             {
                 UnregisterAllHotkeys();
@@ -2230,7 +2489,7 @@ public partial class XhaiApp : System.Windows.Application
             else
             {
                 // 热键未变但当前有未注册项（例如之前被占用）：借保存设置重试一次；仍失败不阻塞其它设置保存，但提示警告。
-                if (!oldRegistered)
+                if (!oldRegistered && !skipRegister.Contains(HotkeySlot.Primary))
                 {
                     if (TryRegisterHotkey(newGesture))
                     {
@@ -2239,7 +2498,8 @@ public partial class XhaiApp : System.Windows.Application
                     else
                     {
                         _hotkeyRegistered = false;
-                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但热键 {newGesture.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastHotkeyError)}），请使用托盘菜单或更换热键。"));
+                        warning = CombineWarnings(warning, Loc.F($"截图热键 {newGesture.ToDisplayString()} 被其他程序占用，已保留该热键设置但暂不生效，可在设置中重新设置热键。"));
+                        AppLog.Info($"settings auto-disable slot=primary gesture={newGesture.ToDisplayString()} action=kept-retry err={_lastHotkeyError}");
                     }
                 }
 
@@ -2251,8 +2511,10 @@ public partial class XhaiApp : System.Windows.Application
                     }
                     else
                     {
+                        _fullscreenHotkey = null;
                         _fullscreenHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但全屏截图热键 {sameFullscreen.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastFullscreenHotkeyError)}），请更换全屏热键或留空禁用。"));
+                        warning = CombineWarnings(warning, Loc.F($"{HotkeySetRules.GetSlotDisplayName(HotkeySlot.Fullscreen)} { sameFullscreen.ToDisplayString() } 被其他程序占用，已禁用该热键，可在设置中重新设置。"));
+                        AppLog.Info($"settings auto-disable slot=fullscreen gesture={ sameFullscreen.ToDisplayString() } action=cleared-retry err={_lastFullscreenHotkeyError}");
                     }
                 }
 
@@ -2264,8 +2526,10 @@ public partial class XhaiApp : System.Windows.Application
                     }
                     else
                     {
+                        _fixedRegionHotkey = null;
                         _fixedRegionHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但固定区域截图热键 {sameFixedRegion.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastFixedRegionHotkeyError)}），请更换固定区域热键或留空禁用。"));
+                        warning = CombineWarnings(warning, Loc.F($"{HotkeySetRules.GetSlotDisplayName(HotkeySlot.FixedRegion)} { sameFixedRegion.ToDisplayString() } 被其他程序占用，已禁用该热键，可在设置中重新设置。"));
+                        AppLog.Info($"settings auto-disable slot=fixedregion gesture={ sameFixedRegion.ToDisplayString() } action=cleared-retry err={_lastFixedRegionHotkeyError}");
                     }
                 }
 
@@ -2277,8 +2541,10 @@ public partial class XhaiApp : System.Windows.Application
                     }
                     else
                     {
+                        _captureSaveHotkey = null;
                         _captureSaveHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但截图并保存热键 {sameQuickSave.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastCaptureSaveHotkeyError)}），请更换截图并保存热键或留空禁用。"));
+                        warning = CombineWarnings(warning, Loc.F($"{HotkeySetRules.GetSlotDisplayName(HotkeySlot.QuickSave)} { sameQuickSave.ToDisplayString() } 被其他程序占用，已禁用该热键，可在设置中重新设置。"));
+                        AppLog.Info($"settings auto-disable slot=quicksave gesture={ sameQuickSave.ToDisplayString() } action=cleared-retry err={_lastCaptureSaveHotkeyError}");
                     }
                 }
 
@@ -2290,8 +2556,10 @@ public partial class XhaiApp : System.Windows.Application
                     }
                     else
                     {
+                        _capturePinHotkey = null;
                         _capturePinHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但截图并贴图热键 {sameQuickPin.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastCapturePinHotkeyError)}），请更换截图并贴图热键或留空禁用。"));
+                        warning = CombineWarnings(warning, Loc.F($"{HotkeySetRules.GetSlotDisplayName(HotkeySlot.QuickPin)} { sameQuickPin.ToDisplayString() } 被其他程序占用，已禁用该热键，可在设置中重新设置。"));
+                        AppLog.Info($"settings auto-disable slot=quickpin gesture={ sameQuickPin.ToDisplayString() } action=cleared-retry err={_lastCapturePinHotkeyError}");
                     }
                 }
 
@@ -2303,8 +2571,10 @@ public partial class XhaiApp : System.Windows.Application
                     }
                     else
                     {
+                        _captureOcrHotkey = null;
                         _captureOcrHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但截图并 OCR 热键 {sameQuickOcr.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastCaptureOcrHotkeyError)}），请更换截图并 OCR 热键或留空禁用。"));
+                        warning = CombineWarnings(warning, Loc.F($"{HotkeySetRules.GetSlotDisplayName(HotkeySlot.QuickOcr)} { sameQuickOcr.ToDisplayString() } 被其他程序占用，已禁用该热键，可在设置中重新设置。"));
+                        AppLog.Info($"settings auto-disable slot=quickocr gesture={ sameQuickOcr.ToDisplayString() } action=cleared-retry err={_lastCaptureOcrHotkeyError}");
                     }
                 }
 
@@ -2316,8 +2586,10 @@ public partial class XhaiApp : System.Windows.Application
                     }
                     else
                     {
+                        _gifHotkey = null;
                         _gifHotkeyRegistered = false;
-                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但 GIF 录屏热键 {sameGif.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastGifHotkeyError)}），请更换 GIF 录屏热键或留空禁用。"));
+                        warning = CombineWarnings(warning, Loc.F($"{HotkeySetRules.GetSlotDisplayName(HotkeySlot.Gif)} { sameGif.ToDisplayString() } 被其他程序占用，已禁用该热键，可在设置中重新设置。"));
+                        AppLog.Info($"settings auto-disable slot=gif gesture={ sameGif.ToDisplayString() } action=cleared-retry err={_lastGifHotkeyError}");
                     }
                 }
             }
@@ -2383,6 +2655,12 @@ public partial class XhaiApp : System.Windows.Application
                 UpdateFeedUrl = normalizedUpdateFeedUrl,
                 UpdateSkippedVersion = normalizedUpdateSkippedVersion,
                 LastUpdateCheck = normalizedLastUpdateCheck,
+                CustomColor = CustomColorRules.TryNormalizeCustomColor(requested.CustomColor, out string normalizedCustomColor)
+                    ? normalizedCustomColor
+                    : CustomColorRules.DefaultCustomColorHex,
+                RecentCustomColors = CustomColorRules.TryNormalizeRecentColors(requested.RecentCustomColors, out string normalizedRecentCustomColors)
+                    ? normalizedRecentCustomColors
+                    : string.Empty,
             };
 
             try
@@ -2673,6 +2951,24 @@ public partial class XhaiApp : System.Windows.Application
         var origin = new PixelRect(x, y, image.PixelWidth, image.PixelHeight);
         pinManager.ShowPin(image, origin);
         AppLog.Info($"event=history-pinned width={image.PixelWidth} height={image.PixelHeight} bounds=({origin.X},{origin.Y},{origin.Width},{origin.Height}) px");
+    }
+
+    /// <summary>v0.24：截图工具栏自定义颜色选定后立即写回 settings.json（当前自定义颜色 + 最近使用列表）。</summary>
+    private void OnOverlayCustomColorChanged(RgbColor color, IReadOnlyList<RgbColor> recentColors)
+    {
+        string hex = color.ToHex();
+        string recent = CustomColorRules.FormatRecentColors(recentColors);
+        AppSettings updated = _settings with { CustomColor = hex, RecentCustomColors = recent };
+        try
+        {
+            _settingsStore?.Save(updated);
+            _settings = updated;
+            AppLog.Info($"custom-color saved color={hex} recent_count={recentColors.Count} recent=\"{recent}\"");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("custom-color save failed", ex);
+        }
     }
 
     /// <summary>记录一条截图历史（开关关闭不新增；失败只记日志不影响主流程）。</summary>

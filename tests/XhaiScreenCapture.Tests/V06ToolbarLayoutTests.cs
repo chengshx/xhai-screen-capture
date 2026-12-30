@@ -27,17 +27,17 @@ public class ToolbarLayoutTests
     [Fact]
     public void SingleRowIconsOnly_FitsCommonNarrowSelectionAndFloor()
     {
-        // v0.17：29 个按钮 + 5 个分隔线 + 面板内边距/边框 = 1552 DIP <= 1680 DIP 下限
-        Assert.Equal(1552, ToolbarLayout.EstimatedIconsOnlyWidthDip, 6);
+        // v0.24：30 个按钮 + 5 个分隔线 + 面板内边距/边框 = 1602 DIP <= 1680 DIP 下限
+        Assert.Equal(1602, ToolbarLayout.EstimatedIconsOnlyWidthDip, 6);
         Assert.True(ToolbarLayout.EstimatedIconsOnlyWidthDip <= ToolbarLayout.MaxWidthFloorDip);
 
         // 典型 658 DIP 宽选区：上限取 1680 下限，单行纯图标放得下
         double maxWidth = ToolbarLayout.ComputeMaxWidth(2560, 658);
         Assert.Equal(1680, maxWidth, 6);
         Assert.True(ToolbarLayout.EstimatedIconsOnlyWidthDip <= maxWidth);
-        Assert.Equal(29, ToolbarLayout.ButtonCount);
+        Assert.Equal(30, ToolbarLayout.ButtonCount);
         Assert.Equal(5, ToolbarLayout.SeparatorCount);
-        Assert.Equal(1552, ToolbarLayout.ButtonCount * (ToolbarLayout.ButtonMinWidthDip + ToolbarLayout.ButtonHorizontalMarginDip * 2)
+        Assert.Equal(1602, ToolbarLayout.ButtonCount * (ToolbarLayout.ButtonMinWidthDip + ToolbarLayout.ButtonHorizontalMarginDip * 2)
             + ToolbarLayout.SeparatorCount * (ToolbarLayout.SeparatorWidthDip + ToolbarLayout.SeparatorHorizontalMarginDip * 2)
             + ToolbarLayout.PanelPaddingHorizontalDip * 2 + 2, 6);
     }
@@ -85,8 +85,8 @@ public class ToolbarLayoutTests
         Assert.True(ToolbarLayout.DefaultLabels);
         Assert.Equal(1680, ToolbarLayout.MaxWidthFloorDip, 6);
         Assert.Equal(56, ToolbarLayout.LabelButtonBaseWidthDip, 6);
-        Assert.Equal(62, ToolbarLayout.EstimatedLabelCharsTotal);
-        Assert.Equal(2710, ToolbarLayout.EstimatedLabelsWidthDip, 6);
+        Assert.Equal(65, ToolbarLayout.EstimatedLabelCharsTotal);
+        Assert.Equal(2812, ToolbarLayout.EstimatedLabelsWidthDip, 6);
         Assert.True(ToolbarLayout.EstimatedLabelsWidthDip > ToolbarLayout.MaxWidthFloorDip * 1.5);
         Assert.True(ToolbarLayout.EstimatedLabelsWidthDip < ToolbarLayout.MaxWidthFloorDip * 2.0);
 

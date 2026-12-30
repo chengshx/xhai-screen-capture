@@ -8,6 +8,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Hotkey;
@@ -34,6 +35,19 @@ internal sealed record SettingsApplyResult(bool Success, string Message, string?
 
     public static SettingsApplyResult Fail(string message) => new(false, message);
 }
+
+/// <summary>v0.24 界面语言即时预览：关闭当前设置窗口并由 App 以同一声明式状态重开新窗口（保留草稿、当前页、滚动位置与窗口位置）。</summary>
+internal sealed record SettingsWindowRestartState(
+    AppSettings Draft,
+    int PageIndex,
+    double[] VerticalOffsets,
+    double[] HorizontalOffsets,
+    double WindowLeft,
+    double WindowTop,
+    string ThresholdText,
+    string UpdateFeedUrlText,
+    string UpdateStatusMessage,
+    string ErrorMessage);
 
 /// <summary>
 /// 设置窗口（v0.9 风格 A · 精致浅色）：900×600 DIP 固定尺寸；左侧 206 DIP 导航（无重复品牌标题块、无左侧竖条，
@@ -119,6 +133,7 @@ internal sealed class SettingsWindow : Window
         public HotkeyGesture? InitialGesture;
         public bool InitialRegistered;
         public bool Available = true;
+        public bool AutoDisable;
         public bool Recording;
         public string BeforeRecording = string.Empty;
     }
@@ -135,6 +150,16 @@ internal sealed class SettingsWindow : Window
     private readonly bool _initialGifRegistered;
     private readonly Func<PixelRect?> _pickFixedRegion;
     private readonly IReadOnlyList<UiFontEntry> _installedFonts;
+    private readonly Action<AppThemeMode>? _previewTheme;
+    private readonly Action<string>? _previewFont;
+    private readonly string _customColor;
+    private readonly string _recentCustomColors;
+
+    /// <summary>用户点击语言按钮请求即时预览的新语言；非空时窗口已 Close，由 App 重开并切换全局语言。</summary>
+    public UiLanguage? RequestedPreviewLanguage { get; private set; }
+
+    /// <summary>语言即时预览重开所需的草稿/页面/滚动/窗口位置状态。</summary>
+    public SettingsWindowRestartState? PendingRestartState { get; private set; }
 
     private Grid _backdropRoot = null!;
     private Grid _layoutRoot = null!;
@@ -170,6 +195,7 @@ internal sealed class SettingsWindow : Window
     private Border _fullscreenStatusPillDot = null!;
     private TextBlock _fullscreenStatusPillText = null!;
     private bool _fullscreenHotkeyAvailable = true;
+    private bool _fullscreenHotkeyAutoDisable;
 
     // v0.16 固定区域截图（区域值 + 第三个全局热键）
     private TextBlock _fixedRegionValueText = null!;
@@ -187,6 +213,7 @@ internal sealed class SettingsWindow : Window
     private Border _fixedRegionStatusPillDot = null!;
     private TextBlock _fixedRegionStatusPillText = null!;
     private bool _fixedRegionHotkeyAvailable = true;
+    private bool _fixedRegionHotkeyAutoDisable;
     private PixelRect? _fixedRegion;
     private bool _recordingFixedRegion;
     private string _fixedRegionHotkeyBeforeRecording = string.Empty;
@@ -204,6 +231,7 @@ internal sealed class SettingsWindow : Window
     private Border _gifStatusPillDot = null!;
     private TextBlock _gifStatusPillText = null!;
     private bool _gifHotkeyAvailable = true;
+    private bool _gifHotkeyAutoDisable;
     private bool _recordingGif;
     private string _gifHotkeyBeforeRecording = string.Empty;
     private int _gifFps = AppSettings.DefaultGifFps;
@@ -325,6 +353,7 @@ internal sealed class SettingsWindow : Window
     private string _fullscreenHotkeyBeforeRecording = string.Empty;
     private bool _hotkeyAvailable = true;
     private bool _fontSyncing;
+    private SettingsPage _currentPage = SettingsPage.Hotkey;
 
     public SettingsWindow(
         AppSettings current,
@@ -338,29 +367,44 @@ internal sealed class SettingsWindow : Window
         Func<PixelRect?>? pickFixedRegion,
         Func<AppSettings, bool, SettingsApplyResult> apply,
         bool gifHotkeyRegistered = false,
-        Func<string, Task>? checkUpdateNow = null)
+        Func<string, Task>? checkUpdateNow = null,
+        Action<AppThemeMode>? previewTheme = null,
+        Action<string>? previewFont = null,
+        AppSettings? runtimeInitial = null,
+        SettingsWindowRestartState? restart = null)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(apply);
         _apply = apply;
+        _previewTheme = previewTheme;
+        _previewFont = previewFont;
         _pickFixedRegion = pickFixedRegion ?? (() => null);
         _checkUpdateNow = checkUpdateNow;
+        _customColor = CustomColorRules.TryNormalizeCustomColor(current.CustomColor, out string normalizedCustomColor)
+            ? normalizedCustomColor
+            : CustomColorRules.DefaultCustomColorHex;
+        _recentCustomColors = CustomColorRules.TryNormalizeRecentColors(current.RecentCustomColors, out string normalizedRecentCustomColors)
+            ? normalizedRecentCustomColors
+            : string.Empty;
         _updateLastCheck = SettingsCodec.TryNormalizeLastUpdateCheck(current.LastUpdateCheck, out string normalizedLastCheck) ? normalizedLastCheck : string.Empty;
         _updateSkippedVersion = SettingsCodec.TryNormalizeUpdateSkippedVersion(current.UpdateSkippedVersion, out string normalizedSkipped) ? normalizedSkipped : string.Empty;
 
-        _initialHotkeyGesture = HotkeyGesture.TryParse(current.Hotkey, out HotkeyGesture parsedInitial, out _)
+        // v0.24：语言即时预览重开时 current 是界面草稿（可能含未保存编辑），
+        // 热键“初始值/是否已注册”的基线必须仍以运行时真实热键（runtimeInitial）为准。
+        AppSettings hotkeyBaseline = runtimeInitial ?? current;
+        _initialHotkeyGesture = HotkeyGesture.TryParse(hotkeyBaseline.Hotkey, out HotkeyGesture parsedInitial, out _)
             ? parsedInitial
             : HotkeyGesture.Default;
         _initialHotkeyRegistered = hotkeyRegistered;
-        _initialFullscreenGesture = HotkeyGesture.TryParse(current.FullscreenHotkey, out HotkeyGesture parsedFullscreenInitial, out _)
+        _initialFullscreenGesture = HotkeyGesture.TryParse(hotkeyBaseline.FullscreenHotkey, out HotkeyGesture parsedFullscreenInitial, out _)
             ? parsedFullscreenInitial
             : null;
         _initialFullscreenRegistered = fullscreenHotkeyRegistered;
-        _initialFixedRegionGesture = HotkeyGesture.TryParse(current.FixedRegionHotkey, out HotkeyGesture parsedFixedInitial, out _)
+        _initialFixedRegionGesture = HotkeyGesture.TryParse(hotkeyBaseline.FixedRegionHotkey, out HotkeyGesture parsedFixedInitial, out _)
             ? parsedFixedInitial
             : null;
         _initialFixedRegionRegistered = fixedRegionHotkeyRegistered;
-        _initialGifGesture = HotkeyGesture.TryParse(current.GifHotkey, out HotkeyGesture parsedGifInitial, out _)
+        _initialGifGesture = HotkeyGesture.TryParse(hotkeyBaseline.GifHotkey, out HotkeyGesture parsedGifInitial, out _)
             ? parsedGifInitial
             : null;
         _initialGifRegistered = gifHotkeyRegistered;
@@ -393,7 +437,12 @@ internal sealed class SettingsWindow : Window
         Height = WindowHeightDip;
         SizeToContent = SizeToContent.Manual;
         ResizeMode = ResizeMode.NoResize;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowStartupLocation = restart is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.Manual;
+        if (restart is not null)
+        {
+            Left = restart.WindowLeft;
+            Top = restart.WindowTop;
+        }
         ShowInTaskbar = true;
         MaxWidth = SystemParameters.PrimaryScreenWidth;
         MaxHeight = SystemParameters.PrimaryScreenHeight;
@@ -889,9 +938,9 @@ internal sealed class SettingsWindow : Window
         UpdateGifOptionButtonVisuals();
 
         // v0.18 三个快捷动作热键行（构造顺序与注册顺序一致）
-        InitializeQuickHotkeyRow(0, HotkeySlot.QuickSave, Loc.T("截图并保存"), "quick-save-hotkey", current.CaptureSaveHotkey, captureSaveHotkeyRegistered);
-        InitializeQuickHotkeyRow(1, HotkeySlot.QuickPin, Loc.T("截图并贴图"), "quick-pin-hotkey", current.CapturePinHotkey, capturePinHotkeyRegistered);
-        InitializeQuickHotkeyRow(2, HotkeySlot.QuickOcr, Loc.T("截图并 OCR"), "quick-ocr-hotkey", current.CaptureOcrHotkey, captureOcrHotkeyRegistered);
+        InitializeQuickHotkeyRow(0, HotkeySlot.QuickSave, Loc.T("截图并保存"), "quick-save-hotkey", current.CaptureSaveHotkey, hotkeyBaseline.CaptureSaveHotkey, captureSaveHotkeyRegistered);
+        InitializeQuickHotkeyRow(1, HotkeySlot.QuickPin, Loc.T("截图并贴图"), "quick-pin-hotkey", current.CapturePinHotkey, hotkeyBaseline.CapturePinHotkey, capturePinHotkeyRegistered);
+        InitializeQuickHotkeyRow(2, HotkeySlot.QuickOcr, Loc.T("截图并 OCR"), "quick-ocr-hotkey", current.CaptureOcrHotkey, hotkeyBaseline.CaptureOcrHotkey, captureOcrHotkeyRegistered);
 
         // v0.15 马赛克样式 / 强度分段按钮
         foreach (MosaicStyle style in MosaicModes.AllStyles)
@@ -1419,7 +1468,7 @@ internal sealed class SettingsWindow : Window
         _updateFeedUrlBox.Padding = new Thickness(10, 0, 10, 0);
         _updateFeedUrlBox.FontFamily = new FontFamily("Consolas, Cascadia Mono, Microsoft YaHei UI");
         _updateFeedUrlBox.FontSize = 12.5;
-        _updateFeedUrlBox.Text = UpdateFeedRules.ResolveFeedUrl(current.UpdateFeedUrl);
+        _updateFeedUrlBox.Text = restart?.UpdateFeedUrlText ?? UpdateFeedRules.ResolveFeedUrl(current.UpdateFeedUrl);
         AppTheme.SetToolTip(_updateFeedUrlBox, Loc.T("默认更新源为 GitHub Releases latest.json；留空或与默认地址一致时使用内置默认源，也可填写自定义 http/https 绝对地址"));
         _updateRestoreDefaultButton = AppTheme.CreateButton(Loc.T("恢复默认"), AppButtonKind.Secondary, Loc.IsEnglish ? 118 : 88, 36);
         _updateRestoreDefaultButton.Padding = new Thickness(8, 0, 8, 0);
@@ -1471,13 +1520,41 @@ internal sealed class SettingsWindow : Window
         PreviewKeyDown += OnWindowPreviewKeyDown;
         Loaded += (_, _) =>
         {
-            SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+            SettingsPage initialPage = restart is null || restart.PageIndex < 0 || restart.PageIndex >= PageMeta.Length
+                ? SettingsPage.Hotkey
+                : (SettingsPage)restart.PageIndex;
+            SelectPage(initialPage, focusPrimary: false);
             RefreshKeycaps();
             RefreshFullscreenKeycaps();
             RefreshFixedRegionKeycaps();
             RefreshGifKeycaps();
             RefreshQuickKeycaps();
             _layoutRoot.Focus();
+            if (restart is not null)
+            {
+                double[] vertical = restart.VerticalOffsets;
+                double[] horizontal = restart.HorizontalOffsets;
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+                {
+                    for (int i = 0; i < _pageViews.Length; i++)
+                    {
+                        if (_pageViews[i] is ScrollViewer scroll)
+                        {
+                            double v = i < vertical.Length ? vertical[i] : 0;
+                            double h = i < horizontal.Length ? horizontal[i] : 0;
+                            if (v > 0)
+                            {
+                                scroll.ScrollToVerticalOffset(v);
+                            }
+
+                            if (h > 0)
+                            {
+                                scroll.ScrollToHorizontalOffset(h);
+                            }
+                        }
+                    }
+                }));
+            }
         };
         Deactivated += (_, _) =>
         {
@@ -1486,6 +1563,21 @@ internal sealed class SettingsWindow : Window
                 _fontPopup.IsOpen = false;
             }
         };
+
+        if (restart is not null)
+        {
+            if (!string.IsNullOrEmpty(restart.ThresholdText))
+            {
+                _thresholdBox.Text = restart.ThresholdText;
+            }
+
+            _updateStatusMessage = restart.UpdateStatusMessage;
+            RefreshUpdateStatusText();
+            if (!string.IsNullOrEmpty(restart.ErrorMessage))
+            {
+                ShowError(restart.ErrorMessage);
+            }
+        }
 
         UpdateFontPreview();
         UpdateFileNameTemplatePreview();
@@ -3535,6 +3627,7 @@ internal sealed class SettingsWindow : Window
             _fontPopup.IsOpen = false;
         }
 
+        _currentPage = page;
         int selected = (int)page;
         for (int i = 0; i < _pageViews.Length; i++)
         {
@@ -3817,7 +3910,7 @@ internal sealed class SettingsWindow : Window
 
     // ------------------------------------------------------------------ v0.18 快捷动作热键（紧凑 3 行）
 
-    private void InitializeQuickHotkeyRow(int index, HotkeySlot slot, string commandName, string logName, string initialText, bool initialRegistered)
+    private void InitializeQuickHotkeyRow(int index, HotkeySlot slot, string commandName, string logName, string initialText, string runtimeInitialText, bool initialRegistered)
     {
         var row = new QuickHotkeyRow
         {
@@ -3826,7 +3919,7 @@ internal sealed class SettingsWindow : Window
             LogName = logName,
             InitialRegistered = initialRegistered,
         };
-        row.InitialGesture = HotkeyGesture.TryParse(initialText, out HotkeyGesture initialGesture, out _)
+        row.InitialGesture = HotkeyGesture.TryParse(runtimeInitialText, out HotkeyGesture initialGesture, out _)
             ? initialGesture
             : null;
 
@@ -4244,9 +4337,16 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        if (_recording)
+        {
+            StopRecording(restoreOriginal: true);
+        }
+
         _themeMode = mode;
         UpdateThemeButtonVisuals();
         AppLog.Info($"settings theme-mode selected={AppThemeModes.ToSettingsValue(mode)}");
+        // v0.24：切换外观主题立即预览（不写盘）；取消/关闭时由 App 还原已保存主题。
+        _previewTheme?.Invoke(mode);
     }
 
     private void UpdateThemeButtonVisuals() => ApplySegmentState(_themeButtons, _themeMode);
@@ -4258,9 +4358,24 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        if (_recording)
+        {
+            StopRecording(restoreOriginal: true);
+        }
+
         _uiLanguage = language;
         UpdateUiLanguageButtonVisuals();
         AppLog.Info($"settings ui-language selected={UiLanguages.ToSettingsValue(language)}");
+        if (language == Loc.Language)
+        {
+            return;
+        }
+
+        // v0.24：切换界面语言立即预览。设置窗口全部文案在构造时本地化，这里保存草稿/页面/滚动/位置状态后关闭，
+        // 由 App 切换全局语言、刷新其它已打开窗口并以草稿重开设置窗口（不改写 settings.json）。
+        PendingRestartState = CaptureRestartState();
+        RequestedPreviewLanguage = language;
+        Close();
     }
 
     private void UpdateUiLanguageButtonVisuals() => ApplySegmentState(_uiLanguageButtons, _uiLanguage);
@@ -4392,6 +4507,7 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        _fullscreenHotkeyAutoDisable = false;
         string text = _fullscreenHotkeyBox.Text.Trim();
         if (text.Length == 0)
         {
@@ -4404,7 +4520,7 @@ internal sealed class SettingsWindow : Window
         if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
         {
             _fullscreenHotkeyAvailable = false;
-            ShowFullscreenBanner(Loc.F($"全屏热键无效：{parseError}"), danger: true);
+            ShowFullscreenBanner(Loc.F($"全屏热键无效：{parseError}。") + Loc.T("请更换可用热键，或点击“清空”后保存。"), danger: true);
             SetFullscreenHotkeyPill(Loc.T("热键无效 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
@@ -4413,7 +4529,7 @@ internal sealed class SettingsWindow : Window
         if (conflict is not null)
         {
             _fullscreenHotkeyAvailable = false;
-            ShowFullscreenBanner(conflict.Message + Loc.T("请更换。"), danger: true);
+            ShowFullscreenBanner(conflict.Message + Loc.T("请更换可用热键，或点击“清空”后保存。"), danger: true);
             SetFullscreenHotkeyPill(Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.Fullscreen))}冲突 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
@@ -4448,10 +4564,18 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        // v0.24：打开设置时即已占用/未注册成功且用户未改动的槽位不再卡住保存；保存时自动留空禁用并提示。
+        if (HotkeyOccupancyRules.IsInitialUnavailableUnchanged(_initialFullscreenRegistered, _initialFullscreenGesture, gesture, probe.Available))
+        {
+            _fullscreenHotkeyAvailable = true;
+            _fullscreenHotkeyAutoDisable = true;
+            ShowFullscreenBanner(Loc.F($"当前全屏热键 {display} 被占用，无法注册；保存时将自动禁用该热键并留空，其它设置仍可正常保存。可更换可用热键。"), danger: false);
+            SetFullscreenHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
         _fullscreenHotkeyAvailable = false;
-        string message = sameAsInitial && !_initialFullscreenRegistered
-            ? Loc.F($"当前全屏热键 {display} 被占用，无法注册，请更换或留空禁用")
-            : Loc.F($"全屏热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用");
+        string message = Loc.F($"全屏热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换可用热键，或点击“清空”后保存。");
         ShowFullscreenBanner(message, danger: true);
         SetFullscreenHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
     }
@@ -4463,6 +4587,7 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        _fixedRegionHotkeyAutoDisable = false;
         string text = _fixedRegionHotkeyBox.Text.Trim();
         if (text.Length == 0)
         {
@@ -4475,7 +4600,7 @@ internal sealed class SettingsWindow : Window
         if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
         {
             _fixedRegionHotkeyAvailable = false;
-            ShowFixedRegionBanner(Loc.F($"固定区域热键无效：{parseError}"), danger: true);
+            ShowFixedRegionBanner(Loc.F($"固定区域热键无效：{parseError}。") + Loc.T("请更换可用热键，或点击“清空”后保存。"), danger: true);
             SetFixedRegionHotkeyPill(Loc.T("热键无效 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
@@ -4484,7 +4609,7 @@ internal sealed class SettingsWindow : Window
         if (conflict is not null)
         {
             _fixedRegionHotkeyAvailable = false;
-            ShowFixedRegionBanner(conflict.Message + Loc.T("请更换。"), danger: true);
+            ShowFixedRegionBanner(conflict.Message + Loc.T("请更换可用热键，或点击“清空”后保存。"), danger: true);
             SetFixedRegionHotkeyPill(Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.FixedRegion))}冲突 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
@@ -4519,10 +4644,18 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        // v0.24：打开设置时即已占用/未注册成功且用户未改动的槽位不再卡住保存；保存时自动留空禁用并提示。
+        if (HotkeyOccupancyRules.IsInitialUnavailableUnchanged(_initialFixedRegionRegistered, _initialFixedRegionGesture, gesture, probe.Available))
+        {
+            _fixedRegionHotkeyAvailable = true;
+            _fixedRegionHotkeyAutoDisable = true;
+            ShowFixedRegionBanner(Loc.F($"当前固定区域热键 {display} 被占用，无法注册；保存时将自动禁用该热键并留空，其它设置仍可正常保存。可更换可用热键。"), danger: false);
+            SetFixedRegionHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
         _fixedRegionHotkeyAvailable = false;
-        string message = sameAsInitial && !_initialFixedRegionRegistered
-            ? Loc.F($"当前固定区域热键 {display} 被占用，无法注册，请更换或留空禁用")
-            : Loc.F($"固定区域热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用");
+        string message = Loc.F($"固定区域热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换可用热键，或点击“清空”后保存。");
         ShowFixedRegionBanner(message, danger: true);
         SetFixedRegionHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
     }
@@ -4534,6 +4667,7 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        _gifHotkeyAutoDisable = false;
         string text = _gifHotkeyBox.Text.Trim();
         if (text.Length == 0)
         {
@@ -4546,7 +4680,7 @@ internal sealed class SettingsWindow : Window
         if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
         {
             _gifHotkeyAvailable = false;
-            ShowGifBanner(Loc.F($"GIF 录屏热键无效：{parseError}"), danger: true);
+            ShowGifBanner(Loc.F($"GIF 录屏热键无效：{parseError}。") + Loc.T("请更换可用热键，或点击“清空”后保存。"), danger: true);
             SetGifHotkeyPill(Loc.T("热键无效 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
@@ -4555,7 +4689,7 @@ internal sealed class SettingsWindow : Window
         if (conflict is not null)
         {
             _gifHotkeyAvailable = false;
-            ShowGifBanner(conflict.Message + Loc.T("请更换。"), danger: true);
+            ShowGifBanner(conflict.Message + Loc.T("请更换可用热键，或点击“清空”后保存。"), danger: true);
             SetGifHotkeyPill(Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.Gif))}冲突 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
@@ -4590,10 +4724,18 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        // v0.24：打开设置时即已占用/未注册成功且用户未改动的槽位不再卡住保存；保存时自动留空禁用并提示。
+        if (HotkeyOccupancyRules.IsInitialUnavailableUnchanged(_initialGifRegistered, _initialGifGesture, gesture, probe.Available))
+        {
+            _gifHotkeyAvailable = true;
+            _gifHotkeyAutoDisable = true;
+            ShowGifBanner(Loc.F($"当前 GIF 录屏热键 {display} 被占用，无法注册；保存时将自动禁用该热键并留空，其它设置仍可正常保存。可更换可用热键。"), danger: false);
+            SetGifHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
         _gifHotkeyAvailable = false;
-        string message = sameAsInitial && !_initialGifRegistered
-            ? Loc.F($"当前 GIF 录屏热键 {display} 被占用，无法注册，请更换或留空禁用")
-            : Loc.F($"GIF 录屏热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用");
+        string message = Loc.F($"GIF 录屏热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换可用热键，或点击“清空”后保存。");
         ShowGifBanner(message, danger: true);
         SetGifHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
     }
@@ -4605,6 +4747,7 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        row.AutoDisable = false;
         string text = row.Box.Text.Trim();
         if (text.Length == 0)
         {
@@ -4617,7 +4760,7 @@ internal sealed class SettingsWindow : Window
         if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
         {
             row.Available = false;
-            ShowQuickBanner(row, Loc.F($"{row.CommandName}热键无效：{parseError}"), danger: true);
+            ShowQuickBanner(row, Loc.F($"{row.CommandName}热键无效：{parseError}。") + Loc.T("请更换可用热键，或点击“清空”后保存。"), danger: true);
             SetQuickHotkeyPill(row, Loc.T("热键无效 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
@@ -4626,8 +4769,8 @@ internal sealed class SettingsWindow : Window
         if (conflict is not null)
         {
             row.Available = false;
-            ShowQuickBanner(row, conflict.Message + Loc.T("请更换。"), danger: true);
-            SetQuickHotkeyPill(row, Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, row.Slot))}冲突"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            ShowQuickBanner(row, conflict.Message + Loc.T("请更换可用热键，或点击“清空”后保存。"), danger: true);
+            SetQuickHotkeyPill(row, Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, row.Slot))}冲突 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             return;
         }
 
@@ -4661,10 +4804,18 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        // v0.24：打开设置时即已占用/未注册成功且用户未改动的槽位不再卡住保存；保存时自动留空禁用并提示。
+        if (HotkeyOccupancyRules.IsInitialUnavailableUnchanged(row.InitialRegistered, row.InitialGesture, gesture, probe.Available))
+        {
+            row.Available = true;
+            row.AutoDisable = true;
+            ShowQuickBanner(row, Loc.F($"当前{row.CommandName}热键 {display} 被占用，无法注册；保存时将自动禁用该热键并留空，其它设置仍可正常保存。可更换可用热键。"), danger: false);
+            SetQuickHotkeyPill(row, Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
         row.Available = false;
-        string message = sameAsInitial && !row.InitialRegistered
-            ? Loc.F($"当前{row.CommandName}热键 {display} 被占用，无法注册，请更换或留空禁用")
-            : Loc.F($"{row.CommandName}热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用");
+        string message = Loc.F($"{row.CommandName}热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换可用热键，或点击“清空”后保存。");
         ShowQuickBanner(row, message, danger: true);
         SetQuickHotkeyPill(row, Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
     }
@@ -4799,7 +4950,7 @@ internal sealed class SettingsWindow : Window
         if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
         {
             _hotkeyAvailable = false;
-            ShowHotkeyBanner(Loc.F($"热键无效：{parseError}"), danger: true);
+            ShowHotkeyBanner(Loc.F($"热键无效：{parseError}。") + Loc.T("请更换可用热键。"), danger: true);
             SetHotkeyPill(Loc.T("热键无效 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             _saveButton.IsEnabled = false;
             return;
@@ -4809,7 +4960,7 @@ internal sealed class SettingsWindow : Window
         if (conflict is not null)
         {
             _hotkeyAvailable = false;
-            ShowHotkeyBanner(conflict.Message + Loc.T("请更换。"), danger: true);
+            ShowHotkeyBanner(conflict.Message + Loc.T("请更换可用热键。"), danger: true);
             SetHotkeyPill(Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.Primary))}冲突 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
             _saveButton.IsEnabled = false;
             return;
@@ -4847,10 +4998,19 @@ internal sealed class SettingsWindow : Window
             return;
         }
 
+        // v0.24：主热键不支持留空（模型要求必填）。打开设置时即被占用且未改动时，不再禁用保存；
+        // 保存时保留原热键设置（暂不生效）并提示，其它设置照常保存。
+        if (HotkeyOccupancyRules.IsInitialUnavailableUnchanged(_initialHotkeyRegistered, _initialHotkeyGesture, gesture, probe.Available))
+        {
+            _hotkeyAvailable = true;
+            ShowHotkeyBanner(Loc.F($"当前热键 {display} 被占用，无法注册；保存时将保留该热键设置但暂不生效，其它设置仍可正常保存。可更换可用热键。"), danger: false);
+            SetHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            _saveButton.IsEnabled = true;
+            return;
+        }
+
         _hotkeyAvailable = false;
-        string message = sameAsInitial && !_initialHotkeyRegistered
-            ? Loc.F($"当前热键 {display} 被占用，无法注册，请更换")
-            : Loc.F($"热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换其他热键");
+        string message = Loc.F($"热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换其他热键。");
         ShowHotkeyBanner(message, danger: true);
         SetHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
         _saveButton.IsEnabled = false;
@@ -5154,6 +5314,8 @@ internal sealed class SettingsWindow : Window
         }
 
         UpdateFontPreview();
+        // v0.24：输入/切换界面字体立即预览（不写盘）；取消/关闭时由 App 还原已保存字体。
+        _previewFont?.Invoke(_fontBox.Text);
         OpenFontPopup(_fontBox.Text);
     }
 
@@ -5318,6 +5480,7 @@ internal sealed class SettingsWindow : Window
         _fontSyncing = false;
         _fontPopup.IsOpen = false;
         UpdateFontPreview();
+        _previewFont?.Invoke(_fontBox.Text);
         _fontBox.Focus();
     }
 
@@ -5329,6 +5492,7 @@ internal sealed class SettingsWindow : Window
         _fontSyncing = false;
         _fontPopup.IsOpen = false;
         UpdateFontPreview();
+        _previewFont?.Invoke(_fontBox.Text);
         _fontBox.Focus();
     }
 
@@ -5566,6 +5730,100 @@ internal sealed class SettingsWindow : Window
         }
     }
 
+    // ------------------------------------------------------------------ v0.24 预览重开状态（语言切换 / 草稿保持）
+
+    /// <summary>从当前控件读取未校验草稿（保留原始输入文本与所有选中态），供语言预览重开时保持。</summary>
+    private AppSettings BuildDraftSettings()
+    {
+        int threshold = int.TryParse(_thresholdBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedThreshold)
+            ? parsedThreshold
+            : AppSettings.DefaultSnapThresholdPx;
+        var draft = new AppSettings
+        {
+            Hotkey = _hotkeyBox.Text,
+            SaveDirectory = _saveDirBox.Text,
+            Autostart = _autostartBox.IsChecked == true,
+            Magnifier = _magnifierBox.IsChecked == true,
+            Snap = _snapBox.IsChecked == true,
+            SnapThresholdPx = threshold,
+            ToolbarLabels = _toolbarLabelsBox.IsChecked == true,
+            UiFont = _fontBox.Text,
+            FileNameTemplate = _fileNameTemplateBox.Text,
+            CaptureDelaySeconds = _delaySeconds,
+            FullscreenHotkey = _fullscreenHotkeyBox.Text,
+            IncludeCursor = _includeCursorBox.IsChecked == true,
+            HidePinsOnCapture = _hidePinsBox.IsChecked == true,
+            HistoryEnabled = _historyEnabledBox.IsChecked == true,
+            CopyOnSave = _copyOnSaveBox.IsChecked == true,
+            AutoSaveOnCopy = _autoSaveOnCopyBox.IsChecked == true,
+            MosaicStyle = _mosaicStyle,
+            MosaicSize = _mosaicSize,
+            TextSize = _textSize,
+            TextBackground = _textBackground,
+            WatermarkEnabled = _watermarkEnabledBox.IsChecked == true,
+            WatermarkText = _watermarkTextBox.Text,
+            WatermarkPosition = _watermarkPosition,
+            WatermarkOpacity = _watermarkOpacity,
+            FixedRegionHotkey = _fixedRegionHotkeyBox.Text,
+            FixedRegion = _fixedRegion,
+            OcrLanguage = _ocrLanguage,
+            RestorePinsOnStartup = _restorePinsOnStartupBox.IsChecked == true,
+            SaveFormat = _saveFormat,
+            ImageQuality = _imageQuality,
+            CaptureSaveHotkey = _quickRows[0].Box.Text,
+            CapturePinHotkey = _quickRows[1].Box.Text,
+            CaptureOcrHotkey = _quickRows[2].Box.Text,
+            CustomCommandEnabled = _customCommandEnabledBox.IsChecked == true,
+            CustomCommand = _customCommandBox.Text,
+            CustomCommandTrigger = _customCommandTrigger,
+            ImageHostEnabled = _imageHostEnabledBox.IsChecked == true,
+            ImageHostUrl = _imageHostUrlBox.Text,
+            ImageHostHeaders = _imageHostHeadersBox.Text.Replace("\r\n", "\n"),
+            ImageHostField = _imageHostFieldBox.Text,
+            ImageHostLinkPath = _imageHostLinkPathBox.Text,
+            ImageHostTrigger = _imageHostTrigger,
+            ThemeMode = _themeMode,
+            UiLanguage = _uiLanguage,
+            GifHotkey = _gifHotkeyBox.Text,
+            GifFps = _gifFps,
+            GifMaxSeconds = _gifMaxSeconds,
+            GifScalePercent = _gifScalePercent,
+            AutoUpdateCheck = _autoUpdateCheckBox.IsChecked == true,
+            UpdateFeedUrl = _updateFeedUrlBox.Text,
+            UpdateSkippedVersion = _updateSkippedVersion,
+            LastUpdateCheck = _updateLastCheck,
+            CustomColor = _customColor,
+            RecentCustomColors = _recentCustomColors,
+        };
+        return draft;
+    }
+
+    private SettingsWindowRestartState CaptureRestartState()
+    {
+        double[] vertical = new double[_pageViews.Length];
+        double[] horizontal = new double[_pageViews.Length];
+        for (int i = 0; i < _pageViews.Length; i++)
+        {
+            if (_pageViews[i] is ScrollViewer scroll)
+            {
+                vertical[i] = scroll.VerticalOffset;
+                horizontal[i] = scroll.HorizontalOffset;
+            }
+        }
+
+        return new SettingsWindowRestartState(
+            BuildDraftSettings(),
+            (int)_currentPage,
+            vertical,
+            horizontal,
+            Left,
+            Top,
+            _thresholdBox.Text,
+            _updateFeedUrlBox.Text,
+            _updateStatusMessage,
+            _errorText.Visibility == Visibility.Visible ? _errorText.Text : string.Empty);
+    }
+
     // ------------------------------------------------------------------ 保存
 
     private void OnSave()
@@ -5591,7 +5849,7 @@ internal sealed class SettingsWindow : Window
 
         if (!_hotkeyAvailable)
         {
-            string message = Loc.F($"热键 {gesture.ToDisplayString()} 不可用（被占用），已禁止保存该热键；请更换其他热键。原热键保持不变，未保存任何更改。");
+            string message = Loc.F($"热键 {gesture.ToDisplayString()} 不可用（被占用），已禁止保存该热键；请更换其他可用热键。原热键保持不变，未保存任何更改。");
             SelectPage(SettingsPage.Hotkey, focusPrimary: false);
             ShowError(message);
             _hotkeyBox.Focus();
@@ -5628,14 +5886,18 @@ internal sealed class SettingsWindow : Window
 
             if (!_fullscreenHotkeyAvailable)
             {
-                string message = Loc.F($"全屏截图热键 {parsedFullscreen.ToDisplayString()} 不可用（被占用或与截图热键冲突），已禁止保存；请更换全屏热键或留空禁用。原热键保持不变，未保存任何更改。");
+                string message = Loc.F($"全屏截图热键 {parsedFullscreen.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换可用热键，或点击“清空”后保存。原热键保持不变，未保存任何更改。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
                 ShowError(message);
                 _fullscreenHotkeyBox.Focus();
                 return;
             }
 
-            fullscreenGesture = parsedFullscreen;
+            // v0.24：打开设置时已占用且未改动的槽位，保存时自动留空禁用（不注册），由 App 返回禁用提示。
+            if (!_fullscreenHotkeyAutoDisable)
+            {
+                fullscreenGesture = parsedFullscreen;
+            }
         }
 
         // v0.16 固定区域热键：可为空（禁用）；非空时需格式有效、与其它热键不冲突且可用。
@@ -5668,14 +5930,18 @@ internal sealed class SettingsWindow : Window
 
             if (!_fixedRegionHotkeyAvailable)
             {
-                string message = Loc.F($"固定区域截图热键 {parsedFixedRegion.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换固定区域热键或留空禁用。原热键保持不变，未保存任何更改。");
+                string message = Loc.F($"固定区域截图热键 {parsedFixedRegion.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换可用热键，或点击“清空”后保存。原热键保持不变，未保存任何更改。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
                 ShowError(message);
                 _fixedRegionHotkeyBox.Focus();
                 return;
             }
 
-            fixedRegionGesture = parsedFixedRegion;
+            // v0.24：打开设置时已占用且未改动的槽位，保存时自动留空禁用（不注册），由 App 返回禁用提示。
+            if (!_fixedRegionHotkeyAutoDisable)
+            {
+                fixedRegionGesture = parsedFixedRegion;
+            }
         }
 
         // v0.18 快捷动作热键（可为空禁用；非空时需格式有效、与其它五个热键不冲突且可用）。
@@ -5714,14 +5980,18 @@ internal sealed class SettingsWindow : Window
 
             if (!row.Available)
             {
-                string message = Loc.F($"{row.CommandName}热键 {parsedQuick.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换或留空禁用。原热键保持不变，未保存任何更改。");
+                string message = Loc.F($"{row.CommandName}热键 {parsedQuick.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换可用热键，或点击“清空”后保存。原热键保持不变，未保存任何更改。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
                 ShowError(message);
                 row.Box.Focus();
                 return;
             }
 
-            quickGestures[i] = parsedQuick;
+            // v0.24：打开设置时已占用且未改动的槽位，保存时自动留空禁用（不注册），由 App 返回禁用提示。
+            if (!row.AutoDisable)
+            {
+                quickGestures[i] = parsedQuick;
+            }
         }
 
         HotkeyGesture? gifGesture = null;
@@ -5753,14 +6023,18 @@ internal sealed class SettingsWindow : Window
 
             if (!_gifHotkeyAvailable)
             {
-                string message = Loc.F($"GIF 录屏热键 {parsedGif.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换或留空禁用。原热键保持不变，未保存任何更改。");
+                string message = Loc.F($"GIF 录屏热键 {parsedGif.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换可用热键，或点击“清空”后保存。原热键保持不变，未保存任何更改。");
                 SelectPage(SettingsPage.Hotkey, focusPrimary: false);
                 ShowError(message);
                 _gifHotkeyBox.Focus();
                 return;
             }
 
-            gifGesture = parsedGif;
+            // v0.24：打开设置时已占用且未改动的槽位，保存时自动留空禁用（不注册），由 App 返回禁用提示。
+            if (!_gifHotkeyAutoDisable)
+            {
+                gifGesture = parsedGif;
+            }
         }
 
         if (!SettingsCodec.TryNormalizeWatermarkText(_watermarkTextBox.Text, out string watermarkText))
@@ -5937,6 +6211,8 @@ internal sealed class SettingsWindow : Window
             UpdateFeedUrl = normalizedUpdateFeedUrl,
             UpdateSkippedVersion = _updateSkippedVersion,
             LastUpdateCheck = _updateLastCheck,
+            CustomColor = _customColor,
+            RecentCustomColors = _recentCustomColors,
         };
 
         SettingsApplyResult result;

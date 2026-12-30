@@ -7,9 +7,9 @@ public class V09AboutAndCatalogTests
     [Fact]
     public void Brand_CurrentVersion_ExposesAuthorAndVersion()
     {
-        Assert.Equal("0.23.0", AppBrand.Version);
+        Assert.Equal("0.24.0", AppBrand.Version);
         Assert.Equal("chengshx", AppBrand.Author);
-        Assert.Equal("便捷截屏小工具 v0.23.0", AppBrand.AboutTitle);
+        Assert.Equal("便捷截屏小工具 v0.24.0", AppBrand.AboutTitle);
         Assert.Equal("便捷截屏小工具", AppBrand.Name);
     }
 

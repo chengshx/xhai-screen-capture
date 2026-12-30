@@ -274,7 +274,8 @@ public static class HotkeySetRules
         HotkeyGesture? newQuickSave,
         HotkeyGesture? newQuickPin,
         HotkeyGesture? newQuickOcr,
-        HotkeyGesture? newGif)
+        HotkeyGesture? newGif,
+        IReadOnlyCollection<HotkeySlot>? skipRegister = null)
     {
         bool anyValueChanged = newPrimary != oldPrimary
             || newFullscreen != oldFullscreen
@@ -307,7 +308,7 @@ public static class HotkeySetRules
                 unregister.Add(slot);
             }
 
-            if (newGestures[i] is HotkeyGesture newGesture)
+            if (newGestures[i] is HotkeyGesture newGesture && (skipRegister is null || !skipRegister.Contains(slot)))
             {
                 register.Add(new HotkeyRegistrationTarget(slot, newGesture));
             }
@@ -320,4 +321,40 @@ public static class HotkeySetRules
 
         return new HotkeySetTransition(true, unregister.AsReadOnly(), register.AsReadOnly(), rollback.AsReadOnly());
     }
+}
+
+/// <summary>
+/// v0.24 热键占用与设置保存策略（纯逻辑，供设置页校验与 App 保存预处理共用）：
+/// - 打开设置时即已占用/未注册成功且用户未改动的槽位不再阻塞保存：可选槽位保存时自动留空禁用并提示；
+///   主热键模型不支持留空，保留原值但跳过注册并提示；
+/// - 用户主动输入/录制的新热键仍按原有可用性校验拦截，不在此策略范围。
+/// </summary>
+public static class HotkeyOccupancyRules
+{
+    /// <summary>设置页：初始已配置但未注册成功、当前文本未改动且探测仍不可用。</summary>
+    public static bool IsInitialUnavailableUnchanged(bool initialRegistered, HotkeyGesture? initialGesture, HotkeyGesture? currentGesture, bool probeAvailable) =>
+        !initialRegistered
+        && initialGesture is HotkeyGesture initial
+        && currentGesture is HotkeyGesture current
+        && current == initial
+        && !probeAvailable;
+
+    /// <summary>保存预处理（可选槽位）：旧槽位未注册成功、请求值未改变且探测仍不可用 → 自动留空禁用。</summary>
+    public static bool ShouldAutoDisableUnavailableUnchanged(bool oldRegistered, HotkeyGesture? oldGesture, HotkeyGesture? requestedGesture, bool probeAvailable) =>
+        !oldRegistered
+        && oldGesture is HotkeyGesture old
+        && requestedGesture is HotkeyGesture requested
+        && requested == old
+        && !probeAvailable;
+
+    /// <summary>保存预处理（可选槽位）：旧槽位未注册成功且请求值已为空 → 视为自动禁用（留空并提示）。</summary>
+    public static bool ShouldAutoDisableCleared(bool oldRegistered, HotkeyGesture? oldGesture, HotkeyGesture? requestedGesture) =>
+        !oldRegistered && oldGesture is HotkeyGesture && requestedGesture is null;
+
+    /// <summary>主热键：旧主热键未注册成功、请求值未改变且探测仍不可用 → 跳过注册（保留原值并提示）。</summary>
+    public static bool ShouldSkipPrimaryRegistration(bool oldRegistered, HotkeyGesture oldGesture, HotkeyGesture? requestedGesture, bool probeAvailable) =>
+        !oldRegistered
+        && requestedGesture is HotkeyGesture requested
+        && requested == oldGesture
+        && !probeAvailable;
 }

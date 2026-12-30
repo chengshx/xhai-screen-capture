@@ -14,20 +14,22 @@ using ShapePath = System.Windows.Shapes.Path;
 namespace XhaiScreenCapture.App.Overlay;
 
 /// <summary>
-/// 选区工具栏（v0.6 放大版，v0.10 逻辑分组，v0.11 两行锚定，v0.12 宽度收缩 + 第二行均布）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字）。
+/// 选区工具栏（v0.6 放大版，v0.10 逻辑分组，v0.11 两行锚定，v0.12 宽度收缩，v0.24 两行左对齐紧挨排列 + 操作组右对齐）：矢量图标按钮（工具 / 5 色 / 3 档线宽 / 撤销 / 重做 / 保存 / 完成 / 长截图 / 贴图 / 提取文字 / 自动打码 / 识别二维码）。
 /// - v0.6 按 ToolbarLayout 统一放大：按钮 46×44 DIP、图标 26 DIP、颜色块 20 DIP、标签字号 14 DIP、
 ///   分隔线 2×26 DIP、圆角 16/10 DIP、面板内边距 10/7 DIP（相对 v0.5 约 1.4 倍，便于触控/点击）；
 /// - 默认显示中文标签（图标 + 中文名），设置开关 toolbarLabels 可切回仅图标 + ToolTip；
 /// - v0.10：每个逻辑组是独立水平 StackPanel（组内绝不换行）：工具拆为 形状（矩形/椭圆/箭头/直线）、
-///   画笔高亮（画笔/高亮）、序号文字（序号/文字）、马赛克（马赛克/区域马赛克）四个子组；颜色（5 色）、线宽（3 档）、
+///   画笔高亮（画笔/高亮）、序号文字（序号/文字）、马赛克（马赛克/区域马赛克）四个子组；颜色（5 色 + 自定义）、线宽（3 档）、
 ///   撤销重做、捕获扩展（长截图/贴图/提取文字）各自整组；分隔线归属前一组（工具末尾、颜色、线宽、撤销重做尾随），
 ///   操作组（保存/完成/取消）含自身左侧分隔线；
 /// - v0.11：默认标签模式两行锚定布局——第 1 行工具 + 捕获扩展组；第 2 行颜色/线宽/撤销重做 + 操作组；
 ///   行间距 ToolbarLayout.RowGapDip=8 DIP（总高 112 DIP），纯图标单行不变，窄宽度按组流式回退；
 /// - v0.12：默认标签两行时工具栏宽度按内容收缩（不再固定 1460 铺满；取两行自然宽较大者 + 边框内边距，实测约 1306 DIP），
-///   第 1 行工具组与捕获扩展组仅隔正常分隔线（无大空洞）；第 2 行颜色/线宽/撤销重做/操作组在同一内容宽内 space-between
-///   均布（剩余宽度平均分摊为 3 个相等组间距），操作组仍位于右端；纯图标单行宽度/布局保持 v0.11 不变；
-///   窄可用宽度回退流式换行（不强求均布）。由内部 ToolbarPanel 测量实际分组宽度并按 Core 同构算法排布；
+///   第 1 行工具组与捕获扩展组仅隔正常分隔线（无大空洞）；v0.24 两行均改为从左到右紧挨排列（不做两端对齐/均布/
+///   右对齐）：第 1 行 11 工具 + 长截图/贴图/提取文字/自动打码/识别二维码左对齐紧挨排列；第 2 行颜色/线宽/撤销重做
+///   左对齐紧挨排列，保存/完成/取消操作组默认右对齐贴第二行右端（与第一行右端对齐），中间空白保留；
+///   纯图标单行宽度/布局保持 v0.17 不变；窄可用宽度回退流式换行。
+///   由内部 ToolbarPanel 测量实际分组宽度并按 Core 同构算法排布；
 /// - 保留所有原有 AutomationProperties.Name 与点击/快捷键行为。
 /// </summary>
 internal sealed class ToolbarControl : Border
@@ -56,13 +58,12 @@ internal sealed class ToolbarControl : Border
     }
 
     /// <summary>
-    /// v0.12 工具栏分组排布面板（子项固定 9 组：0..3 工具子组、4 颜色、5 线宽、6 撤销重做、7 捕获扩展、8 操作组）。
-    /// 默认标签模式在两行可容纳时：工具栏宽度按内容收缩到 max(第 1 行自然宽, 第 2 行自然宽)（约 1306 DIP 实测），
-    /// 第 1 行工具子组从左排列、捕获扩展组紧接右端（仅正常分隔线间距）；第 2 行 4 组（颜色/线宽/撤销重做/操作组）
-    /// 在收缩后的内容宽内 space-between 均布（剩余宽度平均分摊到 3 个组间距，操作组仍贴右端）；
-    /// 两行间距 RowGapDip=8。纯图标或窄宽度时保持最大可用宽并按组流式换行（标签：捕获扩展紧跟工具子组；
-    /// 纯图标：保持工具→颜色→线宽→撤销重做→捕获扩展顺序，工具栏宽度/布局与 v0.11 一致），操作组固定最后一行右侧；
-    /// 组内绝不换行。使用子项实际 DesiredSize 宽度计算（与 Core ToolbarLayout.ComputeLayout 同构），
+    /// v0.24 工具栏分组排布面板（子项固定 9 组：0..3 工具子组、4 颜色、5 线宽、6 撤销重做、7 捕获扩展（长截图/贴图/提取文字/自动打码/识别二维码）、8 操作组）。
+    /// 默认标签模式在两行可容纳时：工具栏宽度按内容收缩到 max(第 1 行自然宽, 第 2 行自然宽)（实测约 1646 DIP，即第 1 行），
+    /// 第 1 行工具子组、捕获扩展组从左到右紧挨排列（不贴右端）；第 2 行左侧颜色/线宽/撤销重做从左到右紧挨排列，
+    /// 操作组默认右对齐贴第二行右端（与第一行右端对齐），左侧组与操作组之间空白保留；两行间距 RowGapDip=8。纯图标或窄宽度时保持最大可用宽
+    /// 并按组流式换行（标签：工具→捕获扩展→颜色→线宽→撤销重做；纯图标：保持原顺序，工具栏宽度/布局与 v0.17 一致），
+    /// 操作组固定最后一行右侧；组内绝不换行。使用子项实际 DesiredSize 宽度计算（与 Core ToolbarLayout.ComputeLayout 同构），
     /// 确保字体/文字宽度变化下不重叠。
     /// </summary>
     private sealed class ToolbarPanel : Panel
@@ -198,7 +199,7 @@ internal sealed class ToolbarControl : Border
                 bool twoRow = width + 0.01 >= tools + capture && width + 0.01 >= secondLeft + actions;
                 if (twoRow)
                 {
-                    // 第 1 行：工具子组左起依次排列；捕获扩展组位于右端（内容宽取两行自然宽较大者时紧邻工具组，仅隔分隔线）。
+                    // 第 1 行：工具子组与捕获扩展组从左到右紧挨排列（不贴右端）。
                     double x = 0;
                     for (int i = 0; i <= 3; i++)
                     {
@@ -206,20 +207,18 @@ internal sealed class ToolbarControl : Border
                         x += w[i];
                     }
 
-                    _rects[7] = new Rect(Math.Max(0, width - capture), 0, capture, rowHeight);
+                    _rects[7] = new Rect(x, 0, capture, rowHeight);
 
-                    // 第 2 行：4 组 space-between 均布（剩余宽度平均分摊到 3 个组间距），操作组仍贴右端。
-                    double row2Natural = secondLeft + actions;
-                    double justifyContentGap = Math.Max(0, width - row2Natural) / 3.0;
+                    // 第 2 行：左侧颜色/线宽/撤销重做从左到右紧挨排列；操作组默认右对齐贴第二行右端（中间空白保留）。
                     double row1Top = rowHeight + rowGap;
                     x = 0;
                     for (int i = 4; i <= 6; i++)
                     {
                         _rects[i] = new Rect(x, row1Top, w[i], rowHeight);
-                        x += w[i] + justifyContentGap;
+                        x += w[i];
                     }
 
-                    _rects[8] = new Rect(Math.Max(0, width - actions), row1Top, actions, rowHeight);
+                    _rects[8] = new Rect(Math.Max(x, width - actions), row1Top, actions, rowHeight);
                     return rowHeight * 2 + rowGap;
                 }
             }
@@ -261,6 +260,9 @@ internal sealed class ToolbarControl : Border
     private readonly Button _redoButton;
     private readonly StackPanel _actionsPanel;
     private readonly Button _cancelButton;
+    private Button _customColorButton = null!;
+    private Border _customColorSwatch = null!;
+    private RgbColor _customColor = CustomColorRules.DefaultCustomColor;
     private bool _showLabels;
 
     public ToolbarControl()
@@ -281,9 +283,10 @@ internal sealed class ToolbarControl : Border
             Focusable = false,
         };
 
-        // 子项顺序固定为 0..3 工具子组、4 颜色、5 线宽、6 撤销重做、7 捕获扩展、8 操作组（ToolbarPanel 按此索引排布）。
-        // v0.10：每个逻辑组是独立水平 StackPanel（组内不换行）；v0.11：标签模式两行锚定（第 1 行工具 + 右侧捕获扩展，
-        // 第 2 行颜色/线宽/撤销重做 + 右侧操作组），行间距 RowGapDip=8；窄宽度/纯图标回退为按组流式换行。
+        // 子项顺序固定为 0..3 工具子组、4 颜色、5 线宽、6 撤销重做、7 捕获扩展（长截图/贴图/提取文字/自动打码/识别二维码）、
+        // 8 操作组（ToolbarPanel 按此索引排布）。
+        // v0.10：每个逻辑组是独立水平 StackPanel（组内不换行）；v0.11：标签模式两行锚定（第 1 行工具 + 捕获扩展，
+        // 第 2 行颜色/线宽/撤销重做 + 操作组），行间距 RowGapDip=8；v0.24：两行左对齐紧挨排列、右侧留空。
         AddToolGroups(_panel);
         _panel.Children.Add(CreateColorGroup());
         _panel.Children.Add(CreateWidthGroup());
@@ -318,9 +321,32 @@ internal sealed class ToolbarControl : Border
         UpdateState(ToolKind.Rectangle, RgbColor.Red, StrokeWidthTier.Medium, canUndo: false, canRedo: false);
     }
 
+    /// <summary>v0.24：当前自定义颜色（工具栏「自定义」按钮显示的颜色）。</summary>
+    public RgbColor CustomColor => _customColor;
+
+    /// <summary>v0.24：更新自定义颜色按钮的色点与提示（选中态由 UpdateState 的 customSelected 决定）。</summary>
+    public void SetCustomColor(RgbColor color)
+    {
+        _customColor = color;
+        _customColorSwatch.Background = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+        if (_customColorButton.ToolTip is ToolTip tip)
+        {
+            tip.Content = $"{Loc.T("自定义颜色")} {color.ToHex()}";
+        }
+        else
+        {
+            AppTheme.SetToolTip(_customColorButton, $"{Loc.T("自定义颜色")} {color.ToHex()}");
+        }
+
+        AutomationProperties.SetHelpText(_customColorButton, color.ToHex());
+    }
+
     public event Action<ToolKind>? ToolSelected;
 
     public event Action<RgbColor>? ColorSelected;
+
+    /// <summary>v0.24：点击「自定义」颜色按钮（由覆盖层打开自定义颜色选择器）。</summary>
+    public event Action? CustomColorClicked;
 
     public event Action<StrokeWidthTier>? WidthSelected;
 
@@ -387,20 +413,26 @@ internal sealed class ToolbarControl : Border
         }
     }
 
-    public void UpdateState(ToolKind activeTool, RgbColor activeColor, StrokeWidthTier activeWidth, bool canUndo, bool canRedo)
+    public void UpdateState(ToolKind activeTool, RgbColor activeColor, StrokeWidthTier activeWidth, bool canUndo, bool canRedo, bool customSelected = false)
     {
         foreach ((ToolKind tool, Button button) in _toolButtons)
         {
             ApplyToggleStyle(button, tool == activeTool);
         }
 
+        bool customActive = customSelected;
         foreach ((RgbColor color, Button button) in _colorButtons)
         {
-            bool active = color == activeColor;
+            // v0.24：自定义色处于选中态时（即使数值恰与 5 色之一相同）只高亮「自定义」按钮，避免双高亮。
+            bool active = !customActive && color == activeColor;
             button.Background = active ? SelectedSwatchBackground : Brushes.Transparent;
             button.BorderBrush = active ? AccentRingBrush : Brushes.Transparent;
             button.BorderThickness = new Thickness(active ? ToolbarLayout.ActiveSwatchBorderDip : ToolbarLayout.DefaultSwatchBorderDip);
         }
+
+        _customColorButton.Background = customActive ? SelectedSwatchBackground : Brushes.Transparent;
+        _customColorButton.BorderBrush = customActive ? AccentRingBrush : Brushes.Transparent;
+        _customColorButton.BorderThickness = new Thickness(customActive ? ToolbarLayout.ActiveSwatchBorderDip : ToolbarLayout.DefaultSwatchBorderDip);
 
         foreach ((StrokeWidthTier tier, Button button) in _widthButtons)
         {
@@ -466,9 +498,67 @@ internal sealed class ToolbarControl : Border
             group.Children.Add(button);
         }
 
-        // 5 色始终在同一行；分隔线归属颜色组尾部。
+        // v0.24：5 色之后新增「自定义」颜色按钮（彩色圆点显示当前自定义颜色；仍属颜色组，整组不拆行）。
+        group.Children.Add(CreateCustomColorButton());
+
+        // 颜色组（5 色 + 自定义）始终在同一行；分隔线归属颜色组尾部。
         group.Children.Add(CreateSeparator());
         return group;
+    }
+
+    private Button CreateCustomColorButton()
+    {
+        _customColorSwatch = new Border
+        {
+            Width = ToolbarLayout.ColorSwatchSizeDip,
+            Height = ToolbarLayout.ColorSwatchSizeDip,
+            CornerRadius = new CornerRadius(ToolbarLayout.ColorSwatchSizeDip / 2),
+            Background = new SolidColorBrush(Color.FromRgb(_customColor.R, _customColor.G, _customColor.B)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            SnapsToDevicePixels = true,
+        };
+        var iconHost = new Grid { Width = ToolbarLayout.IconSizeDip, Height = ToolbarLayout.IconSizeDip, Children = { _customColorSwatch } };
+
+        var label = new TextBlock
+        {
+            Text = Loc.T("自定义"),
+            FontFamily = AppTheme.FontFamily,
+            FontSize = ToolbarLayout.LabelFontSizeDip,
+            Foreground = TextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(ToolbarLayout.LabelMarginDip, 0, 0, 0),
+            Visibility = Visibility.Collapsed,
+        };
+
+        var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(iconHost);
+        content.Children.Add(label);
+
+        _customColorButton = new Button
+        {
+            Content = content,
+            Focusable = false,
+            Height = ToolbarLayout.ButtonHeightDip,
+            MinWidth = ToolbarLayout.ButtonMinWidthDip,
+            Padding = new Thickness(0),
+            Margin = new Thickness(ToolbarLayout.ButtonHorizontalMarginDip, 0, ToolbarLayout.ButtonHorizontalMarginDip, 0),
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1),
+            Template = ButtonTemplate,
+            Cursor = Cursors.Hand,
+            VerticalAlignment = VerticalAlignment.Center,
+            SnapsToDevicePixels = true,
+        };
+        AutomationProperties.SetName(_customColorButton, Loc.T("颜色 自定义"));
+        AppTheme.SetToolTip(_customColorButton, $"{Loc.T("自定义颜色")} {_customColor.ToHex()}");
+        AutomationProperties.SetHelpText(_customColorButton, _customColor.ToHex());
+        _entries.Add(new ButtonEntry { Button = _customColorButton, Icon = iconHost, Label = label, Tip = _customColorButton.ToolTip as ToolTip });
+        _customColorButton.Click += (_, _) => CustomColorClicked?.Invoke();
+        return _customColorButton;
     }
 
     private StackPanel CreateWidthGroup()

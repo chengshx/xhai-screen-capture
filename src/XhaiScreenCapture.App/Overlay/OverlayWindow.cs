@@ -133,6 +133,8 @@ internal sealed class OverlayWindow : Window
 
     private ToolKind _activeTool = ToolKind.Rectangle;
     private RgbColor _activeColor = RgbColor.Red;
+    private bool _activeColorFromCustom;
+    private IReadOnlyList<RgbColor> _recentCustomColors = Array.Empty<RgbColor>();
     private StrokeWidthTier _activeWidth = StrokeWidthTier.Medium;
 
     private bool _isEditingText;
@@ -188,6 +190,8 @@ internal sealed class OverlayWindow : Window
         _view = new OverlayView(this);
         _toolbar = new ToolbarControl { Visibility = Visibility.Collapsed };
         _toolbar.SetShowLabels(options.ToolbarLabels);
+        _toolbar.SetCustomColor(options.CustomColor);
+        _recentCustomColors = options.RecentCustomColors;
         AppTheme.FontChanged += OnAppThemeFontChanged;
         WireToolbar();
         _toolbar.MouseEnter += (_, _) =>
@@ -1231,22 +1235,11 @@ internal sealed class OverlayWindow : Window
                 return;
             }
 
-            CommitTextEditIfAny();
-            _activeColor = color;
-            if (TryGetSelectedAnnotation(out Annotation selected))
-            {
-                int index = _selectedAnnotationIndex;
-                Annotation updated = AnnotationEditing.Recolor(selected, color);
-                if (_history.Replace(index, updated))
-                {
-                    AppLog.Info($"annotation-edit-color index={index} tool={updated.Tool} color={color.ToHex()} applied={_history.AppliedCount} undo={_history.UndoCount}");
-                }
-            }
-
-            UpdateToolbarState();
-            _view.InvalidateVisual();
+            ApplyActiveColor(color, fromCustom: false);
             FocusView();
         };
+
+        _toolbar.CustomColorClicked += OpenCustomColorPicker;
 
         _toolbar.WidthSelected += width =>
         {
@@ -1384,6 +1377,50 @@ internal sealed class OverlayWindow : Window
         };
     }
 
+    /// <summary>v0.24：切换当前标注颜色（5 色与自定义色共用）；若选中标注则同步改色。</summary>
+    private void ApplyActiveColor(RgbColor color, bool fromCustom)
+    {
+        CommitTextEditIfAny();
+        _activeColor = color;
+        _activeColorFromCustom = fromCustom;
+        if (TryGetSelectedAnnotation(out Annotation selected))
+        {
+            int index = _selectedAnnotationIndex;
+            Annotation updated = AnnotationEditing.Recolor(selected, color);
+            if (_history.Replace(index, updated))
+            {
+                AppLog.Info($"annotation-edit-color index={index} tool={updated.Tool} color={color.ToHex()} applied={_history.AppliedCount} undo={_history.UndoCount}");
+            }
+        }
+
+        UpdateToolbarState();
+        _view.InvalidateVisual();
+    }
+
+    /// <summary>v0.24：打开自定义颜色选择器（风格 A 弹窗，HSV/HEX/RGB/最近颜色）；确定后设为当前标注颜色并持久化。</summary>
+    private void OpenCustomColorPicker()
+    {
+        if (!_hasSelection)
+        {
+            return;
+        }
+
+        CommitTextEditIfAny();
+        RgbColor initial = _toolbar.CustomColor;
+        var picker = new ColorPickerWindow(initial, _recentCustomColors);
+        bool? accepted = picker.ShowDialog();
+        if (accepted == true && picker.SelectedColor is RgbColor chosen)
+        {
+            _toolbar.SetCustomColor(chosen);
+            _recentCustomColors = CustomColorRules.AddRecent(_recentCustomColors, chosen);
+            _options.OnCustomColorChanged?.Invoke(chosen, _recentCustomColors);
+            ApplyActiveColor(chosen, fromCustom: true);
+            AppLog.Info($"custom-color selected color={chosen.ToHex()} recent={_recentCustomColors.Count}");
+        }
+
+        FocusView();
+    }
+
     private void UpdateToolbarState()
     {
         RgbColor displayColor = _activeColor;
@@ -1395,7 +1432,9 @@ internal sealed class OverlayWindow : Window
             displayWidth = selected.Width;
         }
 
-        _toolbar.UpdateState(_activeTool, displayColor, displayWidth, _history.UndoCount > 0, _history.RedoCount > 0);
+        bool customSelected = displayColor == _toolbar.CustomColor
+            && (_activeColorFromCustom || !RgbColor.Palette.Contains(displayColor));
+        _toolbar.UpdateState(_activeTool, displayColor, displayWidth, _history.UndoCount > 0, _history.RedoCount > 0, customSelected);
     }
 
     private void RepositionToolbar()

@@ -197,11 +197,20 @@ internal static class AppTheme
 
     public static event Action? FontChanged;
 
+    /// <summary>v0.24：字体族实际变更时携带旧/新字体族，供 Win11Window 统一刷新所有已打开窗口的显式字体引用。</summary>
+    public static event Action<FontFamily, FontFamily>? FontFamilyChanged;
+
     public static void ApplyFontSource(string? source)
     {
         string clean = string.IsNullOrWhiteSpace(source) ? UiFontResolver.DefaultFallbackSource : source.Trim();
+        FontFamily previousFamily = _fontFamily;
         _fontSource = clean;
         _fontFamily = CreateFontFamily(clean);
+        if (!string.Equals(previousFamily.Source, _fontFamily.Source, StringComparison.OrdinalIgnoreCase))
+        {
+            FontFamilyChanged?.Invoke(previousFamily, _fontFamily);
+        }
+
         FontChanged?.Invoke();
     }
 

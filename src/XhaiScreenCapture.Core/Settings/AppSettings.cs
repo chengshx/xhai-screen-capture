@@ -214,6 +214,12 @@ public sealed record AppSettings
     /// <summary>v0.23：上次检查更新时间（ISO-8601 UTC 字符串，如 2026-12-30T10:00:00Z；空字符串表示从未检查）。</summary>
     public string LastUpdateCheck { get; init; } = string.Empty;
 
+    /// <summary>v0.24：自定义标注颜色（标准化 #RRGGBB；缺省 #7C3AED，非法回退默认）。</summary>
+    public string CustomColor { get; init; } = CustomColorRules.DefaultCustomColorHex;
+
+    /// <summary>v0.24：最近使用的自定义颜色（逗号分隔 #RRGGBB，最多 5 个、最近在前；缺省为空）。</summary>
+    public string RecentCustomColors { get; init; } = string.Empty;
+
     public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
 
     public static bool IsValidGifFps(int fps) => fps is 5 or 10 or 15;
