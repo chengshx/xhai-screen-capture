@@ -11,6 +11,7 @@ public enum HotkeySlot
     QuickSave = 4,
     QuickPin = 5,
     QuickOcr = 6,
+    Gif = 7,
 }
 
 public sealed record HotkeyRegistrationTarget(HotkeySlot Slot, HotkeyGesture Gesture);
@@ -45,6 +46,7 @@ public static class HotkeySetRules
         HotkeySlot.QuickSave,
         HotkeySlot.QuickPin,
         HotkeySlot.QuickOcr,
+        HotkeySlot.Gif,
     };
 
     /// <summary>热键名称（用于冲突提示/日志）。</summary>
@@ -56,6 +58,7 @@ public static class HotkeySetRules
         HotkeySlot.QuickSave => Loc.T("截图并保存热键"),
         HotkeySlot.QuickPin => Loc.T("截图并贴图热键"),
         HotkeySlot.QuickOcr => Loc.T("截图并 OCR 热键"),
+        HotkeySlot.Gif => Loc.T("GIF 录屏热键"),
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "未知热键槽位。"),
     };
 
@@ -68,6 +71,7 @@ public static class HotkeySetRules
         HotkeySlot.QuickSave => Loc.T("截图并保存热键"),
         HotkeySlot.QuickPin => Loc.T("截图并贴图热键"),
         HotkeySlot.QuickOcr => Loc.T("截图并 OCR 热键"),
+        HotkeySlot.Gif => Loc.T("GIF 录屏热键"),
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "未知热键槽位。"),
     };
 
@@ -83,18 +87,40 @@ public static class HotkeySetRules
         HotkeyGesture? quickSave,
         HotkeyGesture? quickPin,
         HotkeyGesture? quickOcr) =>
-        FindConflictDetails(primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr)?.Message;
+        FindConflict(primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr, null);
 
-    /// <summary>六热键冲突检查：返回第一组冲突详情（按槽位顺序两两比较）；无冲突返回 null。</summary>
+    /// <summary>v0.22 七热键（含 GIF 录屏）冲突检查：返回第一组冲突说明（以句号结尾）；无冲突返回 null。</summary>
+    public static string? FindConflict(
+        HotkeyGesture primary,
+        HotkeyGesture? fullscreen,
+        HotkeyGesture? fixedRegion,
+        HotkeyGesture? quickSave,
+        HotkeyGesture? quickPin,
+        HotkeyGesture? quickOcr,
+        HotkeyGesture? gif) =>
+        FindConflictDetails(primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr, gif)?.Message;
+
+    /// <summary>六热键冲突检查（v0.18 兼容重载）：等价于 GIF 热键禁用。</summary>
     public static HotkeyConflict? FindConflictDetails(
         HotkeyGesture primary,
         HotkeyGesture? fullscreen,
         HotkeyGesture? fixedRegion,
         HotkeyGesture? quickSave,
         HotkeyGesture? quickPin,
-        HotkeyGesture? quickOcr)
+        HotkeyGesture? quickOcr) =>
+        FindConflictDetails(primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr, null);
+
+    /// <summary>七热键冲突检查：返回第一组冲突详情（按槽位顺序两两比较）；无冲突返回 null。</summary>
+    public static HotkeyConflict? FindConflictDetails(
+        HotkeyGesture primary,
+        HotkeyGesture? fullscreen,
+        HotkeyGesture? fixedRegion,
+        HotkeyGesture? quickSave,
+        HotkeyGesture? quickPin,
+        HotkeyGesture? quickOcr,
+        HotkeyGesture? gif)
     {
-        HotkeyGesture?[] values = { primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr };
+        HotkeyGesture?[] values = { primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr, gif };
         for (int i = 0; i < OrderedSlots.Length; i++)
         {
             if (values[i] is not HotkeyGesture first)
@@ -125,10 +151,22 @@ public static class HotkeySetRules
         HotkeyGesture? fixedRegion,
         HotkeyGesture? quickSave,
         HotkeyGesture? quickPin,
-        HotkeyGesture? quickOcr)
+        HotkeyGesture? quickOcr) =>
+        FindConflictForSlot(slot, primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr, null);
+
+    /// <summary>v0.22 七热键单槽位冲突检查（含 GIF 录屏）。</summary>
+    public static HotkeyConflict? FindConflictForSlot(
+        HotkeySlot slot,
+        HotkeyGesture primary,
+        HotkeyGesture? fullscreen,
+        HotkeyGesture? fixedRegion,
+        HotkeyGesture? quickSave,
+        HotkeyGesture? quickPin,
+        HotkeyGesture? quickOcr,
+        HotkeyGesture? gif)
     {
         HotkeySlot[] slots = OrderedSlots;
-        HotkeyGesture?[] values = { primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr };
+        HotkeyGesture?[] values = { primary, fullscreen, fixedRegion, quickSave, quickPin, quickOcr, gif };
         int index = Array.IndexOf(slots, slot);
         if (index < 0 || values[index] is not HotkeyGesture own)
         {
@@ -207,14 +245,44 @@ public static class HotkeySetRules
         HotkeyGesture? newFixedRegion,
         HotkeyGesture? newQuickSave,
         HotkeyGesture? newQuickPin,
-        HotkeyGesture? newQuickOcr)
+        HotkeyGesture? newQuickOcr) =>
+        BuildTransition(
+            oldPrimary, oldPrimaryRegistered, oldFullscreen, oldFullscreenRegistered,
+            oldFixedRegion, oldFixedRegionRegistered, oldQuickSave, oldQuickSaveRegistered,
+            oldQuickPin, oldQuickPinRegistered, oldQuickOcr, oldQuickOcrRegistered, null, false,
+            newPrimary, newFullscreen, newFixedRegion, newQuickSave, newQuickPin, newQuickOcr, null);
+
+    /// <summary>v0.22 七热键事务计划（加入 GIF 录屏）：按固定槽位顺序注销/注册/回滚。</summary>
+    public static HotkeySetTransition BuildTransition(
+        HotkeyGesture oldPrimary,
+        bool oldPrimaryRegistered,
+        HotkeyGesture? oldFullscreen,
+        bool oldFullscreenRegistered,
+        HotkeyGesture? oldFixedRegion,
+        bool oldFixedRegionRegistered,
+        HotkeyGesture? oldQuickSave,
+        bool oldQuickSaveRegistered,
+        HotkeyGesture? oldQuickPin,
+        bool oldQuickPinRegistered,
+        HotkeyGesture? oldQuickOcr,
+        bool oldQuickOcrRegistered,
+        HotkeyGesture? oldGif,
+        bool oldGifRegistered,
+        HotkeyGesture newPrimary,
+        HotkeyGesture? newFullscreen,
+        HotkeyGesture? newFixedRegion,
+        HotkeyGesture? newQuickSave,
+        HotkeyGesture? newQuickPin,
+        HotkeyGesture? newQuickOcr,
+        HotkeyGesture? newGif)
     {
         bool anyValueChanged = newPrimary != oldPrimary
             || newFullscreen != oldFullscreen
             || newFixedRegion != oldFixedRegion
             || newQuickSave != oldQuickSave
             || newQuickPin != oldQuickPin
-            || newQuickOcr != oldQuickOcr;
+            || newQuickOcr != oldQuickOcr
+            || newGif != oldGif;
         if (!anyValueChanged)
         {
             return new HotkeySetTransition(
@@ -224,13 +292,13 @@ public static class HotkeySetRules
                 Array.Empty<HotkeyRegistrationTarget>());
         }
 
-        HotkeyGesture?[] oldGestures = { oldPrimary, oldFullscreen, oldFixedRegion, oldQuickSave, oldQuickPin, oldQuickOcr };
-        bool[] oldRegistered = { oldPrimaryRegistered, oldFullscreenRegistered, oldFixedRegionRegistered, oldQuickSaveRegistered, oldQuickPinRegistered, oldQuickOcrRegistered };
-        HotkeyGesture?[] newGestures = { newPrimary, newFullscreen, newFixedRegion, newQuickSave, newQuickPin, newQuickOcr };
+        HotkeyGesture?[] oldGestures = { oldPrimary, oldFullscreen, oldFixedRegion, oldQuickSave, oldQuickPin, oldQuickOcr, oldGif };
+        bool[] oldRegistered = { oldPrimaryRegistered, oldFullscreenRegistered, oldFixedRegionRegistered, oldQuickSaveRegistered, oldQuickPinRegistered, oldQuickOcrRegistered, oldGifRegistered };
+        HotkeyGesture?[] newGestures = { newPrimary, newFullscreen, newFixedRegion, newQuickSave, newQuickPin, newQuickOcr, newGif };
 
-        var unregister = new List<HotkeySlot>(6);
-        var register = new List<HotkeyRegistrationTarget>(6);
-        var rollback = new List<HotkeyRegistrationTarget>(6);
+        var unregister = new List<HotkeySlot>(7);
+        var register = new List<HotkeyRegistrationTarget>(7);
+        var rollback = new List<HotkeyRegistrationTarget>(7);
         for (int i = 0; i < OrderedSlots.Length; i++)
         {
             HotkeySlot slot = OrderedSlots[i];

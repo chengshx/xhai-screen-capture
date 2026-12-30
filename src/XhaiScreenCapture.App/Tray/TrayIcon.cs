@@ -18,6 +18,7 @@ internal sealed class TrayIcon : IDisposable
     private const uint MenuCommandDelayedCapture = 4;
     private const uint MenuCommandHistory = 5;
     private const uint MenuCommandCancelPinClickThrough = 6;
+    private const uint MenuCommandGif = 7;
     private const int DefaultIconResourceId = 32512; // IDI_APPLICATION
 
     private readonly IntPtr _hwnd;
@@ -27,15 +28,17 @@ internal sealed class TrayIcon : IDisposable
     private readonly Action _onSettings;
     private readonly Action? _onCancelPinClickThrough;
     private readonly Action _onExit;
+    private readonly Action? _onGif;
 
     private IntPtr _hIcon;
     private bool _ownsIcon;
     private bool _installed;
     private string _tooltip = AppBrand.Name;
     private string? _hotkeyLabel;
+    private string? _gifHotkeyLabel;
     private int _delaySeconds;
 
-    public TrayIcon(IntPtr hwnd, Action onCapture, Action onDelayedCapture, Action onHistory, Action onSettings, Action onExit, Action? onCancelPinClickThrough = null)
+    public TrayIcon(IntPtr hwnd, Action onCapture, Action onDelayedCapture, Action onHistory, Action onSettings, Action onExit, Action? onCancelPinClickThrough = null, Action? onGif = null)
     {
         _hwnd = hwnd;
         _onCapture = onCapture;
@@ -43,6 +46,7 @@ internal sealed class TrayIcon : IDisposable
         _onHistory = onHistory;
         _onSettings = onSettings;
         _onCancelPinClickThrough = onCancelPinClickThrough;
+        _onGif = onGif;
         _onExit = onExit;
     }
 
@@ -93,6 +97,12 @@ internal sealed class TrayIcon : IDisposable
     public void SetHotkeyLabel(string? hotkeyLabel)
     {
         _hotkeyLabel = hotkeyLabel;
+    }
+
+    /// <summary>v0.22：更新托盘菜单「GIF 录屏 (快捷键)」项使用的快捷键文本；null/空表示热键禁用。</summary>
+    public void SetGifHotkeyLabel(string? gifHotkeyLabel)
+    {
+        _gifHotkeyLabel = gifHotkeyLabel;
     }
 
     public void ShowBalloon(string title, string text, bool warning)
@@ -159,6 +169,9 @@ internal sealed class TrayIcon : IDisposable
                 NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandDelayedCapture), Loc.F($"延时截图（{_delaySeconds} 秒）"));
             }
 
+            string gifLabel = string.IsNullOrEmpty(_gifHotkeyLabel) ? Loc.T("GIF 录屏") : Loc.F($"GIF 录屏 ({_gifHotkeyLabel})");
+            NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandGif), gifLabel);
+
             NativeMethods.AppendMenu(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandHistory), Loc.T("截图历史…"));
             NativeMethods.AppendMenu(menu, NativeMethods.MF_STRING, new UIntPtr(MenuCommandSettings), Loc.T("设置…"));
@@ -194,6 +207,11 @@ internal sealed class TrayIcon : IDisposable
             {
                 AppLog.Info("tray-menu history");
                 _onHistory();
+            }
+            else if (command == (int)MenuCommandGif)
+            {
+                AppLog.Info("tray-menu gif");
+                _onGif?.Invoke();
             }
             else if (command == (int)MenuCommandSettings)
             {

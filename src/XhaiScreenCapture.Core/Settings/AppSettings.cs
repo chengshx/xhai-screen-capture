@@ -28,6 +28,9 @@ public sealed record AppSettings
     public const string DefaultCapturePinHotkey = "Ctrl+Alt+P";
     public const string DefaultCaptureOcrHotkey = "Ctrl+Alt+O";
 
+    /// <summary>v0.22 GIF 录屏全局热键默认值；字段留空（空字符串）表示禁用。</summary>
+    public const string DefaultGifHotkey = "Ctrl+Alt+G";
+
     /// <summary>v0.16 水印文字最大长度（字符）。</summary>
     public const int MaxWatermarkTextLength = 64;
 
@@ -42,6 +45,14 @@ public sealed record AppSettings
     public const string DefaultUiFont = AppBrand.DefaultUiFont;
     public const int MaxUiFontLength = 128;
     public const string DefaultFileNameTemplate = CaptureNaming.DefaultFileNameTemplate;
+
+    /// <summary>v0.22 GIF 录屏参数：帧率 5/10/15（默认 10）、最长时长 10/30/60 秒（默认 30）、输出缩放 100/75/50%（默认 100）。</summary>
+    public static IReadOnlyList<int> GifFpsOptions { get; } = Array.AsReadOnly(new[] { 5, 10, 15 });
+    public static IReadOnlyList<int> GifMaxSecondsOptions { get; } = Array.AsReadOnly(new[] { 10, 30, 60 });
+    public static IReadOnlyList<int> GifScalePercentOptions { get; } = Array.AsReadOnly(new[] { 100, 75, 50 });
+    public const int DefaultGifFps = 10;
+    public const int DefaultGifMaxSeconds = 30;
+    public const int DefaultGifScalePercent = 100;
 
     /// <summary>设置 schema 版本：v0.8 起为 2（旧文件无此字段，读取时迁移 toolbarLabels 默认值）。</summary>
     public const int CurrentSettingsVersion = 2;
@@ -176,7 +187,23 @@ public sealed record AppSettings
     /// <summary>v0.21：界面语言（zh-CN 默认 / en-US）。</summary>
     public UiLanguage UiLanguage { get; init; } = UiLanguage.ZhCn;
 
+    /// <summary>v0.22：GIF 录屏全局热键（默认 Ctrl+Alt+G；空字符串表示禁用）。</summary>
+    public string GifHotkey { get; init; } = DefaultGifHotkey;
+
+    /// <summary>v0.22：GIF 录制帧率（5 / 10 默认 / 15 fps）。</summary>
+    public int GifFps { get; init; } = DefaultGifFps;
+
+    /// <summary>v0.22：GIF 最长录制时长（10 / 30 默认 / 60 秒）。</summary>
+    public int GifMaxSeconds { get; init; } = DefaultGifMaxSeconds;
+
+    /// <summary>v0.22：GIF 输出缩放百分比（100 默认 / 75 / 50）。</summary>
+    public int GifScalePercent { get; init; } = DefaultGifScalePercent;
+
     public static bool IsValidCaptureDelay(int seconds) => seconds is 0 or 3 or 5 or 10;
+
+    public static bool IsValidGifFps(int fps) => fps is 5 or 10 or 15;
+    public static bool IsValidGifMaxSeconds(int seconds) => seconds is 10 or 30 or 60;
+    public static bool IsValidGifScalePercent(int scalePercent) => scalePercent is 100 or 75 or 50;
 
     public static AppSettings Default => new();
 }

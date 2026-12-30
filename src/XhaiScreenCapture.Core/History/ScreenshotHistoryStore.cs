@@ -199,6 +199,126 @@ public sealed class ScreenshotHistoryStore
         }
     }
 
+    /// <summary>
+    /// v0.22：写入一条 GIF 动图历史：FileName 为 PNG 首帧缩略图，GifFileName 为同基名 .gif 动画文件；
+    /// 删除/清空/淘汰时同时删除两个文件；load/rebuild 兼容缺失 gif 文件时降级为仅首帧。
+    /// </summary>
+    public HistoryAddResult AddGif(byte[]? firstFramePng, byte[]? gifBytes, HistorySource source, DateTimeOffset timestamp, bool enabled)
+    {
+        if (!enabled)
+        {
+            return new HistoryAddResult(null, false, Disabled: true, Error: null);
+        }
+
+        if (firstFramePng is null || firstFramePng.Length == 0 || !TryReadPngSize(firstFramePng, out int width, out int height))
+        {
+            return new HistoryAddResult(null, false, false, "PNG 首帧数据无效");
+        }
+
+        if (!IsGifBytes(gifBytes))
+        {
+            return new HistoryAddResult(null, false, false, "GIF 数据无效");
+        }
+
+        try
+        {
+            Directory.CreateDirectory(DirectoryPath);
+            var existing = new List<HistoryEntry>(Load().Entries);
+            DateTimeOffset local = timestamp.ToLocalTime();
+            string id = string.Empty;
+            string baseName = string.Empty;
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                string guid = Guid.NewGuid().ToString("N")[..8];
+                baseName = $"{local.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture)}_{HistorySources.ToSettingsValue(source)}_{guid}";
+                id = baseName;
+                if (!File.Exists(Path.Combine(DirectoryPath, baseName + ".png")) &&
+                    !File.Exists(Path.Combine(DirectoryPath, baseName + ".gif")) &&
+                    existing.All(e => !string.Equals(e.Id, id, StringComparison.Ordinal)))
+                {
+                    break;
+                }
+            }
+
+            string pngFile = baseName + ".png";
+            string gifFile = baseName + ".gif";
+            string pngPath = Path.Combine(DirectoryPath, pngFile);
+            string gifPath = Path.Combine(DirectoryPath, gifFile);
+            string pngTemp = pngPath + ".tmp";
+            string gifTemp = gifPath + ".tmp";
+            try
+            {
+                File.WriteAllBytes(pngTemp, firstFramePng);
+                File.WriteAllBytes(gifTemp, gifBytes!);
+                File.Move(pngTemp, pngPath, overwrite: false);
+                File.Move(gifTemp, gifPath, overwrite: false);
+            }
+            catch
+            {
+                TryDeleteFile(pngTemp);
+                TryDeleteFile(gifTemp);
+                TryDeleteFile(pngPath);
+                TryDeleteFile(gifPath);
+                throw;
+            }
+
+            var entry = new HistoryEntry(id, pngFile, timestamp, width, height, source, gifFile);
+            var merged = new List<HistoryEntry>(existing.Count + 1) { entry };
+            merged.AddRange(existing);
+            List<HistoryEntry> kept = SortAndTrim(merged, new List<string>(), out _);
+            var evicted = merged.Where(e => kept.All(k => !string.Equals(k.Id, e.Id, StringComparison.Ordinal))).ToList();
+            try
+            {
+                SaveIndex(kept);
+            }
+            catch
+            {
+                TryDeleteFile(pngPath);
+                TryDeleteFile(gifPath);
+                throw;
+            }
+
+            foreach (HistoryEntry old in evicted)
+            {
+                DeleteEntryFiles(old);
+            }
+
+            return new HistoryAddResult(entry, true, false, null);
+        }
+        catch (Exception ex)
+        {
+            return new HistoryAddResult(null, false, false, ex.Message);
+        }
+    }
+
+    private static bool IsGifBytes(byte[]? bytes) =>
+        bytes is { Length: >= 13 } &&
+        bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'8' &&
+        (bytes[4] == (byte)'7' || bytes[4] == (byte)'9') && bytes[5] == (byte)'a';
+
+    /// <summary>v0.22：取得 GIF 条目的 GIF 文件完整路径（非 GIF 或文件名不安全返回 false）。</summary>
+    public bool TryGetGifPath(HistoryEntry entry, out string path)
+    {
+        path = string.Empty;
+        if (entry is null || string.IsNullOrWhiteSpace(entry.GifFileName) || !IsSafeFileName(entry.GifFileName) ||
+            !entry.GifFileName.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        path = Path.Combine(DirectoryPath, entry.GifFileName);
+        return true;
+    }
+
+    private void DeleteEntryFiles(HistoryEntry entry)
+    {
+        TryDeleteFile(Path.Combine(DirectoryPath, entry.FileName));
+        if (!string.IsNullOrWhiteSpace(entry.GifFileName) && IsSafeFileName(entry.GifFileName))
+        {
+            TryDeleteFile(Path.Combine(DirectoryPath, entry.GifFileName));
+        }
+    }
+
     /// <summary>删除指定 Id 的条目与 PNG；未找到返回 false。</summary>
     public bool Delete(string? id)
     {
@@ -217,7 +337,7 @@ public sealed class ScreenshotHistoryStore
             }
 
             entries.Remove(found);
-            TryDeleteFile(Path.Combine(DirectoryPath, found.FileName));
+            DeleteEntryFiles(found);
             SaveIndex(entries);
             return true;
         }
@@ -242,12 +362,13 @@ public sealed class ScreenshotHistoryStore
             {
                 string name = Path.GetFileName(file);
                 bool isPng = name.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
-                if (!isPng)
+                bool isGif = name.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
+                if (!isPng && !isGif)
                 {
                     continue;
                 }
 
-                if (TryDeleteFile(file))
+                if (TryDeleteFile(file) && isPng)
                 {
                     removed++;
                 }
@@ -449,8 +570,17 @@ public sealed class ScreenshotHistoryStore
             return null;
         }
 
+        string? gifFile = GetString(item, "gifFile");
+        if (string.IsNullOrWhiteSpace(gifFile) ||
+            !IsSafeFileName(gifFile) ||
+            !gifFile.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(Path.Combine(DirectoryPath, gifFile)))
+        {
+            gifFile = null;
+        }
+
         // 宽高以实际 PNG 为准（元数据错误时修复；不影响有效条目）。
-        return new HistoryEntry(id, file, timestamp, actualWidth, actualHeight, source);
+        return new HistoryEntry(id, file, timestamp, actualWidth, actualHeight, source, gifFile);
     }
 
     private List<HistoryEntry> RebuildFromFiles(List<string> warnings)
@@ -478,7 +608,17 @@ public sealed class ScreenshotHistoryStore
                 }
 
                 (DateTimeOffset timestamp, HistorySource source) = ParseFileNameMetadata(fileName, File.GetLastWriteTimeUtc(path));
-                entries.Add(new HistoryEntry(Path.GetFileNameWithoutExtension(fileName), fileName, timestamp, width, height, source));
+                string? gifSidecar = null;
+                if (source == HistorySource.Gif)
+                {
+                    string candidate = Path.Combine(DirectoryPath, Path.GetFileNameWithoutExtension(fileName) + ".gif");
+                    if (File.Exists(candidate))
+                    {
+                        gifSidecar = Path.GetFileName(candidate);
+                    }
+                }
+
+                entries.Add(new HistoryEntry(Path.GetFileNameWithoutExtension(fileName), fileName, timestamp, width, height, source, gifSidecar));
             }
             catch (Exception ex)
             {
@@ -525,7 +665,7 @@ public sealed class ScreenshotHistoryStore
         foreach (HistoryEntry entry in removed)
         {
             warnings.Add($"历史超过上限 {MaxEntries}，淘汰最旧条目（{entry.FileName}）");
-            TryDeleteFile(Path.Combine(DirectoryPath, entry.FileName));
+            DeleteEntryFiles(entry);
         }
 
         return kept;
@@ -556,6 +696,11 @@ public sealed class ScreenshotHistoryStore
                 writer.WriteNumber("width", entry.Width);
                 writer.WriteNumber("height", entry.Height);
                 writer.WriteString("source", HistorySources.ToSettingsValue(entry.Source));
+                if (!string.IsNullOrWhiteSpace(entry.GifFileName))
+                {
+                    writer.WriteString("gifFile", entry.GifFileName);
+                }
+
                 writer.WriteEndObject();
             }
 

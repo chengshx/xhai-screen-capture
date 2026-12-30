@@ -160,6 +160,10 @@ internal sealed class OverlayWindow : Window
         Monitor = monitor;
         _frame = frame;
         _options = options;
+        if (session.IsGifSelectionMode)
+        {
+            _activeTool = ToolKind.Select;
+        }
 
         Title = "xhai-screen-capture-overlay";
         WindowStyle = WindowStyle.None;
@@ -612,12 +616,23 @@ internal sealed class OverlayWindow : Window
     {
         if (_hasSelection)
         {
-            _toolbar.Visibility = Visibility.Visible;
-            UpdateToolbarState();
-            RepositionToolbar();
+            _toolbar.Visibility = _session.IsGifSelectionMode ? Visibility.Collapsed : Visibility.Visible;
+            if (!_session.IsGifSelectionMode)
+            {
+                UpdateToolbarState();
+                RepositionToolbar();
+            }
 
-            PixelRect local = MonitorLayout.ToLocal(Monitor, _selection);
-            AppLog.Info($"selection local=({local.X},{local.Y},{_selection.Width},{_selection.Height}) global=({_selection.X},{_selection.Y}) monitor={Monitor.DeviceName} scale={RenderScale:0.###} physical polygon={(_polygon.IsClosed ? _polygon.VertexCount : 0)}");
+            if (_session.IsGifSelectionMode)
+            {
+                PixelRect localGif = MonitorLayout.ToLocal(Monitor, _selection);
+                AppLog.Info($"gif-selection local=({localGif.X},{localGif.Y},{_selection.Width},{_selection.Height}) global=({_selection.X},{_selection.Y}) monitor={Monitor.DeviceName} scale={RenderScale:0.###}");
+            }
+            else
+            {
+                PixelRect local = MonitorLayout.ToLocal(Monitor, _selection);
+                AppLog.Info($"selection local=({local.X},{local.Y},{_selection.Width},{_selection.Height}) global=({_selection.X},{_selection.Y}) monitor={Monitor.DeviceName} scale={RenderScale:0.###} physical polygon={(_polygon.IsClosed ? _polygon.VertexCount : 0)}");
+            }
         }
         else
         {
@@ -650,6 +665,13 @@ internal sealed class OverlayWindow : Window
             text = Loc.F($"多边形截图：左键添加顶点（{_polygon.VertexCount}）· Backspace 撤销 · 双击/Enter 闭合 · Esc/右键取消");
             mode = "polygon-edit";
         }
+        else if (_session.IsGifSelectionMode && (_hasSelection || ReferenceEquals(_session.SelectionOwner, this) || ReferenceEquals(_session.HoverMonitor, this)))
+        {
+            text = _hasSelection
+                ? Loc.T("调整选区 · 方向键微移 · Enter 开始录制 · Esc 取消")
+                : Loc.T("拖拽选择录制区域 · Enter 开始录制 · Esc 取消");
+            mode = "gif-select";
+        }
         else if (!_hasSelection && _session.SelectionOwner is null && ReferenceEquals(_session.HoverMonitor, this))
         {
             text = Loc.T("拖拽框选 / 单击选窗 · G 多边形截图 · C 取色 · Esc 取消");
@@ -664,7 +686,7 @@ internal sealed class OverlayWindow : Window
         }
 
         _hintText.Text = text;
-        AutomationProperties.SetName(_hintBar, Loc.T("截图提示条"));
+        AutomationProperties.SetName(_hintBar, _session.IsGifSelectionMode ? Loc.T("GIF 录制提示条") : Loc.T("截图提示条"));
         AutomationProperties.SetName(_hintText, text);
         _hintBar.Visibility = Visibility.Visible;
         string signature = mode + "|" + text;
@@ -1283,7 +1305,14 @@ internal sealed class OverlayWindow : Window
             }
 
             CommitTextEditIfAny();
-            _session.CommitCopy(this);
+            if (_session.IsGifSelectionMode)
+            {
+                _session.CommitGifRegion(this);
+            }
+            else
+            {
+                _session.CommitCopy(this);
+            }
         };
 
         _toolbar.LongCaptureClicked += () =>
@@ -1904,10 +1933,18 @@ internal sealed class OverlayWindow : Window
             return;
         }
 
-        // 选区内双击 = 复制并退出（文字工具除外，避免与点击输入文字冲突）。
+        // 选区内双击 = 复制并退出（文字工具除外，避免与点击输入文字冲突）；GIF 选区模式下为确认开始录制。
         if (e.ClickCount == 2)
         {
-            _session.CommitCopy(this);
+            if (_session.IsGifSelectionMode)
+            {
+                _session.CommitGifRegion(this);
+            }
+            else
+            {
+                _session.CommitCopy(this);
+            }
+
             e.Handled = true;
             return;
         }

@@ -164,6 +164,14 @@ public static class SettingsCodec
             settings = ParseOptionalHotkey(root, "capturePinHotkey", AppSettings.DefaultCapturePinHotkey, "截图并贴图", "capturePinHotkey", warnings, settings);
             settings = ParseOptionalHotkey(root, "captureOcrHotkey", AppSettings.DefaultCaptureOcrHotkey, "截图并 OCR", "captureOcrHotkey", warnings, settings);
 
+            // v0.22：GIF 录屏热键（缺失默认 Ctrl+Alt+G；空字符串禁用；非法/类型错误回退默认并警告）
+            settings = ParseOptionalHotkey(root, "gifHotkey", AppSettings.DefaultGifHotkey, Loc.T("GIF 录屏"), "gifHotkey", warnings, settings);
+
+            // v0.22：GIF 录制参数（gifFps 5/10/15；gifMaxSeconds 10/30/60；gifScale 100/75/50；缺失默认，非法回退默认并警告）
+            settings = ParseGifIntOption(root, "gifFps", AppSettings.DefaultGifFps, AppSettings.IsValidGifFps, "5/10/15", warnings, settings, static (s, v) => s with { GifFps = v });
+            settings = ParseGifIntOption(root, "gifMaxSeconds", AppSettings.DefaultGifMaxSeconds, AppSettings.IsValidGifMaxSeconds, "10/30/60", warnings, settings, static (s, v) => s with { GifMaxSeconds = v });
+            settings = ParseGifIntOption(root, "gifScale", AppSettings.DefaultGifScalePercent, AppSettings.IsValidGifScalePercent, "100/75/50", warnings, settings, static (s, v) => s with { GifScalePercent = v });
+
             // captureDelaySeconds（v0.14）：仅支持 0/3/5/10 秒；缺失默认 0，非法回退 0 并警告。
             if (TryGetProperty(root, "captureDelaySeconds", out JsonElement delayElement))
             {
@@ -652,6 +660,10 @@ public static class SettingsCodec
         ImageHostTrigger imageHostTrigger = Enum.IsDefined(settings.ImageHostTrigger) ? settings.ImageHostTrigger : ImageHostTrigger.Never;
         ThemeMode themeMode = Enum.IsDefined(settings.ThemeMode) ? settings.ThemeMode : ThemeMode.Light;
         UiLanguage uiLanguage = Enum.IsDefined(settings.UiLanguage) ? settings.UiLanguage : UiLanguage.ZhCn;
+        string gifHotkey = NormalizeOptionalHotkey(settings.GifHotkey, AppSettings.DefaultGifHotkey);
+        int gifFps = AppSettings.IsValidGifFps(settings.GifFps) ? settings.GifFps : AppSettings.DefaultGifFps;
+        int gifMaxSeconds = AppSettings.IsValidGifMaxSeconds(settings.GifMaxSeconds) ? settings.GifMaxSeconds : AppSettings.DefaultGifMaxSeconds;
+        int gifScale = AppSettings.IsValidGifScalePercent(settings.GifScalePercent) ? settings.GifScalePercent : AppSettings.DefaultGifScalePercent;
 
         var options = new JsonWriterOptions
         {
@@ -715,6 +727,10 @@ public static class SettingsCodec
             writer.WriteString("imageHostTrigger", ActionTriggers.ToSettingsValue(imageHostTrigger));
             writer.WriteString("themeMode", ThemeModes.ToSettingsValue(themeMode));
             writer.WriteString("uiLanguage", UiLanguages.ToSettingsValue(uiLanguage));
+            writer.WriteString("gifHotkey", gifHotkey);
+            writer.WriteNumber("gifFps", gifFps);
+            writer.WriteNumber("gifMaxSeconds", gifMaxSeconds);
+            writer.WriteNumber("gifScale", gifScale);
             if (fixedRegion is PixelRect fr)
             {
                 writer.WriteStartObject("fixedRegion");
@@ -781,8 +797,33 @@ public static class SettingsCodec
         {
             "captureSaveHotkey" => settings with { CaptureSaveHotkey = normalized },
             "capturePinHotkey" => settings with { CapturePinHotkey = normalized },
-            _ => settings with { CaptureOcrHotkey = normalized },
+            "captureOcrHotkey" => settings with { CaptureOcrHotkey = normalized },
+            _ => settings with { GifHotkey = normalized },
         };
+    }
+
+    private static AppSettings ParseGifIntOption(
+        JsonElement root,
+        string name,
+        int defaultValue,
+        Func<int, bool> isValid,
+        string allowedText,
+        List<string> warnings,
+        AppSettings settings,
+        Func<AppSettings, int, AppSettings> apply)
+    {
+        if (!TryGetProperty(root, name, out JsonElement element))
+        {
+            return settings;
+        }
+
+        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out int value) && isValid(value))
+        {
+            return apply(settings, value);
+        }
+
+        warnings.Add($"{name} 无效（仅支持 {allowedText}），已回退默认值 {defaultValue}");
+        return apply(settings, defaultValue);
     }
 
     /// <summary>规范化可选热键字符串：空白 → 空字符串（禁用）；合法 → 标准显示形式；非法 → 指定默认值。</summary>

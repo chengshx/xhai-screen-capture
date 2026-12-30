@@ -7,6 +7,7 @@ public enum HistorySource
     LongCapture,
     Pin,
     Fullscreen,
+    Gif,
 }
 
 /// <summary>一条截图历史元数据（最新在前列表中的元素；PNG 文件存放在 Store 目录）。</summary>
@@ -16,7 +17,8 @@ public sealed record HistoryEntry(
     DateTimeOffset Timestamp,
     int Width,
     int Height,
-    HistorySource Source);
+    HistorySource Source,
+    string? GifFileName = null);
 
 /// <summary>新增历史记录结果：Added=false 时由 Disabled 或 Error 说明原因。</summary>
 public sealed record HistoryAddResult(HistoryEntry? Entry, bool Added, bool Disabled, string? Error);
@@ -37,6 +39,7 @@ public static class HistorySources
         HistorySource.LongCapture => "long",
         HistorySource.Pin => "pin",
         HistorySource.Fullscreen => "fullscreen",
+        HistorySource.Gif => "gif",
         _ => throw new ArgumentOutOfRangeException(nameof(source), source, "未知历史来源。"),
     };
 
@@ -58,6 +61,9 @@ public static class HistorySources
             case "fullscreen":
             case "full":
                 source = HistorySource.Fullscreen;
+                return true;
+            case "gif":
+                source = HistorySource.Gif;
                 return true;
             default:
                 source = HistorySource.Screenshot;

@@ -49,6 +49,8 @@ internal sealed class CaptureSession
     private readonly Action<CaptureSession> _onCanceled;
     private readonly Action<string> _notifyError;
     private readonly Action<string> _notifyInfo;
+    private readonly bool _gifSelectionMode;
+    private readonly Action<PixelRect, string, string>? _onGifRegionSelected;
     private readonly long _startTimestamp;
     private readonly IReadOnlyList<FrozenFrame> _frames;
     private KeyboardFilter? _keyboardFilter;
@@ -69,7 +71,9 @@ internal sealed class CaptureSession
         Action<CaptureSession, SessionResult> onCompleted,
         Action<CaptureSession> onCanceled,
         Action<string> notifyError,
-        Action<string>? notifyInfo = null)
+        Action<string>? notifyInfo = null,
+        bool gifSelectionMode = false,
+        Action<PixelRect, string, string>? onGifRegionSelected = null)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(frames);
@@ -87,6 +91,8 @@ internal sealed class CaptureSession
         _onCanceled = onCanceled;
         _notifyError = notifyError;
         _notifyInfo = notifyInfo ?? notifyError;
+        _gifSelectionMode = gifSelectionMode;
+        _onGifRegionSelected = onGifRegionSelected;
 
         for (int i = 0; i < layout.Count; i++)
         {
@@ -95,6 +101,8 @@ internal sealed class CaptureSession
     }
 
     public MonitorLayout Layout { get; }
+
+    public bool IsGifSelectionMode => _gifSelectionMode;
 
     public CaptureOptions Options { get; }
 
@@ -317,6 +325,54 @@ internal sealed class CaptureSession
         bool ctrl = (modifiers & ModifierKeys.Control) != 0;
         bool alt = (modifiers & ModifierKeys.Alt) != 0;
         bool shift = (modifiers & ModifierKeys.Shift) != 0;
+
+        if (_gifSelectionMode)
+        {
+            if (key == Key.Escape)
+            {
+                if (AnyPointerBusy())
+                {
+                    return;
+                }
+
+                e.Handled = true;
+                Cancel();
+                return;
+            }
+
+            if (owner is null || !owner.HasSelection)
+            {
+                return;
+            }
+
+            if (key == Key.Enter)
+            {
+                if (AnyPointerBusy())
+                {
+                    return;
+                }
+
+                e.Handled = true;
+                CommitGifRegion(owner);
+                return;
+            }
+
+            if (!ctrl && !alt && key is Key.Left or Key.Right or Key.Up or Key.Down)
+            {
+                if (AnyPointerBusy())
+                {
+                    return;
+                }
+
+                int step = shift ? 10 : 1;
+                int dx = key == Key.Left ? -step : key == Key.Right ? step : 0;
+                int dy = key == Key.Up ? -step : key == Key.Down ? step : 0;
+                e.Handled = true;
+                owner.MoveSelectionBy(dx, dy);
+            }
+
+            return;
+        }
 
         // v0.8：G 进入/重新开始多边形截图（无选区时为光标所在屏；已有选区时清除原选区/标注并在原屏重新开始）。
         if (!ctrl && !alt && !shift && key == Key.G)
@@ -572,6 +628,11 @@ internal sealed class CaptureSession
         if (IsKeyDown(0x11) || IsKeyDown(0x12) || IsKeyDown(0x5B) || IsKeyDown(0x5C))
         {
             return false;
+        }
+
+        if (_gifSelectionMode)
+        {
+            return isLetter || isDigit;
         }
 
         if (virtualKey == 0x43) // C：取色
@@ -1125,11 +1186,34 @@ internal sealed class CaptureSession
 
     // ------------------------------------------------------------------ 输出 / 取消
 
+    /// <summary>v0.22 GIF 选区模式：Enter / 双击确认选区，关闭覆盖层并回调选区（随后由 App 走延时倒计时与录制）。</summary>
+    public void CommitGifRegion(OverlayWindow requester)
+    {
+        if (!_gifSelectionMode || IsClosing || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
+        {
+            return;
+        }
+
+        requester.CommitTextEditIfAny();
+        PixelRect selection = requester.SelectionGlobal;
+        (string windowTitle, string appName) = requester.GetAssociatedWindowIdentity();
+        IsClosing = true;
+        AppLog.Info($"session action=gif-region selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) window=\"{windowTitle}\" app=\"{appName}\"");
+        CloseOverlays();
+        _onGifRegionSelected?.Invoke(selection, windowTitle, appName);
+    }
+
     /// <summary>Enter、双击选区内或“完成”按钮：合成并复制到剪贴板，然后关闭覆盖层。</summary>
     public void CommitCopy(OverlayWindow requester)
     {
         if (IsClosing || _saveDialogOpen || _ocrDialogOpen || _qrDialogOpen || _autoRedactBusy || _longCapture is not null || !ReferenceEquals(requester, SelectionOwner) || !requester.HasSelection)
         {
+            return;
+        }
+
+        if (_gifSelectionMode)
+        {
+            CommitGifRegion(requester);
             return;
         }
 

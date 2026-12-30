@@ -4,6 +4,7 @@ using System.Windows.Media.Imaging;
 using XhaiScreenCapture.App.Diagnostics;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.Core.Display;
+using XhaiScreenCapture.Core.Geometry;
 
 namespace XhaiScreenCapture.App.Capture;
 
@@ -140,6 +141,117 @@ internal static class ScreenCapturer
         var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, buffer, width * 4);
         bitmap.Freeze();
         return new FrozenFrame(monitor.Bounds, buffer, bitmap, captured: true);
+    }
+
+    /// <summary>
+    /// v0.22：按全局物理像素矩形实时抓取区域画面（GDI BitBlt；可选在帧内绘制当前鼠标指针）。
+    /// 成功返回顶朝下 32bpp BGRA 像素（alpha 归一为 255），失败返回 false 并记录日志。
+    /// </summary>
+    public static bool TryCaptureRegion(PixelRect region, bool includeCursor, out byte[] bgra)
+    {
+        bgra = Array.Empty<byte>();
+        if (region.Width <= 0 || region.Height <= 0)
+        {
+            return false;
+        }
+
+        CursorSnapshot? cursor = includeCursor ? CursorSnapshot.Capture() : null;
+        IntPtr screenDc = NativeMethods.GetDC(IntPtr.Zero);
+        if (screenDc == IntPtr.Zero)
+        {
+            AppLog.Error($"gif-capture GetDC(NULL) failed err={Marshal.GetLastWin32Error()}");
+            return false;
+        }
+
+        int width = region.Width;
+        int height = region.Height;
+        byte[] buffer = new byte[width * height * 4];
+        var bmi = new NativeMethods.BITMAPINFO
+        {
+            bmiHeader = new NativeMethods.BITMAPINFOHEADER
+            {
+                biSize = (uint)Marshal.SizeOf<NativeMethods.BITMAPINFOHEADER>(),
+                biWidth = width,
+                biHeight = -height,
+                biPlanes = 1,
+                biBitCount = 32,
+                biCompression = 0,
+                biSizeImage = (uint)(width * height * 4),
+            },
+        };
+
+        IntPtr memDc = IntPtr.Zero;
+        IntPtr dib = IntPtr.Zero;
+        IntPtr oldObject = IntPtr.Zero;
+        try
+        {
+            memDc = NativeMethods.CreateCompatibleDC(screenDc);
+            if (memDc == IntPtr.Zero)
+            {
+                AppLog.Error($"gif-capture CreateCompatibleDC failed err={Marshal.GetLastWin32Error()}");
+                return false;
+            }
+
+            dib = NativeMethods.CreateDIBSection(screenDc, ref bmi, NativeMethods.DIB_RGB_COLORS, out IntPtr bits, IntPtr.Zero, 0);
+            if (dib == IntPtr.Zero || bits == IntPtr.Zero)
+            {
+                AppLog.Error($"gif-capture CreateDIBSection failed err={Marshal.GetLastWin32Error()}");
+                return false;
+            }
+
+            oldObject = NativeMethods.SelectObject(memDc, dib);
+            bool captured = NativeMethods.BitBlt(
+                memDc, 0, 0, width, height,
+                screenDc, region.X, region.Y,
+                NativeMethods.SRCCOPY | NativeMethods.CAPTUREBLT);
+            if (!captured)
+            {
+                captured = NativeMethods.BitBlt(
+                    memDc, 0, 0, width, height,
+                    screenDc, region.X, region.Y,
+                    NativeMethods.SRCCOPY);
+            }
+
+            if (!captured)
+            {
+                AppLog.Error($"gif-capture BitBlt failed region=({region.X},{region.Y},{width},{height}) err={Marshal.GetLastWin32Error()}");
+                return false;
+            }
+
+            cursor?.TryDraw(memDc, region);
+            Marshal.Copy(bits, buffer, 0, buffer.Length);
+            for (int i = 3; i < buffer.Length; i += 4)
+            {
+                buffer[i] = 255;
+            }
+
+            bgra = buffer;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("gif-capture region failed", ex);
+            return false;
+        }
+        finally
+        {
+            if (oldObject != IntPtr.Zero)
+            {
+                NativeMethods.SelectObject(memDc, oldObject);
+            }
+
+            if (dib != IntPtr.Zero)
+            {
+                NativeMethods.DeleteObject(dib);
+            }
+
+            if (memDc != IntPtr.Zero)
+            {
+                NativeMethods.DeleteDC(memDc);
+            }
+
+            NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+        }
     }
 
     private static FrozenFrame CreateEmptyFrame(MonitorInfo monitor)

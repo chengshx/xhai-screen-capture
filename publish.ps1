@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  发布 便捷截屏小工具（xhai-screen-capture）v0.21.0 的 Windows x64 自包含单文件版本到 dist\win-x64\XhaiScreenCapture.exe，
+  发布 便捷截屏小工具（xhai-screen-capture）v0.22.0 的 Windows x64 自包含单文件版本到 dist\win-x64\XhaiScreenCapture.exe，
   并生成便携版 zip（dist\XhaiScreenCapture-<版本>-portable-win-x64.zip：exe + portable.txt + 便携版说明.txt）。
 .DESCRIPTION
   - Release + win-x64 + self-contained（目标机器无需安装 .NET 运行时）；

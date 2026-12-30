@@ -130,6 +130,8 @@ internal sealed class SettingsWindow : Window
     private readonly bool _initialFullscreenRegistered;
     private readonly HotkeyGesture? _initialFixedRegionGesture;
     private readonly bool _initialFixedRegionRegistered;
+    private readonly HotkeyGesture? _initialGifGesture;
+    private readonly bool _initialGifRegistered;
     private readonly Func<PixelRect?> _pickFixedRegion;
     private readonly IReadOnlyList<UiFontEntry> _installedFonts;
 
@@ -187,6 +189,28 @@ internal sealed class SettingsWindow : Window
     private PixelRect? _fixedRegion;
     private bool _recordingFixedRegion;
     private string _fixedRegionHotkeyBeforeRecording = string.Empty;
+
+    // v0.22 GIF 录屏（热键 + 录制参数）
+    private TextBox _gifHotkeyBox = null!;
+    private StackPanel _gifKeycapPanel = null!;
+    private Grid _gifHotkeyHost = null!;
+    private Button _gifRecordButton = null!;
+    private Button _gifClearButton = null!;
+    private Border _gifWarningBorder = null!;
+    private System.Windows.Shapes.Path _gifWarningIcon = null!;
+    private TextBlock _gifWarningText = null!;
+    private Border _gifStatusPill = null!;
+    private Border _gifStatusPillDot = null!;
+    private TextBlock _gifStatusPillText = null!;
+    private bool _gifHotkeyAvailable = true;
+    private bool _recordingGif;
+    private string _gifHotkeyBeforeRecording = string.Empty;
+    private int _gifFps = AppSettings.DefaultGifFps;
+    private readonly Dictionary<int, Button> _gifFpsButtons = new();
+    private int _gifMaxSeconds = AppSettings.DefaultGifMaxSeconds;
+    private readonly Dictionary<int, Button> _gifMaxSecondsButtons = new();
+    private int _gifScalePercent = AppSettings.DefaultGifScalePercent;
+    private readonly Dictionary<int, Button> _gifScaleButtons = new();
 
     // v0.18 快捷动作热键（截图并保存 / 截图并贴图 / 截图并 OCR）
     private readonly QuickHotkeyRow[] _quickRows = new QuickHotkeyRow[3];
@@ -298,7 +322,8 @@ internal sealed class SettingsWindow : Window
         bool capturePinHotkeyRegistered,
         bool captureOcrHotkeyRegistered,
         Func<PixelRect?>? pickFixedRegion,
-        Func<AppSettings, bool, SettingsApplyResult> apply)
+        Func<AppSettings, bool, SettingsApplyResult> apply,
+        bool gifHotkeyRegistered = false)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(apply);
@@ -317,6 +342,13 @@ internal sealed class SettingsWindow : Window
             ? parsedFixedInitial
             : null;
         _initialFixedRegionRegistered = fixedRegionHotkeyRegistered;
+        _initialGifGesture = HotkeyGesture.TryParse(current.GifHotkey, out HotkeyGesture parsedGifInitial, out _)
+            ? parsedGifInitial
+            : null;
+        _initialGifRegistered = gifHotkeyRegistered;
+        _gifFps = AppSettings.IsValidGifFps(current.GifFps) ? current.GifFps : AppSettings.DefaultGifFps;
+        _gifMaxSeconds = AppSettings.IsValidGifMaxSeconds(current.GifMaxSeconds) ? current.GifMaxSeconds : AppSettings.DefaultGifMaxSeconds;
+        _gifScalePercent = AppSettings.IsValidGifScalePercent(current.GifScalePercent) ? current.GifScalePercent : AppSettings.DefaultGifScalePercent;
         _fixedRegion = current.FixedRegion is PixelRect existingRegion && FixedRegionRules.IsValid(existingRegion)
             ? existingRegion
             : null;
@@ -701,6 +733,142 @@ internal sealed class SettingsWindow : Window
             SnapsToDevicePixels = true,
         };
         UpdateFixedRegionValueText();
+
+        // v0.22 GIF 录屏热键与录制参数控件
+        _gifKeycapPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+        };
+        _gifHotkeyHost = new Grid
+        {
+            MinWidth = 120,
+            MaxWidth = 280,
+            Height = 44,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _gifHotkeyHost.Children.Add(_gifKeycapPanel);
+        _gifHotkeyBox = new TextBox
+        {
+            Height = 42,
+            MaxLength = 64,
+            Opacity = 0,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            FontSize = 14,
+        };
+        AppTheme.StyleTextBox(_gifHotkeyBox);
+        _gifHotkeyBox.FontSize = 14;
+        _gifHotkeyBox.Padding = new Thickness(10, 0, 10, 0);
+        _gifHotkeyBox.Text = current.GifHotkey;
+        AutomationProperties.SetName(_gifHotkeyBox, Loc.T("GIF 热键输入框"));
+        _gifHotkeyHost.Children.Add(_gifHotkeyBox);
+        _gifHotkeyBox.GotKeyboardFocus += (_, _) => UpdateGifHotkeyInputVisibility();
+        _gifHotkeyBox.LostKeyboardFocus += (_, _) => UpdateGifHotkeyInputVisibility();
+        _gifHotkeyBox.TextChanged += OnGifHotkeyTextChanged;
+
+        _gifRecordButton = AppTheme.CreateButton(Loc.T("录制 GIF 录屏热键"), AppButtonKind.Primary, Loc.IsEnglish ? 198 : 150, 38);
+        AutomationProperties.SetName(_gifRecordButton, Loc.T("录制 GIF 录屏热键"));
+        AppTheme.SetToolTip(_gifRecordButton, Loc.T("录制新的 GIF 录屏全局热键组合"));
+        _gifRecordButton.Click += (_, _) =>
+        {
+            if (_recording && _recordingGif)
+            {
+                StopRecording(restoreOriginal: false);
+            }
+            else
+            {
+                if (_recording)
+                {
+                    StopRecording(restoreOriginal: true);
+                }
+
+                StartRecording(fullscreen: false, gif: true);
+            }
+        };
+
+        _gifClearButton = AppTheme.CreateButton(Loc.T("清空"), AppButtonKind.Ghost, 64, 38);
+        AutomationProperties.SetName(_gifClearButton, Loc.T("清空 GIF 录屏热键"));
+        AppTheme.SetToolTip(_gifClearButton, Loc.T("留空以禁用 GIF 录屏热键"));
+        _gifClearButton.Click += (_, _) =>
+        {
+            if (_recording)
+            {
+                StopRecording(restoreOriginal: true);
+            }
+
+            _gifHotkeyBox.Text = string.Empty;
+            ValidateAllHotkeys();
+            _gifHotkeyBox.Focus();
+        };
+
+        _gifStatusPill = CreateStatusPill(out _gifStatusPillDot, out _gifStatusPillText);
+        _gifWarningIcon = AppTheme.CreateIcon("M8 2.2 L14.5 13 H1.5 Z M8 6.4 V9.6 M8 11.4 V11.5", 15, AppTheme.DangerBrush, 1.8);
+        _gifWarningIcon.VerticalAlignment = VerticalAlignment.Top;
+        _gifWarningIcon.Margin = new Thickness(0, 2, 8, 0);
+        _gifWarningIcon.Stretch = Stretch.Uniform;
+        _gifWarningText = new TextBlock
+        {
+            FontFamily = AppTheme.FontFamily,
+            FontSize = 12.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = AppTheme.DangerBrush,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 19,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var gifBannerContent = new StackPanel { Orientation = Orientation.Horizontal };
+        gifBannerContent.Children.Add(_gifWarningIcon);
+        gifBannerContent.Children.Add(_gifWarningText);
+        _gifWarningBorder = new Border
+        {
+            Background = AppTheme.DangerSoftBrush,
+            BorderBrush = AppTheme.DangerBorderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(11, 8, 11, 8),
+            Margin = new Thickness(0, 10, 0, 0),
+            Child = gifBannerContent,
+            Visibility = Visibility.Collapsed,
+            SnapsToDevicePixels = true,
+        };
+
+        foreach (int fps in AppSettings.GifFpsOptions)
+        {
+            string label = $"{fps} fps";
+            Button fpsButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, Loc.IsEnglish ? 78 : 70, 34);
+            fpsButton.Margin = new Thickness(0, 0, 6, 0);
+            AutomationProperties.SetName(fpsButton, Loc.F($"GIF 帧率 {label}"));
+            int capturedFps = fps;
+            fpsButton.Click += (_, _) => SelectGifFps(capturedFps);
+            _gifFpsButtons[fps] = fpsButton;
+        }
+
+        foreach (int seconds in AppSettings.GifMaxSecondsOptions)
+        {
+            string label = Loc.F($"{seconds} 秒");
+            Button secondsButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 76, 34);
+            secondsButton.Margin = new Thickness(0, 0, 6, 0);
+            AutomationProperties.SetName(secondsButton, Loc.F($"GIF 最长时长 {label}"));
+            int capturedSeconds = seconds;
+            secondsButton.Click += (_, _) => SelectGifMaxSeconds(capturedSeconds);
+            _gifMaxSecondsButtons[seconds] = secondsButton;
+        }
+
+        foreach (int scale in AppSettings.GifScalePercentOptions)
+        {
+            string label = $"{scale}%";
+            Button scaleButton = AppTheme.CreateButton(label, AppButtonKind.Secondary, 76, 34);
+            scaleButton.Margin = new Thickness(0, 0, 6, 0);
+            AutomationProperties.SetName(scaleButton, Loc.F($"GIF 输出缩放 {label}"));
+            int capturedScale = scale;
+            scaleButton.Click += (_, _) => SelectGifScale(capturedScale);
+            _gifScaleButtons[scale] = scaleButton;
+        }
+
+        UpdateGifOptionButtonVisuals();
 
         // v0.18 三个快捷动作热键行（构造顺序与注册顺序一致）
         InitializeQuickHotkeyRow(0, HotkeySlot.QuickSave, Loc.T("截图并保存"), "quick-save-hotkey", current.CaptureSaveHotkey, captureSaveHotkeyRegistered);
@@ -1240,6 +1408,7 @@ internal sealed class SettingsWindow : Window
             RefreshKeycaps();
             RefreshFullscreenKeycaps();
             RefreshFixedRegionKeycaps();
+            RefreshGifKeycaps();
             RefreshQuickKeycaps();
             _layoutRoot.Focus();
         };
@@ -1255,7 +1424,9 @@ internal sealed class SettingsWindow : Window
         UpdateFileNameTemplatePreview();
         RefreshFullscreenKeycaps();
         RefreshFixedRegionKeycaps();
+        RefreshGifKeycaps();
         RefreshQuickKeycaps();
+        UpdateGifHotkeyInputVisibility();
         ValidateAllHotkeys();
     }
 
@@ -1527,6 +1698,68 @@ internal sealed class SettingsWindow : Window
         var fixedCard = AppTheme.CreateCard(fixedStack, padding: 12, marginBottom: 8);
         AutomationProperties.SetName(fixedCard, Loc.T("固定区域截图卡片"));
 
+        // v0.22 GIF 录屏卡片（热键 + 帧率/最长时长/输出缩放）
+        var gifHeader = new Grid();
+        gifHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        gifHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var gifTitle = CreateCardTitle(Loc.T("GIF 录屏"));
+        AutomationProperties.SetName(gifTitle, Loc.T("设置项标题 GIF 录屏"));
+        Grid.SetColumn(gifTitle, 0);
+        gifHeader.Children.Add(gifTitle);
+        Grid.SetColumn(_gifStatusPill, 1);
+        gifHeader.Children.Add(_gifStatusPill);
+
+        var gifKeyRow = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        gifKeyRow.Children.Add(_gifHotkeyHost);
+        _gifRecordButton.Margin = new Thickness(8, 0, 0, 0);
+        gifKeyRow.Children.Add(_gifRecordButton);
+        _gifClearButton.Margin = new Thickness(6, 0, 0, 0);
+        gifKeyRow.Children.Add(_gifClearButton);
+
+        var gifStack = new StackPanel();
+        gifStack.Children.Add(gifHeader);
+        gifStack.Children.Add(gifKeyRow);
+        gifStack.Children.Add(_gifWarningBorder);
+
+        var gifFpsRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button button in _gifFpsButtons.Values)
+        {
+            gifFpsRow.Children.Add(button);
+        }
+
+        AddSegmentedRow(gifStack, "M2 3 H14 V13 H2 Z M5 7.5 L7.2 9.7 L11 5.5",
+            Loc.T("帧率"), Loc.T("设置项标题 GIF 帧率"),
+            Loc.T("录制帧率：5 / 10（默认）/ 15 fps；按实际抓帧时间戳写入 GIF 帧时长（厘秒精度）。"),
+            gifFpsRow);
+
+        var gifSecondsRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button button in _gifMaxSecondsButtons.Values)
+        {
+            gifSecondsRow.Children.Add(button);
+        }
+
+        AddSegmentedRow(gifStack, "M8 2.2 A5.8 5.8 0 1 1 7.99 2.2 Z M8 5 V8.2 L10.2 9.5",
+            Loc.T("最长时长"), Loc.T("设置项标题 GIF 最长时长"),
+            Loc.T("单次最长录制时长：10 / 30（默认）/ 60 秒；达到后自动停止并保存（仍受 300 帧 / 约 300MB 内存上限保护）。"),
+            gifSecondsRow);
+
+        var gifScaleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Button button in _gifScaleButtons.Values)
+        {
+            gifScaleRow.Children.Add(button);
+        }
+
+        AddSegmentedRow(gifStack, "M2.5 2.5 H13.5 V13.5 H2.5 Z M5.2 5.2 H8 V8 H5.2 Z M10.8 10.8 H13.2 V13.2 H10.8 Z",
+            Loc.T("输出缩放"), Loc.T("设置项标题 GIF 输出缩放"),
+            Loc.T("输出尺寸缩放：原始 100%（默认）/ 75% / 50%；按整数像素计算，缩小可显著减小 GIF 体积。"),
+            gifScaleRow);
+
+        gifStack.Children.Add(CreateHint(
+            Loc.T("默认 Ctrl+Alt+G：按下后进入选区选择录制区域（复用覆盖层：拖拽框选、单击选窗、方向键微移/调整），选区确定后按 Enter 开始录制（开始前按现有延时截图设置倒计时）；录制中再次按热键或点击 HUD「停止并保存」保存 GIF，取消不保存。留空表示禁用；输入或录制时实时检测占用与冲突，保存时若注册失败会回滚并提示。"),
+            marginTop: 8));
+        var gifCard = AppTheme.CreateCard(gifStack, padding: 12, marginBottom: 8);
+        AutomationProperties.SetName(gifCard, Loc.T("GIF 录屏卡片"));
+
         // v0.14 延时截图卡片（无延时 / 3 秒 / 5 秒 / 10 秒；与标题同行以便首屏直接可见）
         var delayHeader = new Grid();
         delayHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -1572,6 +1805,7 @@ internal sealed class SettingsWindow : Window
         right.Children.Add(CreateQuickRefRow(new[] { "P" }, Loc.T("贴图置顶")));
         right.Children.Add(CreateQuickRefRow(new[] { "Backspace" }, Loc.T("多边形撤销上一顶点")));
         right.Children.Add(CreateQuickRefRow(new[] { "Esc" }, Loc.T("取消截图")));
+        right.Children.Add(CreateQuickRefRow(new[] { "Ctrl", "Alt", "G" }, Loc.T("GIF 录屏")));
         Grid.SetColumn(left, 0);
         Grid.SetColumn(right, 1);
         grid.Children.Add(left);
@@ -1584,6 +1818,7 @@ internal sealed class SettingsWindow : Window
         page.Children.Add(card1);
         page.Children.Add(fullscreenCard);
         page.Children.Add(fixedCard);
+        page.Children.Add(gifCard);
         page.Children.Add(BuildQuickHotkeyCard());
         page.Children.Add(delayCard);
         page.Children.Add(card2);
@@ -3123,6 +3358,15 @@ internal sealed class SettingsWindow : Window
         }
     }
 
+    private void OnGifHotkeyTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        RefreshGifKeycaps();
+        if (!_recording)
+        {
+            ValidateAllHotkeys();
+        }
+    }
+
     private void UpdateHotkeyInputVisibility()
     {
         _hotkeyBox.Opacity = (_hotkeyBox.IsKeyboardFocused && !_recording) ? 1 : 0;
@@ -3275,6 +3519,56 @@ internal sealed class SettingsWindow : Window
             Border keycap = AppTheme.CreateKeycap(token, fontSize, 44, 52, padding);
             keycap.MaxWidth = 170;
             _fixedRegionKeycapPanel.Children.Add(keycap);
+        }
+    }
+
+    private void RefreshGifKeycaps()
+    {
+        if (_gifKeycapPanel is null)
+        {
+            return;
+        }
+
+        _gifKeycapPanel.Children.Clear();
+        string raw = _gifHotkeyBox.Text.Trim();
+        if (raw.Length == 0)
+        {
+            _gifKeycapPanel.Children.Add(AppTheme.CreateKeycap(_recording && _recordingGif ? Loc.T("按下组合键…") : Loc.T("未设置（已禁用）"), 13, 44, 118, 12));
+            return;
+        }
+
+        IReadOnlyList<string> tokens;
+        if (HotkeyGesture.TryParse(raw, out HotkeyGesture parsed, out _))
+        {
+            tokens = parsed.ToDisplayString().Split('+', StringSplitOptions.RemoveEmptyEntries);
+        }
+        else
+        {
+            tokens = new[] { raw };
+        }
+
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            if (i > 0)
+            {
+                _gifKeycapPanel.Children.Add(new TextBlock
+                {
+                    Text = "+",
+                    FontFamily = AppTheme.FontFamily,
+                    FontSize = 15,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = AppTheme.MutedBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(7, 0, 7, 0),
+                });
+            }
+
+            string token = tokens[i];
+            double fontSize = token.Length > 5 ? 12 : token.Length > 2 ? 15 : 17;
+            double padding = token.Length > 3 ? 10 : 16;
+            Border keycap = AppTheme.CreateKeycap(token, fontSize, 44, 52, padding);
+            keycap.MaxWidth = 170;
+            _gifKeycapPanel.Children.Add(keycap);
         }
     }
 
@@ -3728,6 +4022,49 @@ internal sealed class SettingsWindow : Window
 
     private void UpdateUiLanguageButtonVisuals() => ApplySegmentState(_uiLanguageButtons, _uiLanguage);
 
+    private void SelectGifFps(int fps)
+    {
+        if (!AppSettings.IsValidGifFps(fps))
+        {
+            return;
+        }
+
+        _gifFps = fps;
+        UpdateGifOptionButtonVisuals();
+        AppLog.Info($"settings gif-fps selected={fps}");
+    }
+
+    private void SelectGifMaxSeconds(int seconds)
+    {
+        if (!AppSettings.IsValidGifMaxSeconds(seconds))
+        {
+            return;
+        }
+
+        _gifMaxSeconds = seconds;
+        UpdateGifOptionButtonVisuals();
+        AppLog.Info($"settings gif-max-seconds selected={seconds}");
+    }
+
+    private void SelectGifScale(int scalePercent)
+    {
+        if (!AppSettings.IsValidGifScalePercent(scalePercent))
+        {
+            return;
+        }
+
+        _gifScalePercent = scalePercent;
+        UpdateGifOptionButtonVisuals();
+        AppLog.Info($"settings gif-scale selected={scalePercent}");
+    }
+
+    private void UpdateGifOptionButtonVisuals()
+    {
+        ApplySegmentState(_gifFpsButtons, _gifFps);
+        ApplySegmentState(_gifMaxSecondsButtons, _gifMaxSeconds);
+        ApplySegmentState(_gifScaleButtons, _gifScalePercent);
+    }
+
     private static void StyleSegmentButton(Button button, bool active)
     {
         button.Background = active ? AppTheme.AccentGradientBrush : AppTheme.SurfaceBrush;
@@ -3746,6 +4083,9 @@ internal sealed class SettingsWindow : Window
     private void SetFixedRegionHotkeyPill(string text, Brush foreground, Brush background) =>
         StyleStatusPill(_fixedRegionStatusPill, _fixedRegionStatusPillDot, _fixedRegionStatusPillText, text, foreground, background);
 
+    private void SetGifHotkeyPill(string text, Brush foreground, Brush background) =>
+        StyleStatusPill(_gifStatusPill, _gifStatusPillDot, _gifStatusPillText, text, foreground, background);
+
     private void ValidateAllHotkeys()
     {
         if (_recording)
@@ -3756,12 +4096,13 @@ internal sealed class SettingsWindow : Window
         ValidateHotkey();
         ValidateFullscreenHotkey();
         ValidateFixedRegionHotkey();
+        ValidateGifHotkey();
         foreach (QuickHotkeyRow row in _quickRows)
         {
             ValidateQuickHotkey(row);
         }
 
-        _saveButton.IsEnabled = _hotkeyAvailable && _fullscreenHotkeyAvailable && _fixedRegionHotkeyAvailable && _quickRows.All(r => r.Available);
+        _saveButton.IsEnabled = _hotkeyAvailable && _fullscreenHotkeyAvailable && _fixedRegionHotkeyAvailable && _gifHotkeyAvailable && _quickRows.All(r => r.Available);
     }
 
     /// <summary>检查指定槽位当前热键是否与其它五个热键框中的任一有效值相同（六个热键两两不得重复）。</summary>
@@ -3775,6 +4116,7 @@ internal sealed class SettingsWindow : Window
             (HotkeySlot.QuickSave, _quickRows[0]?.Box.Text ?? string.Empty),
             (HotkeySlot.QuickPin, _quickRows[1]?.Box.Text ?? string.Empty),
             (HotkeySlot.QuickOcr, _quickRows[2]?.Box.Text ?? string.Empty),
+            (HotkeySlot.Gif, _gifHotkeyBox?.Text ?? string.Empty),
         };
         foreach ((HotkeySlot otherSlot, string text) in entries)
         {
@@ -3942,6 +4284,77 @@ internal sealed class SettingsWindow : Window
         SetFixedRegionHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
     }
 
+    private void ValidateGifHotkey()
+    {
+        if (_recording)
+        {
+            return;
+        }
+
+        string text = _gifHotkeyBox.Text.Trim();
+        if (text.Length == 0)
+        {
+            _gifHotkeyAvailable = true;
+            HideGifBanner();
+            SetGifHotkeyPill(Loc.T("已禁用 · 不注册"), AppTheme.MutedBrush, AppTheme.ChipBackgroundBrush);
+            return;
+        }
+
+        if (!HotkeyGesture.TryParse(text, out HotkeyGesture gesture, out string parseError))
+        {
+            _gifHotkeyAvailable = false;
+            ShowGifBanner(Loc.F($"GIF 录屏热键无效：{parseError}"), danger: true);
+            SetGifHotkeyPill(Loc.T("热键无效 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
+        HotkeyConflict? conflict = FindConflictAgainstAll(HotkeySlot.Gif, gesture);
+        if (conflict is not null)
+        {
+            _gifHotkeyAvailable = false;
+            ShowGifBanner(conflict.Message + Loc.T("请更换。"), danger: true);
+            SetGifHotkeyPill(Loc.F($"与{HotkeySetRules.GetSlotShortName(OtherSlot(conflict, HotkeySlot.Gif))}冲突 · 无法保存"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+            return;
+        }
+
+        string display = gesture.ToDisplayString();
+        bool sameAsInitial = _initialGifGesture is HotkeyGesture initial && gesture == initial;
+        if (_initialGifRegistered && sameAsInitial)
+        {
+            _gifHotkeyAvailable = true;
+            HideGifBanner();
+            SetGifHotkeyPill(Loc.T("已注册 · 可正常使用"), AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            return;
+        }
+
+        HotkeyProbeResult probe = HotkeyProbe.Probe(gesture);
+        AppLog.Info($"gif-hotkey probe gesture={display} available={probe.Available} err={probe.Error} sameAsInitial={sameAsInitial} initialRegistered={_initialGifRegistered}");
+
+        if (probe.Available)
+        {
+            _gifHotkeyAvailable = true;
+            if (sameAsInitial && !_initialGifRegistered)
+            {
+                ShowGifBanner(Loc.F($"当前 GIF 录屏热键 {display} 尚未注册成功（此前可能被占用）；当前已可用，点击“保存”将重新注册。"), danger: false);
+                SetGifHotkeyPill(Loc.T("当前可用 · 待保存"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+            }
+            else
+            {
+                HideGifBanner();
+                SetGifHotkeyPill(Loc.T("可用 · 点击保存生效"), AppTheme.SuccessBrush, AppTheme.SuccessSoftBrush);
+            }
+
+            return;
+        }
+
+        _gifHotkeyAvailable = false;
+        string message = sameAsInitial && !_initialGifRegistered
+            ? Loc.F($"当前 GIF 录屏热键 {display} 被占用，无法注册，请更换或留空禁用")
+            : Loc.F($"GIF 录屏热键 {display} 已被其他程序占用（{HotkeyProbe.DescribeError(probe.Error)}），请更换或留空禁用");
+        ShowGifBanner(message, danger: true);
+        SetGifHotkeyPill(Loc.T("被占用 · 无法注册"), AppTheme.DangerBrush, AppTheme.DangerSoftBrush);
+    }
+
     private void ValidateQuickHotkey(QuickHotkeyRow row)
     {
         if (_recording)
@@ -4028,6 +4441,23 @@ internal sealed class SettingsWindow : Window
     private void HideFixedRegionBanner()
     {
         _fixedRegionWarningBorder.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowGifBanner(string message, bool danger)
+    {
+        _gifWarningBorder.Visibility = Visibility.Visible;
+        _gifWarningBorder.Background = danger ? AppTheme.DangerSoftBrush : AppTheme.WarningSoftBrush;
+        _gifWarningBorder.BorderBrush = danger ? AppTheme.DangerBorderBrush : AppTheme.WarningBorderBrush;
+        Brush tone = danger ? AppTheme.DangerBrush : AppTheme.WarningBrush;
+        _gifWarningIcon.Stroke = tone;
+        _gifWarningText.Foreground = tone;
+        _gifWarningText.Text = message;
+        AutomationProperties.SetName(_gifWarningText, message);
+    }
+
+    private void HideGifBanner()
+    {
+        _gifWarningBorder.Visibility = Visibility.Collapsed;
     }
 
     private void ShowFullscreenBanner(string message, bool danger)
@@ -4219,17 +4649,24 @@ internal sealed class SettingsWindow : Window
         return null;
     }
 
-    private void StartRecording(bool fullscreen, bool fixedRegion = false, QuickHotkeyRow? quickRow = null)
+    private void StartRecording(bool fullscreen, bool fixedRegion = false, QuickHotkeyRow? quickRow = null, bool gif = false)
     {
         _recording = true;
         _recordingFullscreen = fullscreen;
         _recordingFixedRegion = fixedRegion;
+        _recordingGif = gif;
         if (quickRow is not null)
         {
             quickRow.Recording = true;
             quickRow.BeforeRecording = quickRow.Box.Text;
             quickRow.RecordButton.Content = Loc.T("停止录制");
             SetQuickHotkeyPill(quickRow, Loc.T("正在录制 · 按 Esc 取消"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
+        }
+        else if (gif)
+        {
+            _gifHotkeyBeforeRecording = _gifHotkeyBox.Text;
+            _gifRecordButton.Content = Loc.T("停止录制");
+            SetGifHotkeyPill(Loc.T("正在录制 · 按 Esc 取消"), AppTheme.WarningBrush, AppTheme.WarningSoftBrush);
         }
         else if (fixedRegion)
         {
@@ -4254,16 +4691,18 @@ internal sealed class SettingsWindow : Window
         RefreshKeycaps();
         RefreshFullscreenKeycaps();
         RefreshFixedRegionKeycaps();
+        RefreshGifKeycaps();
         RefreshQuickKeycaps();
         UpdateHotkeyInputVisibility();
         UpdateFullscreenHotkeyInputVisibility();
         UpdateFixedRegionHotkeyInputVisibility();
+        UpdateGifHotkeyInputVisibility();
         foreach (QuickHotkeyRow row in _quickRows)
         {
             UpdateQuickHotkeyInputVisibility(row);
         }
 
-        (quickRow is not null ? quickRow.Box : fixedRegion ? _fixedRegionHotkeyBox : fullscreen ? _fullscreenHotkeyBox : _hotkeyBox).Focus();
+        (quickRow is not null ? quickRow.Box : gif ? _gifHotkeyBox : fixedRegion ? _fixedRegionHotkeyBox : fullscreen ? _fullscreenHotkeyBox : _hotkeyBox).Focus();
     }
 
     private void StopRecording(bool restoreOriginal)
@@ -4275,10 +4714,12 @@ internal sealed class SettingsWindow : Window
 
         bool wasFixedRegion = _recordingFixedRegion;
         bool wasFullscreen = _recordingFullscreen;
+        bool wasGif = _recordingGif;
         QuickHotkeyRow? wasQuick = FindRecordingQuickRow();
         _recording = false;
         _recordingFullscreen = false;
         _recordingFixedRegion = false;
+        _recordingGif = false;
         if (wasQuick is not null)
         {
             wasQuick.Recording = false;
@@ -4286,6 +4727,14 @@ internal sealed class SettingsWindow : Window
             if (restoreOriginal)
             {
                 wasQuick.Box.Text = wasQuick.BeforeRecording;
+            }
+        }
+        else if (wasGif)
+        {
+            _gifRecordButton.Content = Loc.T("录制 GIF 录屏热键");
+            if (restoreOriginal)
+            {
+                _gifHotkeyBox.Text = _gifHotkeyBeforeRecording;
             }
         }
         else if (wasFixedRegion)
@@ -4316,10 +4765,12 @@ internal sealed class SettingsWindow : Window
         RefreshKeycaps();
         RefreshFullscreenKeycaps();
         RefreshFixedRegionKeycaps();
+        RefreshGifKeycaps();
         RefreshQuickKeycaps();
         UpdateHotkeyInputVisibility();
         UpdateFullscreenHotkeyInputVisibility();
         UpdateFixedRegionHotkeyInputVisibility();
+        UpdateGifHotkeyInputVisibility();
         foreach (QuickHotkeyRow row in _quickRows)
         {
             UpdateQuickHotkeyInputVisibility(row);
@@ -4336,6 +4787,11 @@ internal sealed class SettingsWindow : Window
     private void UpdateFixedRegionHotkeyInputVisibility()
     {
         _fixedRegionHotkeyBox.Opacity = (_fixedRegionHotkeyBox.IsKeyboardFocused && !_recording) ? 1 : 0;
+    }
+
+    private void UpdateGifHotkeyInputVisibility()
+    {
+        _gifHotkeyBox.Opacity = (_gifHotkeyBox.IsKeyboardFocused && !_recording) ? 1 : 0;
     }
 
     private static bool IsModifierKey(Key key) => key is
@@ -4364,6 +4820,7 @@ internal sealed class SettingsWindow : Window
 
         bool fixedRegion = _recordingFixedRegion;
         bool fullscreen = _recordingFullscreen;
+        bool gif = _recordingGif;
         QuickHotkeyRow? quickRow = FindRecordingQuickRow();
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.Escape)
@@ -4393,12 +4850,19 @@ internal sealed class SettingsWindow : Window
             _recording = false;
             _recordingFullscreen = false;
             _recordingFixedRegion = false;
+            _recordingGif = false;
             if (quickRow is not null)
             {
                 quickRow.Recording = false;
                 quickRow.RecordButton.Content = Loc.T("录制");
                 quickRow.Box.Text = gesture.ToDisplayString();
                 AppLog.Info($"{quickRow.LogName} recorded gesture={gesture.ToDisplayString()}");
+            }
+            else if (gif)
+            {
+                _gifRecordButton.Content = Loc.T("录制 GIF 录屏热键");
+                _gifHotkeyBox.Text = gesture.ToDisplayString();
+                AppLog.Info($"gif-hotkey recorded gesture={gesture.ToDisplayString()}");
             }
             else if (fixedRegion)
             {
@@ -4422,6 +4886,7 @@ internal sealed class SettingsWindow : Window
             UpdateHotkeyInputVisibility();
             UpdateFullscreenHotkeyInputVisibility();
             UpdateFixedRegionHotkeyInputVisibility();
+            UpdateGifHotkeyInputVisibility();
             foreach (QuickHotkeyRow row in _quickRows)
             {
                 UpdateQuickHotkeyInputVisibility(row);
@@ -4430,6 +4895,7 @@ internal sealed class SettingsWindow : Window
             RefreshKeycaps();
             RefreshFullscreenKeycaps();
             RefreshFixedRegionKeycaps();
+            RefreshGifKeycaps();
             RefreshQuickKeycaps();
             ValidateAllHotkeys();
         }
@@ -5015,6 +5481,45 @@ internal sealed class SettingsWindow : Window
             quickGestures[i] = parsedQuick;
         }
 
+        HotkeyGesture? gifGesture = null;
+        string gifText = _gifHotkeyBox.Text.Trim();
+        if (gifText.Length > 0)
+        {
+            if (!HotkeyGesture.TryParse(gifText, out HotkeyGesture parsedGif, out string gifError))
+            {
+                string message = Loc.F($"GIF 录屏热键无效：{gifError} 未保存任何更改，原热键保持不变。");
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowGifBanner(Loc.F($"GIF 录屏热键无效：{gifError}"), danger: true);
+                ShowError(message);
+                _saveButton.IsEnabled = false;
+                _gifHotkeyBox.Focus();
+                return;
+            }
+
+            HotkeyConflict? gifConflict = FindConflictAgainstAll(HotkeySlot.Gif, parsedGif);
+            if (gifConflict is not null)
+            {
+                string message = gifConflict.Message + Loc.T("未保存任何更改；请更换该热键或留空禁用。");
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowGifBanner(gifConflict.Message + Loc.T("请更换或留空禁用。"), danger: true);
+                ShowError(message);
+                _saveButton.IsEnabled = false;
+                _gifHotkeyBox.Focus();
+                return;
+            }
+
+            if (!_gifHotkeyAvailable)
+            {
+                string message = Loc.F($"GIF 录屏热键 {parsedGif.ToDisplayString()} 不可用（被占用或与其它热键冲突），已禁止保存；请更换或留空禁用。原热键保持不变，未保存任何更改。");
+                SelectPage(SettingsPage.Hotkey, focusPrimary: false);
+                ShowError(message);
+                _gifHotkeyBox.Focus();
+                return;
+            }
+
+            gifGesture = parsedGif;
+        }
+
         if (!SettingsCodec.TryNormalizeWatermarkText(_watermarkTextBox.Text, out string watermarkText))
         {
             string message = Loc.F($"水印文字无效（最多 {AppSettings.MaxWatermarkTextLength} 个字符且不能包含控制字符），未保存任何更改。");
@@ -5167,6 +5672,10 @@ internal sealed class SettingsWindow : Window
             ImageHostTrigger = _imageHostTrigger,
             ThemeMode = _themeMode,
             UiLanguage = _uiLanguage,
+            GifHotkey = gifGesture?.ToDisplayString() ?? string.Empty,
+            GifFps = _gifFps,
+            GifMaxSeconds = _gifMaxSeconds,
+            GifScalePercent = _gifScalePercent,
         };
 
         SettingsApplyResult result;

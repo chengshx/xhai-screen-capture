@@ -521,6 +521,7 @@ internal sealed class HistoryWindow : Window
         HistorySource.Pin => AppTheme.SuccessSoftBrush,
         HistorySource.Fullscreen => AppTheme.AccentSoftBrush,
         HistorySource.LongCapture => AppTheme.WarningSoftBrush,
+        HistorySource.Gif => AppTheme.TileBackgroundBrush,
         _ => AppTheme.ChipBackgroundBrush,
     };
 
@@ -529,6 +530,7 @@ internal sealed class HistoryWindow : Window
         HistorySource.LongCapture => Loc.T("长截图"),
         HistorySource.Pin => Loc.T("贴图"),
         HistorySource.Fullscreen => Loc.T("全屏"),
+        HistorySource.Gif => Loc.P("动图", "GIF"),
         _ => Loc.T("截图"),
     };
 
@@ -652,6 +654,14 @@ internal sealed class HistoryWindow : Window
 
         try
         {
+            if (entry.Source == HistorySource.Gif && _store.TryGetGifPath(entry, out string gifPath) && File.Exists(gifPath))
+            {
+                ClipboardWriter.CopyGif(gifPath, image);
+                AppLog.Info($"history action=copy-gif id={entry.Id} width={image.PixelWidth} height={image.PixelHeight} gif=\"{Path.GetFileName(gifPath)}\"");
+                SetStatus(Loc.F($"已复制 GIF 与首帧到剪贴板（{image.PixelWidth} × {image.PixelHeight}）"));
+                return;
+            }
+
             ClipboardWriter.Copy(image);
             AppLog.Info($"history action=copy id={entry.Id} width={image.PixelWidth} height={image.PixelHeight}");
             SetStatus(Loc.F($"已复制图像到剪贴板（{image.PixelWidth} × {image.PixelHeight}）"));
@@ -704,6 +714,11 @@ internal sealed class HistoryWindow : Window
             return;
         }
 
+        if (entry.Source == HistorySource.Gif && _store.TryGetGifPath(entry, out string gifPath) && File.Exists(gifPath))
+        {
+            path = gifPath;
+        }
+
         try
         {
             Process.Start(new ProcessStartInfo
@@ -730,28 +745,34 @@ internal sealed class HistoryWindow : Window
             return;
         }
 
-        if (!_store.TryGetPngPath(entry, out string sourcePath) || !File.Exists(sourcePath))
+        bool isGif = entry.Source == HistorySource.Gif && _store.TryGetGifPath(entry, out string gifSourcePath) && File.Exists(gifSourcePath);
+        if (!isGif && (!_store.TryGetPngPath(entry, out _) || !File.Exists(Path.Combine(_store.DirectoryPath, entry.FileName))))
         {
             SetStatus(Loc.T("文件不存在或已被移动。"), error: true);
             return;
         }
 
+        string sourcePath = isGif ? Path.Combine(_store.DirectoryPath, entry.GifFileName!) : Path.Combine(_store.DirectoryPath, entry.FileName);
         string directory = CaptureNaming.ResolveSaveDirectory(_saveDirectoryProvider());
         CaptureFileType type = entry.Source switch
         {
             HistorySource.LongCapture => CaptureFileType.LongScreenshot,
             HistorySource.Pin => CaptureFileType.Pin,
+            HistorySource.Gif => CaptureFileType.Gif,
             _ => CaptureFileType.Screenshot,
         };
+        string defaultName = isGif
+            ? CaptureNaming.FormatGifFileName(entry.Timestamp.ToLocalTime().DateTime, _fileNameTemplateProvider(), CaptureNaming.NextSequence(), entry.Width, entry.Height, null, null)
+            : CaptureNaming.FormatFileName(entry.Timestamp.ToLocalTime().DateTime, type, _fileNameTemplateProvider(), CaptureNaming.NextSequence(), SaveFormat.Png, entry.Width, entry.Height, null, null);
         var dialog = new SaveFileDialog
         {
-            Title = Loc.T("历史截图另存为 PNG"),
-            Filter = Loc.T("PNG 图片 (*.png)|*.png"),
-            DefaultExt = ".png",
+            Title = isGif ? Loc.T("历史动图另存为 GIF") : Loc.T("历史截图另存为 PNG"),
+            Filter = isGif ? Loc.T("GIF 图片 (*.gif)|*.gif") : Loc.T("PNG 图片 (*.png)|*.png"),
+            DefaultExt = isGif ? ".gif" : ".png",
             AddExtension = true,
             OverwritePrompt = true,
-            // v0.18：历史记录固定保存 PNG 副本（不跟随保存格式）；{w}/{h}=历史条目尺寸，{window}/{app} 为空。
-            FileName = CaptureNaming.FormatFileName(entry.Timestamp.ToLocalTime().DateTime, type, _fileNameTemplateProvider(), CaptureNaming.NextSequence(), SaveFormat.Png, entry.Width, entry.Height, null, null),
+            // v0.18：历史记录固定保存 PNG 副本（不跟随保存格式）；GIF 条目另存为 GIF 文件；{w}/{h}=历史条目尺寸，{window}/{app} 为空。
+            FileName = defaultName,
             InitialDirectory = Directory.Exists(directory) ? directory : string.Empty,
             RestoreDirectory = true,
         };
@@ -773,11 +794,13 @@ internal sealed class HistoryWindow : Window
             return;
         }
 
-        string targetPath = CaptureNaming.EnsurePngExtension(dialog.FileName);
+        string targetPath = isGif
+            ? (dialog.FileName.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) ? dialog.FileName : dialog.FileName + ".gif")
+            : CaptureNaming.EnsurePngExtension(dialog.FileName);
         try
         {
             File.Copy(sourcePath, targetPath, overwrite: true);
-            AppLog.Info($"history action=save-as id={entry.Id} path=\"{targetPath}\"");
+            AppLog.Info($"history action={(isGif ? "save-as-gif" : "save-as")} id={entry.Id} path=\"{targetPath}\"");
             SetStatus(Loc.F($"已另存为：{Path.GetFileName(targetPath)}"));
         }
         catch (Exception ex)

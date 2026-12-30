@@ -18,7 +18,7 @@ public static class AutoActionPolicy
     public static bool ShouldAutoSaveAfterCopy(bool autoSaveOnCopy, bool copySucceeded, bool isCopyOnSave = false) =>
         autoSaveOnCopy && copySucceeded && !isCopyOnSave;
 
-    private static readonly string[] KnownImageExtensions = { ".png", ".jpg", ".jpeg", ".webp" };
+    private static readonly string[] KnownImageExtensions = { ".png", ".jpg", ".jpeg", ".webp", ".gif" };
 
     /// <summary>
     /// 在 directory 中为 fileName 解析一个不存在的路径（v0.18 支持 .png/.jpg/.jpeg/.webp，无已知扩展名时沿用 .png）：

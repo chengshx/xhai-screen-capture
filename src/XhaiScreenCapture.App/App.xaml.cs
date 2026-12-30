@@ -13,6 +13,7 @@ using CoreThemeModes = XhaiScreenCapture.Core.Ui.ThemeModes;
 using XhaiScreenCapture.App.Autostart;
 using XhaiScreenCapture.App.Capture;
 using XhaiScreenCapture.App.Diagnostics;
+using XhaiScreenCapture.App.Gif;
 using XhaiScreenCapture.App.History;
 using XhaiScreenCapture.App.Interop;
 using XhaiScreenCapture.App.Output;
@@ -32,6 +33,7 @@ using XhaiScreenCapture.Core.Autostart;
 using XhaiScreenCapture.Core.Display;
 using XhaiScreenCapture.Core.Export;
 using XhaiScreenCapture.Core.Geometry;
+using XhaiScreenCapture.Core.Gif;
 using XhaiScreenCapture.Core.History;
 using XhaiScreenCapture.Core.Input;
 using XhaiScreenCapture.Core.Ocr;
@@ -54,6 +56,7 @@ public partial class XhaiApp : System.Windows.Application
     private const int QuickSaveHotkeyId = 0x584C; // 'XH' + 4 截图并保存（v0.18）
     private const int QuickPinHotkeyId = 0x584D; // 'XH' + 5 截图并贴图（v0.18）
     private const int QuickOcrHotkeyId = 0x584E; // 'XH' + 6 截图并 OCR（v0.18）
+    private const int GifHotkeyId = 0x584F; // 'XH' + 7 GIF 录屏（v0.22）
     private const string InstanceMutexName = @"Local\XhaiScreenCapture.SingleInstance";
 
     private enum CaptureKind
@@ -64,6 +67,7 @@ public partial class XhaiApp : System.Windows.Application
         QuickSave,
         QuickPin,
         QuickOcr,
+        Gif,
     }
 
     private Mutex? _instanceMutex;
@@ -96,6 +100,10 @@ public partial class XhaiApp : System.Windows.Application
     private bool _captureOcrHotkeyRegistered;
     private HotkeyGesture? _captureOcrHotkey;
     private int _lastCaptureOcrHotkeyError;
+    private bool _gifHotkeyRegistered;
+    private HotkeyGesture? _gifHotkey;
+    private int _lastGifHotkeyError;
+    private GifRecorderController? _gifRecorder;
     private CaptureCountdownWindow? _countdown;
     private bool _pinsHiddenForCapture;
     private bool _fullscreenCaptureBusy;
@@ -265,6 +273,13 @@ public partial class XhaiApp : System.Windows.Application
             ? $"quick-ocr-hotkey configured={cog.ToDisplayString()} mods=0x{cog.ToWin32Modifiers():X} vk=0x{cog.VirtualKey:X2} source=settings"
             : "quick-ocr-hotkey configured=disabled source=settings");
 
+        (HotkeyGesture? gifGesture, string? gifWarning) = ResolveOptionalHotkey(_settings.GifHotkey, AppSettings.DefaultGifHotkey, Loc.T("GIF 录屏"));
+        warning = CombineWarnings(warning, gifWarning);
+        _gifHotkey = gifGesture;
+        AppLog.Info(gifGesture is HotkeyGesture gg
+            ? $"gif-hotkey configured={gg.ToDisplayString()} mods=0x{gg.ToWin32Modifiers():X} vk=0x{gg.VirtualKey:X2} source=settings"
+            : "gif-hotkey configured=disabled source=settings");
+
         _tray = new TrayIcon(
             _messageSource.Handle,
             onCapture: () => Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.Region, "tray", startTimestamp: null)), DispatcherPriority.Input),
@@ -272,9 +287,11 @@ public partial class XhaiApp : System.Windows.Application
             onHistory: () => Dispatcher.BeginInvoke(new Action(OpenHistoryWindow)),
             onSettings: () => Dispatcher.BeginInvoke(new Action(OpenSettingsWindow)),
             onExit: () => Dispatcher.BeginInvoke(new Action(ExitApplication)),
-            onCancelPinClickThrough: () => Dispatcher.BeginInvoke(new Action(CancelPinClickThrough)));
+            onCancelPinClickThrough: () => Dispatcher.BeginInvoke(new Action(CancelPinClickThrough)),
+            onGif: () => Dispatcher.BeginInvoke(new Action(HandleGifRequestFromTray), DispatcherPriority.Input));
 
         _tray.Install(AppBrand.TrayTooltip(gesture.ToDisplayString()), gesture.ToDisplayString());
+        _tray.SetGifHotkeyLabel(_gifHotkey?.ToDisplayString());
         _tray.SetDelaySeconds(_settings.CaptureDelaySeconds);
 
         if (TryRegisterHotkey(gesture))
@@ -338,7 +355,8 @@ public partial class XhaiApp : System.Windows.Application
                 _fixedRegionHotkey,
                 _captureSaveHotkey,
                 _capturePinHotkey,
-                _captureOcrHotkey);
+                _captureOcrHotkey,
+                _gifHotkey);
             if (conflict is not null)
             {
                 warning = CombineWarnings(warning, conflict.Message + Loc.T("截图并保存热键已跳过注册，请在托盘“设置…”中更换。"));
@@ -363,7 +381,8 @@ public partial class XhaiApp : System.Windows.Application
                 _fixedRegionHotkey,
                 _captureSaveHotkey,
                 _capturePinHotkey,
-                _captureOcrHotkey);
+                _captureOcrHotkey,
+                _gifHotkey);
             if (conflict is not null)
             {
                 warning = CombineWarnings(warning, conflict.Message + Loc.T("截图并贴图热键已跳过注册，请在托盘“设置…”中更换。"));
@@ -388,7 +407,8 @@ public partial class XhaiApp : System.Windows.Application
                 _fixedRegionHotkey,
                 _captureSaveHotkey,
                 _capturePinHotkey,
-                _captureOcrHotkey);
+                _captureOcrHotkey,
+                _gifHotkey);
             if (conflict is not null)
             {
                 warning = CombineWarnings(warning, conflict.Message + Loc.T("截图并 OCR 热键已跳过注册，请在托盘“设置…”中更换。"));
@@ -401,6 +421,33 @@ public partial class XhaiApp : System.Windows.Application
             {
                 _captureOcrHotkeyRegistered = false;
                 warning = CombineWarnings(warning, Loc.F($"截图并 OCR 热键 {quickOcrGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastCaptureOcrHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换截图并 OCR 热键或留空禁用。"));
+            }
+        }
+
+        // v0.22：GIF 录屏热键（与其他 7 个热键两两不重复）；占用/冲突只提示不崩溃。
+        if (_gifHotkey is HotkeyGesture gifRegisterGesture)
+        {
+            HotkeyConflict? conflict = HotkeySetRules.FindConflictForSlot(
+                HotkeySlot.Gif,
+                _hotkey,
+                _fullscreenHotkey,
+                _fixedRegionHotkey,
+                _captureSaveHotkey,
+                _capturePinHotkey,
+                _captureOcrHotkey,
+                _gifHotkey);
+            if (conflict is not null)
+            {
+                warning = CombineWarnings(warning, conflict.Message + Loc.T("GIF 录屏热键已跳过注册，请在托盘“设置…”中更换。"));
+            }
+            else if (TryRegisterGifHotkey(gifRegisterGesture))
+            {
+                AppLog.Info($"gif-hotkey ready gesture={gifRegisterGesture.ToDisplayString()}");
+            }
+            else
+            {
+                _gifHotkeyRegistered = false;
+                warning = CombineWarnings(warning, Loc.F($"GIF 录屏热键 {gifRegisterGesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(_lastGifHotkeyError)}），可能已被其他程序占用。\n可在托盘“设置…”中更换 GIF 录屏热键或留空禁用。"));
             }
         }
 
@@ -436,6 +483,7 @@ public partial class XhaiApp : System.Windows.Application
         AppLog.Info($"v0.18 settings saveFormat={SaveFormats.ToSettingsValue(_settings.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(_settings.ImageQuality)} captureSaveHotkey={(string.IsNullOrEmpty(_settings.CaptureSaveHotkey) ? "<disabled>" : _settings.CaptureSaveHotkey)} capturePinHotkey={(string.IsNullOrEmpty(_settings.CapturePinHotkey) ? "<disabled>" : _settings.CapturePinHotkey)} captureOcrHotkey={(string.IsNullOrEmpty(_settings.CaptureOcrHotkey) ? "<disabled>" : _settings.CaptureOcrHotkey)}");
         AppLog.Info($"v0.20 settings themeMode={CoreThemeModes.ToSettingsValue(_settings.ThemeMode)}");
         AppLog.Info($"v0.21 settings uiLanguage={UiLanguages.ToSettingsValue(Enum.IsDefined(_settings.UiLanguage) ? _settings.UiLanguage : UiLanguage.ZhCn)}");
+        AppLog.Info($"v0.22 settings gifHotkey={(string.IsNullOrEmpty(_settings.GifHotkey) ? "<disabled>" : _settings.GifHotkey)} gifFps={_settings.GifFps} gifMaxSeconds={_settings.GifMaxSeconds} gifScale={_settings.GifScalePercent}");
         AppLog.Info($"v0.19 settings customCommandEnabled={_settings.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(_settings.CustomCommandTrigger)} {ActionLogFields.CommandSummary(_settings.CustomCommand)} imageHostEnabled={_settings.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(_settings.ImageHostTrigger)} imageHostField={_settings.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(_settings.ImageHostLinkPath) ? "<body>" : _settings.ImageHostLinkPath)} {ActionLogFields.UrlSummary(_settings.ImageHostUrl)} {ActionLogFields.HeadersSummary(_settings.ImageHostHeaders)}");
 
         // 空闲时在屏幕外预热一次，消除首次热键的 JIT / 模板 / 字体冷启动开销。
@@ -460,6 +508,7 @@ public partial class XhaiApp : System.Windows.Application
             _tray.SetHotkeyLabel(null);
         }
 
+        _tray.SetGifHotkeyLabel(_gifHotkey?.ToDisplayString());
         _tray.SetDelaySeconds(_settings.CaptureDelaySeconds);
     }
 
@@ -528,6 +577,17 @@ public partial class XhaiApp : System.Windows.Application
 
     private static (HotkeyGesture? Gesture, string? Warning) ResolveFixedRegionHotkey(string? settingsValue) =>
         ResolveOptionalHotkey(settingsValue, AppSettings.DefaultFixedRegionHotkey, Loc.T("固定区域截图"));
+
+    private static (HotkeyGesture? Gesture, string? Warning) ResolveGifHotkey(string? settingsValue) =>
+        ResolveOptionalHotkey(settingsValue, AppSettings.DefaultGifHotkey, Loc.T("GIF 录屏"));
+
+    private bool TryRegisterGifHotkey(HotkeyGesture gesture)
+    {
+        UnregisterHotkeyId(GifHotkeyId, ref _gifHotkeyRegistered);
+        bool ok = TryRegisterQuickHotkey(GifHotkeyId, gesture, "gif-hotkey", out _lastGifHotkeyError);
+        _gifHotkeyRegistered = ok;
+        return ok;
+    }
 
     private bool TryRegisterQuickHotkey(int id, HotkeyGesture gesture, string logName, out int error)
     {
@@ -793,6 +853,12 @@ public partial class XhaiApp : System.Windows.Application
             AppLog.Info("event=quick-ocr-hotkey");
             Dispatcher.BeginInvoke(new Action(() => BeginCaptureRequest(CaptureKind.QuickOcr, "quick-ocr-hotkey", timestamp)), DispatcherPriority.Input);
         }
+        else if (msg == NativeMethods.WM_HOTKEY && wParam.ToInt32() == GifHotkeyId)
+        {
+            handled = true;
+            AppLog.Info("event=gif-hotkey");
+            Dispatcher.BeginInvoke(new Action(HandleGifHotkey), DispatcherPriority.Input);
+        }
         else if (msg == NativeMethods.WM_TRAYICON)
         {
             _tray?.HandleMessage(msg, wParam, lParam, ref handled);
@@ -809,6 +875,396 @@ public partial class XhaiApp : System.Windows.Application
         }
 
         return IntPtr.Zero;
+    }
+
+    // ------------------------------------------------------------------ v0.22 GIF 录屏
+
+    private void HandleGifHotkey()
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        if (_gifRecorder is { IsActive: true } activeRecorder)
+        {
+            AppLog.Info("event=gif-hotkey action=stop-save");
+            activeRecorder.StopAndSave("hotkey");
+            return;
+        }
+
+        if (_countdown is not null)
+        {
+            AppLog.Info("event=gif-hotkey ignored reason=countdown-active");
+            return;
+        }
+
+        BeginGifRequest("gif-hotkey");
+    }
+
+    private void HandleGifRequestFromTray()
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        if (_gifRecorder is { IsActive: true } activeRecorder)
+        {
+            AppLog.Info("event=gif-tray action=stop-save");
+            activeRecorder.StopAndSave("tray");
+            return;
+        }
+
+        if (_countdown is not null)
+        {
+            AppLog.Info("event=gif-tray ignored reason=countdown-active");
+            return;
+        }
+
+        BeginGifRequest("tray-gif");
+    }
+
+    private void BeginGifRequest(string trigger)
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        if (_countdown is not null)
+        {
+            AppLog.Info($"event=gif-ignored trigger={trigger} reason=countdown-active");
+            return;
+        }
+
+        if (_session is not null)
+        {
+            AppLog.Info($"event=gif-ignored trigger={trigger} reason=session-active");
+            return;
+        }
+
+        if (_fullscreenCaptureBusy)
+        {
+            AppLog.Info($"event=gif-ignored trigger={trigger} reason=fullscreen-busy");
+            return;
+        }
+
+        StartGifSelection(trigger);
+    }
+
+    private void StartGifSelection(string trigger)
+    {
+        CaptureSession? session = null;
+        long startTimestamp = Stopwatch.GetTimestamp();
+        try
+        {
+            AppLog.Info($"event=gif-select-start trigger={trigger} includeCursor={_settings.IncludeCursor} hidePins={_settings.HidePinsOnCapture}");
+            List<MonitorInfo> monitors = MonitorEnumerator.Enumerate();
+            MonitorEnumerator.LogMonitors(monitors);
+            var layout = new MonitorLayout(monitors);
+            HidePinsIfEnabled("gif-select");
+            List<FrozenFrame> frames = ScreenCapturer.CaptureAll(monitors, _settings.IncludeCursor);
+            if (frames.Any(f => !f.Captured))
+            {
+                AppLog.Error("部分显示器截屏失败，GIF 选区使用黑色占位。");
+            }
+
+            CaptureOptions options = CaptureOptions.FromSettings(_settings);
+            session = new CaptureSession(
+                layout,
+                frames,
+                options,
+                startTimestamp,
+                OnSessionCompleted,
+                OnSessionCanceled,
+                message => _tray?.ShowBalloon(AppBrand.Name, message, warning: true),
+                message => _tray?.ShowBalloon(AppBrand.Name, message, warning: false),
+                gifSelectionMode: true,
+                onGifRegionSelected: (selection, windowTitle, appName) => OnGifRegionSelected(selection, windowTitle, appName, trigger));
+            _session = session;
+            session.Show();
+            AppLog.Info($"event=gif-select-shown windows={layout.Count} trigger={trigger} elapsed_ms={ElapsedMs(startTimestamp):0.0}");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("gif selection start failed", ex);
+            if (session is not null)
+            {
+                try
+                {
+                    session.Cancel();
+                }
+                catch (Exception cancelException)
+                {
+                    AppLog.Error("gif selection cleanup failed", cancelException);
+                }
+            }
+
+            if (ReferenceEquals(_session, session))
+            {
+                _session = null;
+            }
+
+            RestorePinsIfHidden("gif-select-error");
+            _tray?.ShowBalloon(Loc.T("GIF 录屏失败"), Loc.T("无法启动 GIF 选区：") + ex.Message, warning: true);
+        }
+    }
+
+    private void OnGifRegionSelected(PixelRect selection, string windowTitle, string appName, string trigger)
+    {
+        _session = null;
+        AppLog.Info($"event=gif-region-selected selection=({selection.X},{selection.Y},{selection.Width},{selection.Height}) trigger={trigger} window=\"{windowTitle}\" app=\"{appName}\"");
+        int delay = _settings.CaptureDelaySeconds;
+        if (delay <= 0)
+        {
+            StartGifRecording(selection, windowTitle, appName, trigger);
+            return;
+        }
+
+        MonitorInfo monitor;
+        try
+        {
+            List<MonitorInfo> monitors = MonitorEnumerator.Enumerate();
+            var layout = new MonitorLayout(monitors);
+            var center = new PixelPoint(selection.X + selection.Width / 2, selection.Y + selection.Height / 2);
+            int index = Math.Clamp(layout.FindMonitorIndex(center), 0, monitors.Count - 1);
+            monitor = monitors[index];
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("gif countdown monitor resolve failed", ex);
+            StartGifRecording(selection, windowTitle, appName, trigger);
+            return;
+        }
+
+        CaptureCountdownWindow? countdown = null;
+        countdown = new CaptureCountdownWindow(
+            delay,
+            monitor,
+            onFinished: _ =>
+            {
+                if (!ReferenceEquals(_countdown, countdown))
+                {
+                    return;
+                }
+
+                _countdown = null;
+                AppLog.Info($"event=gif-countdown-finished trigger={trigger} delay={delay}");
+                Dispatcher.BeginInvoke(
+                    new Action(() => StartGifRecording(selection, windowTitle, appName, trigger)),
+                    DispatcherPriority.ApplicationIdle);
+            },
+            onCanceled: reason =>
+            {
+                if (!ReferenceEquals(_countdown, countdown))
+                {
+                    return;
+                }
+
+                _countdown = null;
+                AppLog.Info($"event=gif-countdown-canceled trigger={trigger} delay={delay} reason={reason}");
+                RestorePinsIfHidden("gif-countdown-canceled");
+            });
+        _countdown = countdown;
+        AppLog.Info($"event=gif-countdown-begin trigger={trigger} delay={delay} monitor={monitor.DeviceName}");
+        try
+        {
+            countdown.Start();
+        }
+        catch (Exception ex)
+        {
+            _countdown = null;
+            AppLog.Error("gif countdown start failed", ex);
+            countdown.Cancel("start-failed");
+            RestorePinsIfHidden("gif-countdown-error");
+            _tray?.ShowBalloon(AppBrand.Name, Loc.T("无法显示延时倒计时，已取消本次 GIF 录制。"), warning: true);
+        }
+    }
+
+    private void StartGifRecording(PixelRect selection, string windowTitle, string appName, string trigger)
+    {
+        if (_exiting || _gifRecorder is { IsActive: true })
+        {
+            RestorePinsIfHidden("gif-recording-skipped");
+            return;
+        }
+
+        MonitorInfo monitor;
+        try
+        {
+            List<MonitorInfo> monitors = MonitorEnumerator.Enumerate();
+            var layout = new MonitorLayout(monitors);
+            var center = new PixelPoint(selection.X + selection.Width / 2, selection.Y + selection.Height / 2);
+            monitor = monitors[Math.Clamp(layout.FindMonitorIndex(center), 0, monitors.Count - 1)];
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("gif monitor resolve failed", ex);
+            RestorePinsIfHidden("gif-monitor-error");
+            _tray?.ShowBalloon(Loc.T("GIF 录屏失败"), Loc.T("无法启动 GIF 录制：") + ex.Message, warning: true);
+            return;
+        }
+
+        GifRecordingRequest request = new(
+            selection,
+            monitor,
+            AppSettings.IsValidGifFps(_settings.GifFps) ? _settings.GifFps : AppSettings.DefaultGifFps,
+            AppSettings.IsValidGifMaxSeconds(_settings.GifMaxSeconds) ? _settings.GifMaxSeconds : AppSettings.DefaultGifMaxSeconds,
+            AppSettings.IsValidGifScalePercent(_settings.GifScalePercent) ? _settings.GifScalePercent : AppSettings.DefaultGifScalePercent,
+            _settings.IncludeCursor,
+            windowTitle,
+            appName,
+            trigger);
+        GifRecorderController recorder = new(request);
+        recorder.Completed += OnGifRecordingCompleted;
+        recorder.Canceled += OnGifRecordingCanceled;
+        _gifRecorder = recorder;
+        try
+        {
+            recorder.Start();
+        }
+        catch (Exception ex)
+        {
+            _gifRecorder = null;
+            AppLog.Error("gif recording start failed", ex);
+            RestorePinsIfHidden("gif-start-error");
+            _tray?.ShowBalloon(Loc.T("GIF 录屏失败"), Loc.T("无法启动 GIF 录制：") + ex.Message, warning: true);
+        }
+    }
+
+    private void OnGifRecordingCanceled(string reason)
+    {
+        _gifRecorder = null;
+        RestorePinsIfHidden("gif-canceled");
+        AppLog.Info($"event=gif-recording-canceled reason={reason}");
+    }
+
+    private void OnGifRecordingCompleted(GifRecordingResult result)
+    {
+        _gifRecorder = null;
+        RestorePinsIfHidden("gif-stopped");
+        GifTimeline timeline = result.Timeline;
+        if (timeline.Frames.Count == 0)
+        {
+            AppLog.Error($"gif failed reason=no-frames stop_reason={result.StopReason}");
+            _tray?.ShowBalloon(Loc.T("GIF 录屏失败"), Loc.T("GIF 录制失败：未捕获到画面。"), warning: true);
+            return;
+        }
+
+        try
+        {
+            byte[] gifBytes = GifEncoderService.Encode(timeline.Frames, timeline.Width, timeline.Height);
+            BitmapSource firstFrameImage = GifEncoderService.CreateFrameBitmap(timeline.Frames[0].Bgra, timeline.Width, timeline.Height);
+            byte[] firstFramePng = PngWriter.EncodeToBytes(firstFrameImage);
+            string directory = CaptureNaming.ResolveSaveDirectory(_settings.SaveDirectory);
+            Directory.CreateDirectory(directory);
+            DateTime localTime = DateTime.Now;
+            string fileName = CaptureNaming.FormatGifFileName(localTime, _settings.FileNameTemplate, CaptureNaming.NextSequence(), timeline.Width, timeline.Height, result.Request.WindowTitle, result.Request.AppName);
+            string path = AutoActionPolicy.ResolveUniquePath(directory, fileName);
+            string tempPath = path + ".tmp";
+            try
+            {
+                File.WriteAllBytes(tempPath, gifBytes);
+                File.Move(tempPath, path, overwrite: false);
+            }
+            catch
+            {
+                try
+                {
+                    if (File.Exists(tempPath))
+                    {
+                        File.Delete(tempPath);
+                    }
+                }
+                catch
+                {
+                    // ignore cleanup failure
+                }
+
+                throw;
+            }
+
+            long size = new FileInfo(path).Length;
+            double durationMs = timeline.DurationMs;
+            string durationText = GifRecordingRules.FormatElapsed(durationMs);
+            double durationSeconds = durationMs / 1000.0;
+            bool renamed = !string.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase);
+            AppLog.Info($"gif saved path=\"{path}\" WxH={timeline.Width}x{timeline.Height} frames={timeline.Frames.Count} duration={durationSeconds:0.00}s duration_ms={durationMs:0} size={size} fps={result.Request.Fps} scale={result.Request.ScalePercent} stop_reason={result.StopReason} renamed={renamed} trigger={result.Request.Trigger} window=\"{result.Request.WindowTitle}\" app=\"{result.Request.AppName}\"");
+
+            RecordGifHistory(gifBytes, firstFramePng, timeline.Width, timeline.Height);
+
+            bool clipboardOk = false;
+            string? clipboardError = null;
+            try
+            {
+                ClipboardWriter.CopyGif(path, firstFrameImage);
+                clipboardOk = true;
+                AppLog.Info($"gif clipboard=ok files=1 image=first-frame path=\"{path}\"");
+            }
+            catch (Exception clipboardEx)
+            {
+                clipboardError = clipboardEx.Message;
+                AppLog.Error("gif clipboard failed", clipboardEx);
+            }
+
+            string autoStop = result.StopReason switch
+            {
+                "max-duration" => Loc.T("已达到最长录制时长，已自动停止并保存。"),
+                "frame-limit" => Loc.T("已达到帧数上限（300 帧），已自动停止并保存。"),
+                "memory-limit" => Loc.T("已达到内存上限（约 300MB），已自动停止并保存。"),
+                _ => string.Empty,
+            };
+            if (clipboardOk)
+            {
+                string summary = Loc.F($"动图已保存并复制：{path}（{durationText} · {GifRecordingRules.FormatBytes(size)}）");
+                string message = string.IsNullOrEmpty(autoStop) ? summary : autoStop + "\n" + summary;
+                _tray?.ShowBalloon(AppBrand.Name, message, warning: false);
+            }
+            else
+            {
+                string message = Loc.F($"动图已保存，但复制到剪贴板失败：{path}（{clipboardError}）");
+                if (!string.IsNullOrEmpty(autoStop))
+                {
+                    message = autoStop + "\n" + message;
+                }
+
+                _tray?.ShowBalloon(Loc.T("动图已保存"), message, warning: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("gif encode/save failed", ex);
+            _tray?.ShowBalloon(Loc.T("GIF 录屏失败"), Loc.T("GIF 保存失败：") + ex.Message, warning: true);
+        }
+    }
+
+    private void RecordGifHistory(byte[] gifBytes, byte[] firstFramePng, int width, int height)
+    {
+        if (!_settings.HistoryEnabled)
+        {
+            AppLog.Info("event=history-skipped reason=disabled source=gif context=gif");
+            return;
+        }
+
+        try
+        {
+            _historyStore ??= new ScreenshotHistoryStore(GetHistoryDirectoryPath());
+            HistoryAddResult result = _historyStore.AddGif(firstFramePng, gifBytes, HistorySource.Gif, DateTimeOffset.Now, enabled: true);
+            if (result.Added && result.Entry is not null)
+            {
+                AppLog.Info($"event=history-added id={result.Entry.Id} source=gif width={result.Entry.Width} height={result.Entry.Height} context=gif gif_file={result.Entry.GifFileName}");
+                _historyWindow?.Reload();
+            }
+            else
+            {
+                AppLog.Info($"event=history-add-failed source=gif context=gif disabled={result.Disabled} error=\"{result.Error}\"");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("gif history add failed", ex);
+        }
     }
 
     /// <summary>
@@ -1339,6 +1795,12 @@ public partial class XhaiApp : System.Windows.Application
             return;
         }
 
+        if (_gifRecorder is { IsActive: true })
+        {
+            AppLog.Info("settings-window ignored reason=gif-recording-active");
+            return;
+        }
+
         if (_session is not null)
         {
             // 覆盖层打开期间不新开设置窗口（正常操作下托盘被覆盖层遮挡，这里只是兜底）。
@@ -1366,6 +1828,7 @@ public partial class XhaiApp : System.Windows.Application
             CaptureSaveHotkey = _captureSaveHotkey?.ToDisplayString() ?? string.Empty,
             CapturePinHotkey = _capturePinHotkey?.ToDisplayString() ?? string.Empty,
             CaptureOcrHotkey = _captureOcrHotkey?.ToDisplayString() ?? string.Empty,
+            GifHotkey = _gifHotkey?.ToDisplayString() ?? string.Empty,
         };
         bool autostartActual = AutostartManager.IsEnabled();
         var window = new SettingsWindow(
@@ -1378,10 +1841,11 @@ public partial class XhaiApp : System.Windows.Application
             _capturePinHotkeyRegistered,
             _captureOcrHotkeyRegistered,
             PickFixedRegionForSettings,
-            ApplySettingsFromWindow);
+            ApplySettingsFromWindow,
+            gifHotkeyRegistered: _gifHotkeyRegistered);
         _settingsWindow = window;
         _lastSettingsApplyResult = null;
-        AppLog.Info($"settings-window open hotkey={current.Hotkey} registered={_hotkeyRegistered} fullscreenHotkey={(current.FullscreenHotkey.Length == 0 ? "<disabled>" : current.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(current.FixedRegionHotkey.Length == 0 ? "<disabled>" : current.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} quickSaveHotkey={(current.CaptureSaveHotkey.Length == 0 ? "<disabled>" : current.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(current.CapturePinHotkey.Length == 0 ? "<disabled>" : current.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(current.CaptureOcrHotkey.Length == 0 ? "<disabled>" : current.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} delay={current.CaptureDelaySeconds} autostartRegistry={autostartActual}");
+        AppLog.Info($"settings-window open hotkey={current.Hotkey} registered={_hotkeyRegistered} fullscreenHotkey={(current.FullscreenHotkey.Length == 0 ? "<disabled>" : current.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(current.FixedRegionHotkey.Length == 0 ? "<disabled>" : current.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} quickSaveHotkey={(current.CaptureSaveHotkey.Length == 0 ? "<disabled>" : current.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(current.CapturePinHotkey.Length == 0 ? "<disabled>" : current.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(current.CaptureOcrHotkey.Length == 0 ? "<disabled>" : current.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} gifHotkey={(current.GifHotkey.Length == 0 ? "<disabled>" : current.GifHotkey)} gifRegistered={_gifHotkeyRegistered} gifFps={current.GifFps} gifMaxSeconds={current.GifMaxSeconds} gifScale={current.GifScalePercent} delay={current.CaptureDelaySeconds} autostartRegistry={autostartActual}");
 
         try
         {
@@ -1516,13 +1980,25 @@ public partial class XhaiApp : System.Windows.Application
             newQuickOcrGesture = parsedQuickOcr;
         }
 
+        HotkeyGesture? newGifGesture = null;
+        if (!string.IsNullOrWhiteSpace(requested.GifHotkey))
+        {
+            if (!HotkeyGesture.TryParse(requested.GifHotkey, out HotkeyGesture parsedGif, out string gifError))
+            {
+                return SettingsApplyResult.Fail(Loc.F($"GIF 录屏热键无效：{gifError} 未保存任何更改，原热键保持不变。"));
+            }
+
+            newGifGesture = parsedGif;
+        }
+
         string? hotkeyConflict = HotkeySetRules.FindConflict(
             newGesture,
             newFullscreenGesture,
             newFixedRegionGesture,
             newQuickSaveGesture,
             newQuickPinGesture,
-            newQuickOcrGesture);
+            newQuickOcrGesture,
+            newGifGesture);
         if (hotkeyConflict is not null)
         {
             return SettingsApplyResult.Fail(hotkeyConflict + Loc.T("未保存任何更改。"));
@@ -1605,12 +2081,15 @@ public partial class XhaiApp : System.Windows.Application
         bool oldQuickPinRegistered = oldHotkeys.QuickPinRegistered;
         HotkeyGesture? oldQuickOcr = oldHotkeys.QuickOcr;
         bool oldQuickOcrRegistered = oldHotkeys.QuickOcrRegistered;
+        HotkeyGesture? oldGif = oldHotkeys.Gif;
+        bool oldGifRegistered = oldHotkeys.GifRegistered;
         bool hotkeyChanged = false;
         bool fullscreenChanged = false;
         bool fixedRegionChanged = false;
         bool quickSaveChanged = false;
         bool quickPinChanged = false;
         bool quickOcrChanged = false;
+        bool gifChanged = false;
         string? warning = null;
 
         try
@@ -1630,12 +2109,15 @@ public partial class XhaiApp : System.Windows.Application
                 oldQuickPinRegistered,
                 oldQuickOcr,
                 oldQuickOcrRegistered,
+                oldGif,
+                oldGifRegistered,
                 newGesture,
                 newFullscreenGesture,
                 newFixedRegionGesture,
                 newQuickSaveGesture,
                 newQuickPinGesture,
-                newQuickOcrGesture);
+                newQuickOcrGesture,
+                newGifGesture);
             if (transition.AnyValueChanged)
             {
                 UnregisterAllHotkeys();
@@ -1648,7 +2130,8 @@ public partial class XhaiApp : System.Windows.Application
                         HotkeySlot.FixedRegion => TryRegisterFixedRegionHotkey(target.Gesture),
                         HotkeySlot.QuickSave => TryRegisterCaptureSaveHotkey(target.Gesture),
                         HotkeySlot.QuickPin => TryRegisterCapturePinHotkey(target.Gesture),
-                        _ => TryRegisterCaptureOcrHotkey(target.Gesture),
+                        HotkeySlot.QuickOcr => TryRegisterCaptureOcrHotkey(target.Gesture),
+                        _ => TryRegisterGifHotkey(target.Gesture),
                     };
                     if (ok)
                     {
@@ -1662,7 +2145,8 @@ public partial class XhaiApp : System.Windows.Application
                         HotkeySlot.FixedRegion => _lastFixedRegionHotkeyError,
                         HotkeySlot.QuickSave => _lastCaptureSaveHotkeyError,
                         HotkeySlot.QuickPin => _lastCapturePinHotkeyError,
-                        _ => _lastCaptureOcrHotkeyError,
+                        HotkeySlot.QuickOcr => _lastCaptureOcrHotkeyError,
+                        _ => _lastGifHotkeyError,
                     };
                     RollbackHotkeys(oldHotkeys);
                     if (target.Slot == HotkeySlot.Primary)
@@ -1687,6 +2171,13 @@ public partial class XhaiApp : System.Windows.Application
                         return SettingsApplyResult.Fail(Loc.F($"固定区域截图热键 {target.Gesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{fixedKeep}，未保存任何更改。"));
                     }
 
+                    if (target.Slot == HotkeySlot.Gif)
+                    {
+                        string gifKeep = oldGif is HotkeyGesture oldGifGesture ? Loc.F($"已保留原 GIF 录屏热键 {oldGifGesture.ToDisplayString()}") : Loc.T("GIF 录屏热键保持禁用");
+                        AppLog.Info($"settings apply failed reason=gif-hotkey-occupied attempted={target.Gesture.ToDisplayString()} old={(oldGif is HotkeyGesture og ? og.ToDisplayString() : "<disabled>")} err={error}");
+                        return SettingsApplyResult.Fail(Loc.F($"GIF 录屏热键 {target.Gesture.ToDisplayString()} 注册失败（{DescribeHotkeyError(error)}）。{gifKeep}，未保存任何更改。"));
+                    }
+
                     (string label, string logReason, HotkeyGesture? oldQuick) = target.Slot switch
                     {
                         HotkeySlot.QuickSave => (Loc.T("截图并保存热键"), "quick-save-hotkey-occupied", oldQuickSave),
@@ -1704,12 +2195,14 @@ public partial class XhaiApp : System.Windows.Application
                 _captureSaveHotkey = newQuickSaveGesture;
                 _capturePinHotkey = newQuickPinGesture;
                 _captureOcrHotkey = newQuickOcrGesture;
+                _gifHotkey = newGifGesture;
                 hotkeyChanged = newGesture != oldGesture;
                 fullscreenChanged = newFullscreenGesture != oldFullscreen;
                 fixedRegionChanged = newFixedRegionGesture != oldFixedRegion;
                 quickSaveChanged = newQuickSaveGesture != oldQuickSave;
                 quickPinChanged = newQuickPinGesture != oldQuickPin;
                 quickOcrChanged = newQuickOcrGesture != oldQuickOcr;
+                gifChanged = newGifGesture != oldGif;
             }
             else
             {
@@ -1791,6 +2284,19 @@ public partial class XhaiApp : System.Windows.Application
                         warning = CombineWarnings(warning, Loc.F($"设置已保存，但截图并 OCR 热键 {sameQuickOcr.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastCaptureOcrHotkeyError)}），请更换截图并 OCR 热键或留空禁用。"));
                     }
                 }
+
+                if (oldGif is HotkeyGesture sameGif && !oldGifRegistered)
+                {
+                    if (TryRegisterGifHotkey(sameGif))
+                    {
+                        gifChanged = true;
+                    }
+                    else
+                    {
+                        _gifHotkeyRegistered = false;
+                        warning = CombineWarnings(warning, Loc.F($"设置已保存，但 GIF 录屏热键 {sameGif.ToDisplayString()} 仍未注册（{DescribeHotkeyError(_lastGifHotkeyError)}），请更换 GIF 录屏热键或留空禁用。"));
+                    }
+                }
             }
 
             // 2) 开机自启：按设置页目标同步注册表真实值。
@@ -1846,6 +2352,10 @@ public partial class XhaiApp : System.Windows.Application
                 ImageHostTrigger = Enum.IsDefined(requested.ImageHostTrigger) ? requested.ImageHostTrigger : ImageHostTrigger.Never,
                 ThemeMode = Enum.IsDefined(requested.ThemeMode) ? requested.ThemeMode : CoreThemeMode.Light,
                 UiLanguage = Enum.IsDefined(requested.UiLanguage) ? requested.UiLanguage : UiLanguage.ZhCn,
+                GifHotkey = _gifHotkey?.ToDisplayString() ?? string.Empty,
+                GifFps = AppSettings.IsValidGifFps(requested.GifFps) ? requested.GifFps : AppSettings.DefaultGifFps,
+                GifMaxSeconds = AppSettings.IsValidGifMaxSeconds(requested.GifMaxSeconds) ? requested.GifMaxSeconds : AppSettings.DefaultGifMaxSeconds,
+                GifScalePercent = AppSettings.IsValidGifScalePercent(requested.GifScalePercent) ? requested.GifScalePercent : AppSettings.DefaultGifScalePercent,
             };
 
             try
@@ -1892,7 +2402,7 @@ public partial class XhaiApp : System.Windows.Application
             }
 
             UpdateTrayHotkeyUi();
-            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} ocrLanguage={OcrLanguageModes.ToSettingsValue(final.OcrLanguage)} restorePinsOnStartup={final.RestorePinsOnStartup} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" saveFormat={SaveFormats.ToSettingsValue(final.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(final.ImageQuality)} quickSaveHotkey={(string.IsNullOrEmpty(final.CaptureSaveHotkey) ? "<disabled>" : final.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(string.IsNullOrEmpty(final.CapturePinHotkey) ? "<disabled>" : final.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(string.IsNullOrEmpty(final.CaptureOcrHotkey) ? "<disabled>" : final.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} customCommandEnabled={final.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(final.CustomCommandTrigger)} customCommandChars={final.CustomCommand.Length} imageHostEnabled={final.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(final.ImageHostTrigger)} imageHostField={final.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(final.ImageHostLinkPath) ? "<body>" : final.ImageHostLinkPath)} imageHostUrlChars={final.ImageHostUrl.Length} imageHostHeaderLines={(string.IsNullOrEmpty(final.ImageHostHeaders) ? 0 : final.ImageHostHeaders.Count(c => c == '\n') + 1)} themeMode={CoreThemeModes.ToSettingsValue(final.ThemeMode)} uiLanguage={UiLanguages.ToSettingsValue(final.UiLanguage)} warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged} quickSaveChanged={quickSaveChanged} quickPinChanged={quickPinChanged} quickOcrChanged={quickOcrChanged}");
+            AppLog.Info($"settings applied hotkey={_hotkey.ToDisplayString()} registered={_hotkeyRegistered} fullscreen={(string.IsNullOrEmpty(final.FullscreenHotkey) ? "<disabled>" : final.FullscreenHotkey)} fullscreenRegistered={_fullscreenHotkeyRegistered} fixedRegionHotkey={(string.IsNullOrEmpty(final.FixedRegionHotkey) ? "<disabled>" : final.FixedRegionHotkey)} fixedRegionRegistered={_fixedRegionHotkeyRegistered} fixedRegion={(final.FixedRegion is PixelRect fr ? $"({fr.X},{fr.Y},{fr.Width},{fr.Height})" : "<unset>")} delay={final.CaptureDelaySeconds} includeCursor={final.IncludeCursor} hidePins={final.HidePinsOnCapture} historyEnabled={final.HistoryEnabled} copyOnSave={final.CopyOnSave} autoSaveOnCopy={final.AutoSaveOnCopy} mosaicStyle={MosaicModes.ToSettingsValue(final.MosaicStyle)} mosaicSize={MosaicModes.ToSettingsValue(final.MosaicSize)} textSize={TextStyles.ToSettingsValue(final.TextSize)} textBackground={TextStyles.ToSettingsValue(final.TextBackground)} watermarkEnabled={final.WatermarkEnabled} watermarkText=\"{final.WatermarkText}\" watermarkPosition={WatermarkLayout.ToSettingsValue(final.WatermarkPosition)} watermarkOpacity={WatermarkLayout.ToSettingsValue(final.WatermarkOpacity)} ocrLanguage={OcrLanguageModes.ToSettingsValue(final.OcrLanguage)} restorePinsOnStartup={final.RestorePinsOnStartup} saveDirectory={(newDirectory is null ? "<default>" : newDirectory)} autostart={autostartDesired} magnifier={final.Magnifier} snap={final.Snap} threshold={final.SnapThresholdPx} toolbarLabels={final.ToolbarLabels} uiFont=\"{final.UiFont}\" fileNameTemplate=\"{final.FileNameTemplate}\" saveFormat={SaveFormats.ToSettingsValue(final.SaveFormat)} imageQuality={ImageQualities.ToSettingsValue(final.ImageQuality)} quickSaveHotkey={(string.IsNullOrEmpty(final.CaptureSaveHotkey) ? "<disabled>" : final.CaptureSaveHotkey)} quickSaveRegistered={_captureSaveHotkeyRegistered} quickPinHotkey={(string.IsNullOrEmpty(final.CapturePinHotkey) ? "<disabled>" : final.CapturePinHotkey)} quickPinRegistered={_capturePinHotkeyRegistered} quickOcrHotkey={(string.IsNullOrEmpty(final.CaptureOcrHotkey) ? "<disabled>" : final.CaptureOcrHotkey)} quickOcrRegistered={_captureOcrHotkeyRegistered} customCommandEnabled={final.CustomCommandEnabled} customCommandTrigger={ActionTriggers.ToSettingsValue(final.CustomCommandTrigger)} customCommandChars={final.CustomCommand.Length} imageHostEnabled={final.ImageHostEnabled} imageHostTrigger={ActionTriggers.ToSettingsValue(final.ImageHostTrigger)} imageHostField={final.ImageHostField} imageHostLinkPath={(string.IsNullOrEmpty(final.ImageHostLinkPath) ? "<body>" : final.ImageHostLinkPath)} imageHostUrlChars={final.ImageHostUrl.Length} imageHostHeaderLines={(string.IsNullOrEmpty(final.ImageHostHeaders) ? 0 : final.ImageHostHeaders.Count(c => c == '\n') + 1)} themeMode={CoreThemeModes.ToSettingsValue(final.ThemeMode)} uiLanguage={UiLanguages.ToSettingsValue(final.UiLanguage)} gifHotkey={(string.IsNullOrEmpty(final.GifHotkey) ? "<disabled>" : final.GifHotkey)} gifRegistered={_gifHotkeyRegistered} gifFps={final.GifFps} gifMaxSeconds={final.GifMaxSeconds} gifScale={final.GifScalePercent} warning={(warning is null ? "none" : warning)} hotkeyChanged={hotkeyChanged} fullscreenChanged={fullscreenChanged} fixedRegionChanged={fixedRegionChanged} quickSaveChanged={quickSaveChanged} quickPinChanged={quickPinChanged} quickOcrChanged={quickOcrChanged} gifChanged={gifChanged}");
             return SettingsApplyResult.Ok(Loc.T("设置已保存"), warning);
         }
         catch (Exception ex)
@@ -1916,6 +2426,7 @@ public partial class XhaiApp : System.Windows.Application
         UnregisterHotkeyId(QuickSaveHotkeyId, ref _captureSaveHotkeyRegistered);
         UnregisterHotkeyId(QuickPinHotkeyId, ref _capturePinHotkeyRegistered);
         UnregisterHotkeyId(QuickOcrHotkeyId, ref _captureOcrHotkeyRegistered);
+        UnregisterHotkeyId(GifHotkeyId, ref _gifHotkeyRegistered);
     }
 
     private readonly record struct HotkeySnapshot(
@@ -1930,7 +2441,9 @@ public partial class XhaiApp : System.Windows.Application
         HotkeyGesture? QuickPin,
         bool QuickPinRegistered,
         HotkeyGesture? QuickOcr,
-        bool QuickOcrRegistered);
+        bool QuickOcrRegistered,
+        HotkeyGesture? Gif,
+        bool GifRegistered);
 
     private HotkeySnapshot CaptureHotkeySnapshot() => new(
         _hotkey,
@@ -1944,9 +2457,11 @@ public partial class XhaiApp : System.Windows.Application
         _capturePinHotkey,
         _capturePinHotkeyRegistered,
         _captureOcrHotkey,
-        _captureOcrHotkeyRegistered);
+        _captureOcrHotkeyRegistered,
+        _gifHotkey,
+        _gifHotkeyRegistered);
 
-    /// <summary>v0.18：回滚六个热键到保存前状态（注销当前，按原状态恢复注册）。</summary>
+    /// <summary>v0.22：回滚七个热键（含 GIF 录屏）到保存前状态（注销当前，按原状态恢复注册）。</summary>
     private void RollbackHotkeys(HotkeySnapshot old)
     {
         if (_messageSource is not null)
@@ -1958,6 +2473,7 @@ public partial class XhaiApp : System.Windows.Application
             _captureSaveHotkey = old.QuickSave;
             _capturePinHotkey = old.QuickPin;
             _captureOcrHotkey = old.QuickOcr;
+            _gifHotkey = old.Gif;
             if (old.PrimaryRegistered)
             {
                 TryRegisterHotkey(old.Primary);
@@ -1987,6 +2503,11 @@ public partial class XhaiApp : System.Windows.Application
             {
                 TryRegisterCaptureOcrHotkey(oldQo);
             }
+
+            if (old.GifRegistered && old.Gif is HotkeyGesture oldGif)
+            {
+                TryRegisterGifHotkey(oldGif);
+            }
         }
         else
         {
@@ -1996,6 +2517,7 @@ public partial class XhaiApp : System.Windows.Application
             _captureSaveHotkey = old.QuickSave;
             _capturePinHotkey = old.QuickPin;
             _captureOcrHotkey = old.QuickOcr;
+            _gifHotkey = old.Gif;
         }
 
         UpdateTrayHotkeyUi();
@@ -2282,6 +2804,16 @@ public partial class XhaiApp : System.Windows.Application
         AppLog.Info("event=exit-requested");
         try
         {
+            _gifRecorder?.Cancel("exit");
+            _gifRecorder = null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("cancel gif before exit failed", ex);
+        }
+
+        try
+        {
             _settingsWindow?.Close();
         }
         catch (Exception ex)
@@ -2347,6 +2879,16 @@ public partial class XhaiApp : System.Windows.Application
     {
         _exiting = true;
         StopThemeWatchTimer();
+        try
+        {
+            _gifRecorder?.Cancel("on-exit");
+            _gifRecorder = null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("cancel gif in OnExit failed", ex);
+        }
+
         // 若未经 ExitApplication 直接进入关闭流程，仍尽量保存当前贴图（通常此时窗口已被 WPF 关闭，列表为空则不动磁盘）。
         if (!_pinsPersistedOnExit && _pinManager is { Count: > 0 })
         {

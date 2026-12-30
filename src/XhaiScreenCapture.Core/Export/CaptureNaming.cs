@@ -10,6 +10,7 @@ public enum CaptureFileType
     Screenshot,
     LongScreenshot,
     Pin,
+    Gif,
 }
 
 /// <summary>截图保存的默认命名、文件名模板与目录约定（纯逻辑）。</summary>
@@ -38,7 +39,7 @@ public static class CaptureNaming
         "w", "h", "window", "app",
     };
 
-    private static readonly string[] KnownImageExtensions = { ".png", ".jpg", ".jpeg", ".webp" };
+    private static readonly string[] KnownImageExtensions = { ".png", ".jpg", ".jpeg", ".webp", ".gif" };
 
     // 模板校验时用示例值渲染 {w}/{h}/{window}/{app}，确保合法模板能实际生成有效文件名。
     private const int SampleWidth = 1920;
@@ -61,6 +62,7 @@ public static class CaptureNaming
         CaptureFileType.Screenshot => Loc.P("截图", "Screenshot"),
         CaptureFileType.LongScreenshot => Loc.P("长截图", "Long"),
         CaptureFileType.Pin => Loc.P("贴图", "Pin"),
+        CaptureFileType.Gif => Loc.P("动图", "GIF"),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, Loc.P("未知截图类型。", "Unknown capture type.")),
     };
 
@@ -225,6 +227,39 @@ public static class CaptureNaming
         }
 
         return baseName + SaveFormats.GetExtension(Enum.IsDefined(format) ? format : SaveFormat.Png);
+    }
+
+    /// <summary>v0.22：按模板生成 GIF 动图文件名（{type}=动图/GIF；扩展名固定 .gif；重名由调用方解析唯一路径）。</summary>
+    public static string FormatGifFileName(
+        DateTime localTime,
+        string? template,
+        int sequence,
+        int width,
+        int height,
+        string? windowTitle = null,
+        string? appName = null)
+    {
+        string useTemplate = TryNormalizeFileNameTemplate(template, out string normalized, out _)
+            ? normalized
+            : DefaultFileNameTemplate;
+        var context = new CaptureRenderContext(SaveFormat.Png, width, height, windowTitle, appName);
+        string rendered = Expand(useTemplate, localTime, CaptureFileType.Gif, sequence, context);
+        string baseName = StripKnownImageExtension(rendered.TrimEnd(' ', '.')).TrimEnd(' ', '.');
+        if (baseName.Length == 0 || baseName.All(c => c == '.' || c == ' '))
+        {
+            baseName = GetTypeLabel(CaptureFileType.Gif);
+        }
+
+        if (baseName.Length > MaxRenderedBaseNameLength)
+        {
+            baseName = baseName[..MaxRenderedBaseNameLength].TrimEnd(' ', '.');
+            if (baseName.Length == 0)
+            {
+                baseName = GetTypeLabel(CaptureFileType.Gif);
+            }
+        }
+
+        return baseName + ".gif";
     }
 
     /// <summary>按模板生成文件名并使用下一个 {seq} 流水号（一次调用消费一个序号；PNG 扩展名，v0.8 兼容）。</summary>
