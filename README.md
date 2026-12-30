@@ -4,7 +4,7 @@
 
 基于 **C# / WPF / .NET 10** 开发，纯 Win32 P/Invoke 实现托盘、全局热键、窗口识别、屏幕捕获与长截图滚动拼接；发布版为自包含单文件，目标机器无需安装 .NET 运行时。
 
-> Platform: Windows 10 1903+ / 11 x64 · .NET 10 · 当前版本 0.23.0
+> Platform: Windows 10 1903+ / 11 x64 · .NET 10 · 当前版本 0.23.0 · License: MIT
 
 ## 截图
 
@@ -250,4 +250,4 @@ run.cmd                      运行 Release 构建的辅助脚本
 
 ## 许可证
 
-许可证待补充（License: TBD）。
+本项目基于 [MIT License](LICENSE) 开源，Copyright (c) 2026 chengshx。
