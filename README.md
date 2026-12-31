@@ -38,48 +38,105 @@
 以下截图均为 v0.24.0 真实界面，示例工作台内容为虚构演示数据。
 
 ### 覆盖层与标注
-
-| 覆盖层与 30 按钮工具栏 | 多种标注同屏 |
-| --- | --- |
-| ![覆盖层选区与 30 按钮工具栏](docs/screenshots/overlay-toolbar.png) | ![矩形、椭圆、箭头、直线、画笔、高亮、序号、文字、马赛克与区域马赛克](docs/screenshots/annotations.png) |
-| 两行紧凑排列：第 1 行工具 + 捕获扩展，第 2 行颜色/线宽/撤销重做左对齐、保存/完成/取消右对齐 | 矩形、椭圆、箭头、直线、画笔、高亮、序号、多行白底文字、马赛克与区域马赛克同屏 |
-
-| 多边形截图 | 自动打码 |
-| --- | --- |
-| ![多边形截图：顶点、连线、内部高亮与外部压暗](docs/screenshots/polygon.png) | ![自动打码：敏感信息被区域马赛克覆盖](docs/screenshots/auto-redact.png) |
-| 逐点添加顶点，支持撤销/闭合/拖动顶点；轮廓外压暗、内部保持高亮 | 本地 OCR + 正则识别手机号/邮箱/身份证号/银行卡号并自动生成区域马赛克（示例摘要：已自动打码 4 处） |
-
-| 文字水印导出 | 延时截图倒计时 |
-| --- | --- |
-| ![导出成品：标注与右下角文字水印](docs/screenshots/watermark-export.png) | ![延时截图倒计时胶囊](docs/screenshots/countdown.png) |
-| 标注随输出一同合成，文字水印在导出阶段叠加（位置与透明度可配置） | 0 / 3 / 5 / 10 秒延时，倒计时胶囊不抢焦点，Esc / 右键取消 |
-
+<table>
+<tr>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/overlay-toolbar.png" width="100%" alt="覆盖层选区与 30 按钮工具栏"><br>
+<b>覆盖层与 30 按钮工具栏</b><br><sub>两行紧凑排列：第 1 行工具 + 捕获扩展；第 2 行颜色 / 线宽 / 撤销重做左对齐，保存 / 完成 / 取消右对齐</sub>
+</td>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/annotations.png" width="100%" alt="多种标注同屏"><br>
+<b>多种标注同屏</b><br><sub>矩形、椭圆、箭头、直线、画笔、高亮、序号、多行白底文字、马赛克与区域马赛克同屏</sub>
+</td>
+</tr>
+</table>
+<table>
+<tr>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/polygon.png" width="100%" alt="多边形截图：顶点、连线、内部高亮与外部压暗"><br>
+<b>多边形截图</b><br><sub>逐点添加顶点，支持撤销 / 闭合 / 拖动顶点；轮廓外压暗、内部保持高亮</sub>
+</td>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/auto-redact.png" width="100%" alt="自动打码：敏感信息被区域马赛克覆盖"><br>
+<b>自动打码</b><br><sub>本地 OCR + 正则识别手机号 / 邮箱 / 身份证号 / 银行卡号并自动生成区域马赛克（示例摘要：已自动打码 4 处）</sub>
+</td>
+</tr>
+</table>
+<table>
+<tr>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/watermark-export.png" width="100%" alt="导出成品：标注与右下角文字水印"><br>
+<b>文字水印导出</b><br><sub>标注随输出一同合成，文字水印在导出阶段叠加（位置与透明度可配置）</sub>
+</td>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/countdown.png" width="100%" alt="延时截图倒计时胶囊"><br>
+<b>延时截图倒计时</b><br><sub>0 / 3 / 5 / 10 秒延时，倒计时胶囊不抢焦点，Esc / 右键取消</sub>
+</td>
+</tr>
+</table>
 ### 识别、长截图、贴图与录屏
-
-| 二维码 / 条形码识别结果 | OCR 结果面板 |
-| --- | --- |
-| ![二维码识别结果面板：多码、复制与打开链接](docs/screenshots/qr-panel.png) | ![OCR 结果面板：可编辑文本与逐行复制](docs/screenshots/ocr-panel.png) |
-| 支持多码结果、复制、打开 http/https 链接与复制全部 | Windows 内置 OCR，结果可编辑，可复制全部或逐行复制 |
-
-| 长截图滚动拼接 | 贴图置顶 |
-| --- | --- |
-| ![长截图 HUD 与滚动页面](docs/screenshots/long-capture.png) | ![贴图窗口与右键菜单](docs/screenshots/pin.png) |
-| 固定视口，滚动页面自动截帧拼接；HUD 显示视口/当前高度并支持自动滚动 | 原位置贴图置顶，支持拖动、缩放、透明度、旋转翻转、鼠标穿透与提取文字 |
-
-| GIF 录屏 | 截图历史 |
-| --- | --- |
-| ![GIF 录屏 HUD](docs/screenshots/gif-recording.png) | ![截图历史面板](docs/screenshots/history.png) |
-| 深色 HUD 显示计时、帧数与大小；相同帧合并，达到上限自动停止并保存 | 最近 50 条 PNG 缩略图，支持复制、贴图、打开位置、另存为、上传、删除与清空 |
-
+<table>
+<tr>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/qr-panel.png" width="100%" alt="二维码识别结果面板：多码、复制与打开链接"><br>
+<b>二维码 / 条形码识别结果</b><br><sub>支持多码结果、复制、打开 http/https 链接与复制全部</sub>
+</td>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/ocr-panel.png" width="100%" alt="OCR 结果面板：可编辑文本与逐行复制"><br>
+<b>OCR 结果面板</b><br><sub>Windows 内置 OCR，结果可编辑，可复制全部或逐行复制</sub>
+</td>
+</tr>
+</table>
+<table>
+<tr>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/long-capture.png" width="100%" alt="长截图 HUD 与滚动页面"><br>
+<b>长截图滚动拼接</b><br><sub>固定视口，滚动页面自动截帧拼接；HUD 显示视口 / 当前高度并支持自动滚动</sub>
+</td>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/pin.png" width="100%" alt="贴图窗口与右键菜单"><br>
+<b>贴图置顶</b><br><sub>原位置贴图置顶，支持拖动、缩放、透明度、旋转翻转、鼠标穿透与提取文字</sub>
+</td>
+</tr>
+</table>
+<table>
+<tr>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/gif-recording.png" width="100%" alt="GIF 录屏 HUD"><br>
+<b>GIF 录屏</b><br><sub>深色 HUD 显示计时、帧数与大小；相同帧合并，达到上限自动停止并保存</sub>
+</td>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/history.png" width="100%" alt="截图历史面板"><br>
+<b>截图历史</b><br><sub>最近 50 条 PNG 缩略图，支持复制、贴图、打开位置、另存为、上传、删除与清空</sub>
+</td>
+</tr>
+</table>
 ### 外观与设置
-
-| 设置 · 浅色 | 设置 · 深色 |
-| --- | --- |
-| ![设置窗口（浅色）](docs/screenshots/settings-light.png) | ![设置窗口（深色）](docs/screenshots/settings-dark.png) |
-
-| 自定义颜色选择器 | 说明 |
-| --- | --- |
-| ![自定义颜色选择器：HSV 滑块、HEX/RGB、实时预览与最近颜色](docs/screenshots/color-picker.png) | HSV 滑块、HEX（`#RRGGBB` 校验）、RGB 数值、实时预览与最近 5 色；支持浅色/深色主题与中英文界面 |
+<table>
+<tr>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/settings-light.png" width="100%" alt="设置窗口（浅色）"><br>
+<b>设置 · 浅色</b><br><sub>浅色主题（风格 A）：浅蓝渐变底 + 白色圆角卡片 + 蓝青渐变强调色</sub>
+</td>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/settings-dark.png" width="100%" alt="设置窗口（深色）"><br>
+<b>设置 · 深色</b><br><sub>深色主题：保留蓝青强调色，支持跟随系统深浅色自动切换</sub>
+</td>
+</tr>
+</table>
+<table>
+<tr>
+<td align="center" width="50%" valign="top">
+<img src="docs/screenshots/color-picker.png" width="100%" alt="自定义颜色选择器：HSV 滑块、HEX/RGB、实时预览与最近颜色"><br>
+<b>自定义颜色选择器</b><br><sub>HSV 滑块、HEX（<code>#RRGGBB</code> 校验）、RGB 数值、实时预览与最近 5 色；支持浅色 / 深色主题与中英文界面</sub>
+</td>
+<td align="left" width="50%" valign="middle">
+<b>颜色组 5 色 + 自定义</b><br><br>
+工具栏颜色组在 红 / 黄 / 绿 / 蓝 / 白 之后提供「自定义」按钮（彩色圆点显示当前自定义色）。<br><br>
+点击打开颜色选择器：HSV 滑块、HEX 输入校验、RGB 数值、实时预览、最近 5 个自定义颜色；确定后成为当前标注颜色并写入设置，重启后保持；选择工具改色时同样可用。
+</td>
+</tr>
+</table>
 
 ## 功能特性
 
